@@ -3,10 +3,7 @@
 .reader-inline-source { color: var(--accent, #316657); border: 0; border-bottom: 1px dotted currentColor; background: none; font: inherit; cursor: pointer; padding: 0 .1em; }
 .reader-sources ul { padding-left: 1.1em; }
 .reader-sources li { margin: .3em 0; }
-.reader-source-toggle.annotation-text-button { display: block; max-width: 100%; text-align: start; }
-.reader-source-short-quote { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: normal; color: var(--ls-muted); }
 .reader-reported-quote { margin: .25em 0 .65em; padding-inline-start: .65em; border-inline-start: 2px solid var(--ls-border); white-space: pre-wrap; overflow-wrap: anywhere; }
-.reader-citation-passage > button + button { margin-inline-start: .6em; }
 .reader-sources pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 16em; overflow: auto; }
 .reader-sources textarea { display: block; width: 100%; margin: .35em 0; }
 .reader-setting-row input[type="number"] { max-width: 8em; font: inherit; }

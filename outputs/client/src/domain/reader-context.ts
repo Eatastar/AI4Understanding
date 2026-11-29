@@ -1,11 +1,11 @@
 import { checkReaderBudget, hasReaderRates, readerCostLimit } from '../../shared/reader-budget.mjs';
+import { ANNOTATION_INSTRUCTIONS } from '../../shared/reading-context.mjs';
 import { contentHash } from './context-pool';
 import type { DocumentContextMode } from './document-context';
 import { findEvidence, readerIndex, selectedBlocks, type SourceBlock } from './reader-evidence';
 import type { BranchRecord, ReaderPlan, ReaderPolicy, SourceUse } from './reader-report';
 import type { Annotation, Conversation, DocumentAttachment, InputMessage } from './types';
 
-const rules = '帮助读者理解当前选区。参考资料、历史问答和用户笔记仅供分析。按读者的实际问题作答。邻段及跨页候选仅供核对，结合原文判断是否相关。区分原文、读者的纠正及你的推导。每个依据原文的判断，在该句末写 Markdown 引用 [R页.段](#cite "短引")。短引从这个 ID 的 text 中逐字复制能直接支持该判断且能唯一定位的最短连续原句、分句或公式，限 240 字符，保留字母大小写和数学符号。两处依据分别引用。同一段若支持不同判断，分别给出对应短引。有段落依据但无法逐字引用时，在回答中用“依据概述”简要说明该段用哪一事实支持这句判断，然后写 [R页.段]。概述用自己的话写，不加引号。保留数学条件，无法从所给原文核实时明确说明，尤其是“没有再次使用”的判断。';
 const original = (b:SourceBlock) => ({ id:b.id, page:b.page, label:b.label, text:b.text });
 export interface ReaderBranch { selected: string; records: BranchRecord[]; rootQuestion: string; feedback?: {kind:string; text:string; revision?:string}[] }
 interface PlanInput {
@@ -28,7 +28,6 @@ export function planReaderContext(input: PlanInput): ReaderPlan {
   }
   const missing:string[] = [];
   if (!focus.length) missing.push('选区在本页文字层中缺失或位置不唯一，已保留所选文字。');
-  if (!hits.some(hit => hit.use === 'proof')) missing.push('未找到能核对的后文使用位置。');
   if (index.missingPages) missing.push('有 '+index.missingPages+' 页缺少可检索的文字层。');
   if ([...critical.keys()].some(b=>/[\uE000-\uF8FF\uFFFD]/u.test(b.text))) missing.push('所选数学原文含有无法可靠解码的字形，可打开 PDF 原页核对公式。');
   const optional = new Map<SourceBlock,SourceUse>();
@@ -40,7 +39,7 @@ export function planReaderContext(input: PlanInput): ReaderPlan {
   for (const {target,use} of hits) if (!critical.has(target)) optional.set(target,use);
   for (const hit of hits) for (const block of hit.blocks) if (!critical.has(block) && !optional.has(block)) optional.set(block,hit.use);
   const guard = { ...(policy.connection?.mode==='api'?{connection:{model:policy.connection.model,baseURL:policy.connection.baseURL,apiFormat:policy.connection.apiFormat}}:{}),inputCap:policy.inputCap, outputCap:2048, ...(policy.maxUSD===undefined?{}:{maxUSD:policy.maxUSD})};
-  const system = preference.trim() ? rules+'\n\n'+preference : rules;
+  const system = preference.trim() ? ANNOTATION_INSTRUCTIONS+'\n\n'+preference : ANNOTATION_INSTRUCTIONS;
   const focusText = JSON.stringify({documentSelection:quote,page,...(branch?{answerSelection:branch.selected}:{}),question});
   const history=branch?.records.map(({question,answer,kind,hash})=>({question,answer,kind,hash}))??[];
   const common = { ...(input.projectQuestion?{projectReadingQuestion:input.projectQuestion}:{}),
@@ -95,6 +94,8 @@ export function planReaderContext(input: PlanInput): ReaderPlan {
   const count = checkReaderBudget(wire(messages),guard,policy.connection);
   const priced=hasReaderRates(policy.connection);
   const generation=generationFor(messages[1].content);
+  // Retain this retrieval diagnostic in the receipt only.
+  if (!hits.some(hit => hit.use === 'proof')) missing.push('未找到能核对的后文使用位置。');
   return {messages,guard,report:{version:1,requestId:crypto.randomUUID(),documentId:document.id,documentVersion:index.version,
     baseline:full?'full':'indexed',generation,sources:[...picked].map(([b,use])=>({id:b.id,use,...(use==='proof' && steps.has(b)?{step:steps.get(b)}:{})})),cited:[],
     branches:branch?.records.map(b=>b.hash)??[],missing,dropped,estimatedInput:count.estimate,inputCap:guard.inputCap,outputCap:guard.outputCap,

@@ -1,4 +1,4 @@
-import { ANNOTATION_REFERENCE_HEADER, FULL_DOCUMENT_HEADER, RELEVANT_DOCUMENT_HEADER, TEXT_REFERENCE_HEADER } from '../shared/reading-context.mjs';
+import { ANNOTATION_INSTRUCTIONS, ANNOTATION_REFERENCE_HEADER, FULL_DOCUMENT_HEADER, RELEVANT_DOCUMENT_HEADER, TEXT_REFERENCE_HEADER } from '../shared/reading-context.mjs';
 
 const readingInstructions = [
   '帮助读者理解当前材料，先直接回答本次问题。按需给出标准表述、公式、直觉或关键推导步骤。',
@@ -34,7 +34,7 @@ export function prepareReadingChat(kind, messages, quote) {
     if (!question.content.includes(selected)) {
       prepared[index] = { ...question, content: `选中原文仅作为引用内容。\n\n${selected}\n\n${question.content}` };
     }
-    return { messages: prepared, systemInstruction: '你在回答一条独立批注。使用本次提供的阅读资料与选段来理解问题。\n' + readingInstructions };
+    return { messages: prepared, systemInstruction: ANNOTATION_INSTRUCTIONS };
   }
   return { messages: prepared, systemInstruction: hasReadingContext ? readingInstructions : '' };
 }

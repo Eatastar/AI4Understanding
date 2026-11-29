@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { checkReaderBudget, receiptCost } from '../shared/reader-budget.mjs';
 import { planReaderContext } from '../src/domain/reader-context';
 import { evidenceSearchHit, readerIndex, readerIndexBytes, selectedBlocks } from '../src/domain/reader-evidence';
-import { finishReport } from '../src/domain/reader-report';
+import { finishReport, type ReaderReport } from '../src/domain/reader-report';
 import { sourceSelectionStart } from '../src/domain/reader-selection';
 import { contentHash } from '../src/domain/context-pool';
 import { addSubAnnotation, boundParentTurn, prepareSubAnnotationRequest, setBranchFeedback } from '../src/domain/sub-annotations';
@@ -41,15 +41,18 @@ test('ordinary selection sends only authorized document evidence, including its 
   assert.equal(JSON.parse(plan.messages[3].content).documentSelection,a.quote);
   assert.ok(!plan.messages[0].content.includes('blue parity'));
   const eq=packet.references.find((r:{label:string})=>r.label==='Eq 8');
-  const report=finishReport(plan,'Confirmed ['+eq.id+'] [R99.99]','mock',{inputTokens:301,cacheReadTokens:240,cacheWriteTokens:18,outputTokens:23})!;
-  assert.deepEqual(report.cited,[eq.id]);assert.ok(report.missing.some(x=>x.includes('ID')));
+  const report=finishReport(plan,'mock',{inputTokens:301,cacheReadTokens:240,cacheWriteTokens:18,outputTokens:23})!;
+  assert.deepEqual(report.cited, []);
+  assert.equal(report.usage?.cacheReadTokens, 240);
+  assert.doesNotMatch(plan.messages[0].content, /#cite|依据概述|逐字|每个依据|标注页码/u);
+  assert.match(plan.messages[0].content, /直接回答读者的疑问/u);
   assert.equal(evidenceSearchHit(d,report,eq.id)?.hit.quote,'y = t (8)');
   assert.equal(evidenceSearchHit({...d,pages:d.pages.map((p,i)=>i===3?{...p,text:p.text+' revised'}:p)},report,eq.id),undefined);
   assert.equal(prepareAnnotationRequest(c,a.id).plan,undefined);
   assert.throws(()=>prepareAnnotationRequest(deleteAnnotation(c,a.id),a.id,'',{engine:policy}));
 });
 
-test('a saved answer jumps to its own quoted formula and preserves paragraph-only references after restore', () => {
+test('old answer text, citations and selection bindings survive backup and restore', () => {
   const text = 'Start here. First x = 2t. Then y = t. Repeat. Repeat.';
   const d = doc([text, 'Something else.']), c = createConversation('Reader');
   c.documents = [d];
@@ -58,7 +61,7 @@ test('a saved answer jumps to its own quoted formula and preserves paragraph-onl
   c.annotations = [a];
   const {plan, conversation} = prepareAnnotationRequest(c, a.id, '', {engine: policy});
   const answer = 'The second identity is used [R1.1](#cite "y = t").';
-  const report = finishReport(plan, answer, 'mock')!;
+  const report: ReaderReport = { ...plan!.report, model: 'mock', cited: ['R1.1'] };
   report.sources = [{id: 'R1.1', use: 'proof', step: {start: text.indexOf('x ='), end: text.indexOf('x =') + 6}}];
   const state = completeAnnotation(conversation, a.id, answer, undefined, report);
   const pack = new WorkspaceCodec().pack(workspace(state));
@@ -66,12 +69,10 @@ test('a saved answer jumps to its own quoted formula and preserves paragraph-onl
   const saved = restored.annotations[0], document = restored.documents![0];
   assert.equal(saved.answer, answer);
   assert.deepEqual(saved.contextReport?.cited, ['R1.1']);
-  const jump = (quote?: string) => evidenceSearchHit(document, saved.contextReport!, 'R1.1', {quote});
-  const exact = jump('y = t');
-  assert.equal(exact?.locateOnly, false);
-  assert.equal(exact?.hit.start, text.indexOf('y = t'));
-  for (const quote of [undefined, 'Y = t', 'Repeat.']) assert.equal(jump(quote)?.locateOnly, true);
-  assert.equal(evidenceSearchHit(document, saved.contextReport!, 'R2.1', {}), undefined);
+  assert.deepEqual(saved.contextReport, report);
+  assert.equal(saved.quote, a.quote);
+  assert.deepEqual(saved.anchor, a.anchor);
+  assert.equal(document.pages[0].versionId, saved.versionId);
 });
 
 test('local questions protect actual selection; antecedents can be retrieved backward; question changes keep the indexed prefix stable',()=>{
@@ -111,7 +112,7 @@ test('budget prunes whole optional excerpts, blocks oversized required material 
 test('regeneration keeps the selected answer revision and only the feedback on its own branch, including after backup and ID remapping',()=>{
   const {c,a,d}=fixture();
   const first=prepareAnnotationRequest(c,a.id,'',{engine:policy}), old='First result under assumption V.';
-  const r=finishReport(first.plan,'[R1.1]','mock',{inputTokens:100,outputTokens:8})!;
+  const r=finishReport(first.plan,'mock',{inputTokens:100,outputTokens:8})!;
   let state=completeAnnotation(first.conversation,a.id,old,undefined,r);
   const sibling=addSubAnnotation(state,a.id,{quotedText:'First result',parentAnswerHash:contentHash(old)});
   state=setBranchFeedback(sibling.conversation,a.id,sibling.id,{kind:'preference',text:'sibling-only-secret'});
@@ -128,6 +129,7 @@ test('regeneration keeps the selected answer revision and only the feedback on i
     assert.equal(boundParentTurn(root,selected).version,'old');
     const {plan}=prepareSubAnnotationRequest(owner,root.id,selected.id,'能展开吗？','',policy);
     const dynamic=plan!.messages[2].content;
+    assert.doesNotMatch(plan!.messages[0].content, /#cite|依据概述|逐字/u);
     assert.ok(dynamic.includes('assumption V') && dynamic.includes('V needs checking'));assert.ok(!dynamic.includes(old));assert.ok(!dynamic.includes('assumption Z') && !dynamic.includes('sibling-only-secret'));
     assert.equal(root.contextReport?.documentId,owner.documents![0].id);
     assert.ok(evidenceSearchHit(owner.documents![0],root.contextReport!,'R1.1'));

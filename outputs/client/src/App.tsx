@@ -9,7 +9,7 @@ import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronLeft, ChevronR
 import { ArrowLeft, BookMarked, BookOpenText, BookmarkPlus, Globe, Home, PanelLeft, PanelLeftClose, Search, SeparatorHorizontal } from 'lucide-react';
 import { readerPolicy } from './adapters/reader-policy';
 import { finishReport, type ReaderReport, type ReaderPlan } from './domain/reader-report';
-import { readerIndex, evidenceSearchHit } from './domain/reader-evidence';
+import { readerIndex } from './domain/reader-evidence';
 import { isEbookKind } from './domain/types';
 import type { Annotation, ChatMessage, ChatTextReference, Conversation, DocumentAttachment, InputMessage, MessageVersion, ModelSettings, ProfileInput, Workspace } from './domain/types';
 import { activeVersion, addAssistantVersion, completeAnnotation, createAssistantMessage, createConversation, createSiblingAnnotation, createUserMessage, deleteAnnotation, restoreAnnotation, deleteConversation, restoreConversation, deleteProjects, restoreProject, prepareAnnotationRequest, updateAnnotationCopy, saveNoteAnnotation, makeId } from './domain/workspace';
@@ -1276,11 +1276,11 @@ export default function App() {
     if (!c?.annotations.some(a=>a.id===annotation.id && a.deletedAt===undefined && a.messageId===annotation.messageId && a.versionId===annotation.versionId)) return;
     return c.documents?.find(d=>d.id===report.documentId && d.pages.some(p=>p.messageId===annotation.messageId && p.versionId===annotation.versionId));
   }
-  function finishReaderPlan(plan:ReaderPlan|undefined,annotation:Annotation,answer:string,result:Awaited<ReturnType<typeof streamReply>>) {
+  function finishReaderPlan(plan:ReaderPlan|undefined,annotation:Annotation,result:Awaited<ReturnType<typeof streamReply>>) {
     if (!plan) return;
     const doc=sourceDocument(annotation,plan.report);
     if (!doc || readerIndex(doc).version!==plan.report.documentVersion) throw new Error('原文版本已经变化，请重新划选。');
-    const report=finishReport(plan,answer,result.modelLabel,result.usage,readerIndex(doc).byId)!;
+    const report=finishReport(plan,result.modelLabel,result.usage)!;
     return {...report,estimatedInput:result.readerEstimate??report.estimatedInput,
       ...(result.readerImage?{selectionImage:result.readerImage}:{}),
       ...(result.readerImage==='sent'?{priced:false,maxEstimateUSD:undefined,costUSD:undefined}:{})};
@@ -1337,7 +1337,7 @@ export default function App() {
       }, controller.signal);
       if (!pending()) return;
       controller.signal.throwIfAborted();
-      const report=finishReaderPlan(prepared.plan,prepared.annotation,answer,localImageStatus?{...result,readerImage:localImageStatus}:result);
+      const report=finishReaderPlan(prepared.plan,prepared.annotation,localImageStatus?{...result,readerImage:localImageStatus}:result);
       mutateConversation(conversationId, c => completeAnnotation(c, annotationId, answer, prepared.annotation.figure ? result.modelLabel : undefined,report));
     } catch (e) {
       if (!pending()) return;
@@ -1407,7 +1407,7 @@ export default function App() {
           const stream = subAnnotationStreams.current(liveConversation(), childId, controller);
           if (!stream) return;
           controller.signal.throwIfAborted();
-          const report=finishReaderPlan(prepared.plan,annotation,stream.answer,result);
+          const report=finishReaderPlan(prepared.plan,annotation,result);
           mutateConversation(conversation.id, c => target.followUpId
             ? finishSubAnnotationFollowUp(c, target, stream.answer,report)
             : finishSubAnnotationRequest(c, annotation.id, childId, { answer: stream.answer,report }));
@@ -1718,13 +1718,14 @@ export default function App() {
       const material=owner && selectedWikiMaterial(owner,messageId,versionId,selection,note,childId);
       if (material) showWiki(material);
     } : undefined,
-    readerPdf, sourceDocument, openSource:(annotation,report,id,quote)=>{
+    readerPdf, openSource:(annotation,report,id)=>{
       const doc=sourceDocument(annotation,report);
-      const sourceHit=doc && evidenceSearchHit(doc,report,id,{quote});
-      if (!doc || !sourceHit) {notify('这条来源无法在原文版本中定位。');return;}
+      const index=doc && readerIndex(doc);
+      const block=index?.version===report.documentVersion && report.cited.includes(id) ? index.byId.get(id) : undefined;
+      if (!doc || !block) {notify('这条来源无法在原文版本中定位。');return;}
       if (openDocument?.id!==doc.id) openReaderReference({conversationId:annotation.conversationId,document:doc});
       setOpenAnnotationId(null);
-      setReaderPageJump({documentId:doc.id,pageNumber:sourceHit.hit.pageNumber,sourceHit});
+      setReaderPageJump({documentId:doc.id,pageNumber:block.page});
     }, feedback:(a,id,feedback)=>{
       try {mutateConversation(a.conversationId,c=>setBranchFeedback(c,a.id,id,feedback));} catch(error){notify(errorText(error));}
     },

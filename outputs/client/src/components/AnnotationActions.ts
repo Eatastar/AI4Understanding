@@ -5,7 +5,7 @@ import type { AnnotationAnchors } from './annotation-anchors';
 import type { SubAnnotationStreams } from '../domain/sub-annotation-streams';
 import type { SubAnnotationDraft, SubAnnotationEdit } from '../domain/sub-annotations';
 import type { ReaderReport } from '../domain/reader-report';
-import type { Annotation, DocumentAttachment, SubAnnotation } from '../domain/types';
+import type { Annotation, SubAnnotation } from '../domain/types';
 import type { OpenReaderPdf } from '../adapters/pdf-excerpt';
 
 export type SubAnnotationQuestion =
@@ -16,8 +16,7 @@ interface AnnotationActionsValue {
   stageSelection?: (ownerId: string, messageId: string, versionId: string, selection: {quote:string; start?:number}, annotation?: Annotation, childId?: string) => void;
   toWiki?: (ownerId: string, messageId: string, versionId: string, selection?: {quote:string; start?:number}, annotation?: Annotation, childId?: string) => void;
   readerPdf?: OpenReaderPdf | null;
-  sourceDocument?:(a:Annotation,r:ReaderReport)=>DocumentAttachment|undefined;
-  openSource?:(a:Annotation,r:ReaderReport,id:string,quote?:string)=>void;
+  openSource?:(a:Annotation,r:ReaderReport,id:string)=>void;
   feedback?:(a:Annotation,id:string,feedback:SubAnnotation['feedback'])=>void;
   lastOpenedSlot: (groupId: string) => string | undefined;
   addSlot: (annotation: Annotation) => void;

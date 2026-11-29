@@ -3,6 +3,7 @@ import { defaultRehypePlugins, Streamdown, type Components } from 'streamdown';
 import { createMathPlugin } from '@streamdown/math';
 import { ReaderCitations } from './reader-citations';
 import { t } from '../i18n/locale';
+import { normalizeMathDelimiters } from '../adapters/markdown';
 import { citationDestination, normalizeCitedAnswerMath, precedingCitationQuote, sourceIdPattern } from '../domain/answer-citations';
 
 const plugins = { math: createMathPlugin({ singleDollarTextMath: true }) };
@@ -62,7 +63,7 @@ const citationComponents:Components={
     const context=useContext(ReaderCitations), label=String(children), id=label.slice(1,-1);
     const title = node?.properties.title;
     const quote = typeof title === 'string' ? title : undefined;
-    if (context?.ids.includes(id)) return <button type="button" className="reader-inline-source" data-reader-inline={id} onClick={()=>context.open(id,quote)}>{label}</button>;
+    if (context?.ids.includes(id)) return <button type="button" className="reader-inline-source" data-reader-inline={id} onClick={()=>context.open(id)}>{label}</button>;
     return <>{label}{quote?.trim() && <> {t('模型给出的引文（未在原文核实）')} <q dir="auto">{quote}</q></>}</>;
   }
 };
@@ -83,8 +84,9 @@ const referenceHiddenElements = ['img', 'picture', 'iframe', 'video', 'audio', '
 export function MathMarkdown({ children, streaming = false, slots, referencePreview = false }: {
   children: string; streaming?: boolean; slots?: MarkdownSlots; referencePreview?: boolean;
 }) {
-  const markdown = useMemo(() => normalizeCitedAnswerMath(children), [children]);
   const citations=useContext(ReaderCitations);
+  const hasSavedCitations = citations !== null;
+  const markdown = useMemo(() => hasSavedCitations ? normalizeCitedAnswerMath(children) : normalizeMathDelimiters(children), [children, hasSavedCitations]);
   const content = <Streamdown className="annotation-markdown" plugins={plugins} mode={streaming ? 'streaming' : 'static'} isAnimating={streaming} tableMaxHeight="none" controls={false}
     components={citations ? (slots ? {...annotationComponents,...citationComponents} : citationComponents) : slots ? annotationComponents : undefined}
     rehypePlugins={citations ? (slots ? annotatedCitationPlugins : citationPlugins) : slots ? annotationRehypePlugins : undefined}

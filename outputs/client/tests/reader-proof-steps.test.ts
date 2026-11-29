@@ -24,7 +24,7 @@ test('locates the actual proof step under paraphrases and confines it to the req
     assert.ok(ref.step);assert.equal(ref.id.split('.')[0],'R3');
     const wire=JSON.parse(plan.messages[2].content).references.find((r:{id:string})=>r.id===ref.id);
     assert.equal(wire.proofStep,passage);assert.ok(wire.text.includes(wire.proofStep));
-    const report=readReaderReport(JSON.parse(JSON.stringify(finishReport(plan,'['+ref.id+']','fixture'))));
+    const report=readReaderReport(JSON.parse(JSON.stringify(finishReport(plan,'fixture'))));
     assert.equal(evidenceSearchHit(paper,report,ref.id)?.hit.quote,passage);
     assert.equal(report.sources.some(s=>s.use==='proof' && s.id.startsWith('R2.')),false);
   }
@@ -35,6 +35,7 @@ test('a follow-up can retrieve a later use without an intent keyword; an unknown
   assert.ok(natural.report.sources.some(s=>s.step));
   const plan=planReaderContext({...base,question:'在后文定理 12 的证明哪里用到它？'});
   assert.ok(plan.report.missing.some(m=>m.includes('未找到')));
+  assert.ok(!plan.messages.some(message => message.content.includes('未找到能核对的后文使用位置')));
   assert.equal(plan.report.sources.some(s=>s.step),false);
 });
 

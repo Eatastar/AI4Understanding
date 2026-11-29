@@ -279,7 +279,7 @@ test('client system preference is sent once and annotation retries keep the froz
     const retry = calls[1].messages;
     assert.equal(retry.filter(message => message.content === '原来的回答偏好').length, 1);
     assert.equal(retry.some(message => message.content.includes('后来修改的回答偏好')), false);
-    assert.ok(retry.some(message => message.role === 'system' && message.content.includes('独立批注')));
+    assert.ok(retry.some(message => message.role === 'system' && message.content.includes('直接回答读者的疑问')));
     assert.equal(retry.some(message => message.content.includes('结合完整主对话')), false);
     // An empty preference is also part of the frozen context, not permission to add a new one.
     await (await post(app.base, '/api/chat', { kind: 'annotation', quote: '时空曲率', messages: snapshot.slice(1) })).text();
@@ -332,10 +332,16 @@ test('reading requests explain unstated concepts while grounding document facts 
       assert.match(await response.text(), /"type":"done"/);
       const [policy, ...context] = calls.at(-1)!;
       assert.equal(policy.role, 'system');
-      assert.match(policy.content, /文中未定义的通用术语.*省略的常规推导.*使用学科背景知识/);
-      assert.match(policy.content, /接回当前高亮或段落/);
-      assert.match(policy.content, /本文专属事实只依据提供的原文.*文中特定符号.*实验参数.*数据集/);
-      assert.match(policy.content, /只有当用户明确询问.*才讨论相应证据状态/);
+      if (kind === 'annotation') {
+        assert.match(policy.content, /直接回答读者的疑问/u);
+        assert.match(policy.content, /有助于理解时.*引入动机.*前后文联系.*实际作用/u);
+        assert.doesNotMatch(policy.content, /#cite|依据概述|逐字|标明页码/u);
+      } else {
+        assert.match(policy.content, /文中未定义的通用术语.*省略的常规推导.*使用学科背景知识/);
+        assert.match(policy.content, /接回当前高亮或段落/);
+        assert.match(policy.content, /本文专属事实只依据提供的原文.*文中特定符号.*实验参数.*数据集/);
+        assert.match(policy.content, /只有当用户明确询问.*才讨论相应证据状态/);
+      }
       assert.doesNotMatch(policy.content, /Riemann Hypothesis/);
       assert.doesNotMatch(JSON.stringify(context), /请仅结合|请仅基于给出的片段/);
       assert.deepEqual(context, expected);
