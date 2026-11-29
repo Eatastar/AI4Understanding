@@ -195,7 +195,7 @@ export function PdfAnnotatedPage({ pdf, pageNumber, availableWidth, zoom, appear
   const locatedRef = useRef(onSearchLocated); locatedRef.current = onSearchLocated;
   useEffect(() => {
     if (!textScale || !search || !stageRef.current || !textRef.current) return;
-    const result = markReaderSearch(stageRef.current, textRef.current, search.query, search.ordinal, search.reference);
+    const result = markReaderSearch(stageRef.current, textRef.current, search.query, search.ordinal, search.reference, search.locateOnly);
     locatedRef.current(result.marker, search.request);
     return result.clear;
   }, [textScale, search]);
@@ -215,7 +215,7 @@ export function PdfAnnotatedPage({ pdf, pageNumber, availableWidth, zoom, appear
       if (figure) { annotationProps.onOpen(figure.id); return true; }
       return false;
     }} contentReadyKey={textScale > 0 ? 1 : 0} contentClassName="document-page-annotator" content={
-      <div ref={stageRef} className="document-page-stage" onPointerDown={event => { linkClickStart.current = event.button === 0 ? { x: event.clientX, y: event.clientY } : null; }} onPointerMove={event => {
+      <div ref={stageRef} className="document-page-stage" data-pdf-page={pageNumber} onPointerDown={event => { linkClickStart.current = event.button === 0 ? { x: event.clientX, y: event.clientY } : null; }} onPointerMove={event => {
         const stage = event.currentTarget, rect = stage.getBoundingClientRect();
         const link = textScale && pdfLinkAt(links, (event.clientX - rect.left) * stage.offsetWidth / rect.width, (event.clientY - rect.top) * stage.offsetHeight / rect.height);
         stage.dataset.linkHover = link ? 'true' : 'false'; stage.title = link ? (link.url || t('跳转到文内引用')) : '';

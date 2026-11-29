@@ -4,9 +4,10 @@
 .source-formula:has(.katex-display) { display: block; max-width: 100%; overflow-x: auto; }
 .source-formula .katex-display { margin: .35em 0; }
 .source-pdf-scroll { overflow-x: auto; max-width: 100%; }
-.source-pdf-fragment { position: relative; }
+.source-pdf-fragment { position: relative; isolation: isolate; }
 .source-pdf-fragment img { display: block; width: 100%; height: auto; }
-.source-pdf-fragment > span { position: absolute; pointer-events: none; background: rgba(251, 191, 36, .35); mix-blend-mode: multiply; }
+.source-excerpt-highlight { color: #f3cf67; }
+.source-excerpt-highlight .pdf-highlight-box { background-color: currentColor; }
 .source-extracted-text { margin-top: .25em; }
 .source-extracted-text > summary { cursor: pointer; width: fit-content; font-size: .9em; color: var(--ls-muted); }
 .reader-source-excerpt { max-height: 16em; overflow: auto; margin: .4em 0; }

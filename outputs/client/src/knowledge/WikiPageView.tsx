@@ -6,15 +6,16 @@ import { ArrowUpRight, Clock3, PenLine } from 'lucide-react';
 import { confirmShortcut, confirmationScope } from '../hooks/confirmation-shortcut';
 import { getLocale, t } from '../i18n/locale';
 import type { Workspace } from '../domain/types';
-import type { KnowledgeCard } from '../domain/knowledge';
+import { KnowledgeCardEditor } from '../components/KnowledgeBase';
+import type { KnowledgeCard, KnowledgeDraft } from '../domain/knowledge';
 import { WikiAiEdit } from './WikiAiEdit';
 import { FloatingReferencePanel } from './FloatingReferencePanel';
-import { hasWikiSource, legacyReaderReferences } from './legacy-reader-adapter';
-import { citedReferences, sourceCitation } from './wiki-document';
+import { cardReference, hasWikiSource, legacyReaderReferences, referencesForEntry } from './legacy-reader-adapter';
+import { entryCitations, sourceCitation } from './wiki-document';
 import { WIKI_REFERENCE_DRAG, wikiEditorExtensions, WikiNavigation, type FormulaEdit } from './wiki-editor';
 import { pasteWikiMarkdown, restoreClipboardMath } from './wiki-markdown';
 import { relationLabels, WikiFormulaForm, WikiLinkForm, WikiToolbar, type EntryLinkInput } from './WikiEditorForms';
-import type { ReferenceItem, SourceCitation, WikiDraft, WikiLink, WikiPage, WikiRecord, WikiRepository, WikiRevision } from './wiki-types';
+import type { ReferenceItem, ReferenceScope, SourceCitation, WikiDraft, WikiLink, WikiPage, WikiRecord, WikiRepository, WikiRevision } from './wiki-types';
 
 type EditorTool = {type:'ai'} | { type: 'link' } | { type: 'formula'; formula: FormulaEdit };
 
@@ -31,12 +32,13 @@ interface Props {
   workspace: Workspace;
   cards: readonly KnowledgeCard[];
   repository: WikiRepository;
+  onSaveCard: (draft: KnowledgeDraft) => Promise<void>;
   flushRef: RefObject<(() => Promise<void>) | null>;
   onStore: (record: WikiRecord) => void;
   onOpenEntry: (id: string, blockId?: string) => void;
   onOpenCitation: (citation: SourceCitation) => void;
 }
-export function WikiPageView({ entry, incoming: material, blockId, records, workspace, cards, repository, flushRef, onStore, onOpenEntry, onOpenCitation }: Props) {
+export function WikiPageView({ entry, incoming: material, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
   const [page, setPage] = useState(entry?.page);
   const [editing, setEditing] = useState(!entry || !!material);
   const [title, setTitle] = useState(page?.title ?? '');
@@ -56,24 +58,13 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
   fields.current = { title, domains, understanding };
   const editingRef = useRef(editing);
   editingRef.current = editing;
-  const [extraSources, setExtraSources] = useState<ReadonlySet<string>>(() => new Set());
-  const [browseSources,setBrowseSources] = useState(!material);
-  const [aiSources,setAiSources] = useState<readonly string[]>([]);
-  const references = useMemo(() => {
-    if (!editing) return [];
-    const items = browseSources ? legacyReaderReferences(workspace,cards,records) : [];
-    return material ? [material,...items.filter(item=>item.id!==material.id)] : items;
-  }, [editing,workspace,cards,records,material,browseSources]);
-  const referencesRef = useRef(references);
-  referencesRef.current = references;
+  const [scope, setScope] = useState<ReferenceScope>('staged');
+  const [citations, setCitations] = useState<SourceCitation[]>([]);
+  const [aiSources,setAiSources] = useState<ReferenceItem[]>([]);
+  const [editingCard,setEditingCard] = useState<KnowledgeCard>();
+  const referencesRef = useRef<readonly ReferenceItem[]>([]);
   const indexed = useMemo(() => new Map(records.map(record => [record.page.id, record])), [records]);
-  const cited = useMemo(() => {
-    const sources = page ? citedReferences(page.body).sources : new Set<string>();
-    for (const id of extraSources) sources.add(id);
-    return sources;
-  }, [page, extraSources]);
   const markChanged = () => { edits.current++; setDirty(true); };
-  const addCitation = (item: ReferenceItem) => setExtraSources(previous => previous.has(item.sourceId) ? previous : new Set([...previous, item.sourceId]));
   const [extensions] = useState(() => wikiEditorExtensions(formula => {
     if (editingRef.current) setTool({ type: 'formula', formula });
   }));
@@ -98,7 +89,6 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
           const node = view.state.schema.nodes.sourceCite.create(sourceCitation(item));
           view.dispatch(view.state.tr.replaceRangeWith(target.pos, target.pos, node).scrollIntoView());
           view.focus();
-          addCitation(item);
         }
         event.preventDefault();
         return true;
@@ -106,6 +96,26 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
     },
     onUpdate: markChanged,
   }, []);
+  useEffect(() => {
+    if (!editor || !editing || scope !== 'entry') return;
+    const refresh = () => setCitations(entryCitations(editor.getJSON()));
+    refresh();
+    editor.on('update', refresh);
+    return () => { editor.off('update', refresh); };
+  }, [editor, editing, scope]);
+  const references = useMemo(() => {
+    if (!editing) return [];
+    const items = scope === 'staged' ? cards.filter(card => card.staged !== false).map(cardReference)
+      : scope === 'entry' ? referencesForEntry(workspace,cards,citations) : legacyReaderReferences(workspace,cards,records);
+    return material ? [material,...items.filter(item => item.id !== material.id)] : items;
+  }, [editing,scope,cards,workspace,citations,records,material]);
+  referencesRef.current = references;
+  async function moveOut(cardId: string) {
+    const card = cards.find(c => c.id === cardId);
+    if (!card || card.staged === false) return;
+    try { await onSaveCard({ ...card, staged: false }); }
+    catch (failure) { setError(wikiError(failure)); }
+  }
   useLayoutEffect(() => { if (editor?.isEditable !== editing) editor?.setEditable(editing, false); }, [editor, editing]);
   useEffect(() => {
     if (!editor || !blockId) return;
@@ -166,7 +176,7 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
   }, [flushRef]);
 
   const read = async () => {
-    try { await persist(true); await flush(); setEditing(false); setTool(null); }
+    try { await persist(true); await flush(); setEditing(false); setTool(null); setScope('staged'); setAiSources([]); }
     catch { /* Keep the editor open with its save error. */ }
   };
   const chooseHistory = async () => {
@@ -199,7 +209,7 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
       editor.commands.setContent(record.page.body, { emitUpdate: false });
       store(record);
       setTitle(record.page.title); setDomains(record.page.domains.join(', ')); setUnderstanding(record.page.personalUnderstanding ?? '');
-      setPreview(undefined); setHistory(null); setExtraSources(new Set());
+      setPreview(undefined); setHistory(null);
     } catch (failure) { setError(wikiError(failure)); }
     finally { setHistoryBusy(false); }
   };
@@ -224,7 +234,7 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
     if (insertInline({ type: 'wikiLink', attrs: { ...input, blockId: crypto.randomUUID() } })) setTool(null);
   };
   const insertCitation = (item: ReferenceItem) => {
-    if (insertInline({ type: 'sourceCite', attrs: { ...sourceCitation(item) } })) addCitation(item);
+    insertInline({ type: 'sourceCite', attrs: { ...sourceCitation(item) } });
   };
   const shown = preview ?? page;
   const outgoing = page ? indexed.get(page.id)?.links ?? [] : [];
@@ -270,7 +280,10 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
     </header>}
     {editing && editor && <WikiToolbar editor={editor} onAI={()=>{setAiSources([]);setTool({type:'ai'});}} onLink={() => setTool({ type: 'link' })}
       onFormula={kind => setTool({ type: 'formula', formula: { kind, latex: '' } })} />}
-    {editing && editor && tool?.type==='ai' && <WikiAiEdit editor={editor} references={references.filter(item=>aiSources.includes(item.id))} onClose={()=>setTool(null)}/>}
+    {editing && editor && tool?.type==='ai' && <WikiAiEdit editor={editor} references={aiSources.map(item => {
+      const card = item.cardId && cards.find(c => c.id === item.cardId);
+      return card ? cardReference(card) : item;
+    })} onClose={()=>setTool(null)}/>}
     {editing && tool?.type === 'formula' && <WikiFormulaForm key={tool.formula.kind + ':' + tool.formula.pos} formula={tool.formula} onCancel={() => setTool(null)} onApply={insertFormula} />}
     {editing && tool?.type === 'link' && <WikiLinkForm records={records} currentId={page?.id} onCancel={() => setTool(null)} onApply={insertLink} />}
     <WikiNavigation.Provider value={{
@@ -291,7 +304,13 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
       {incoming.length > 0 && <><h3>{t('反向引用')}</h3><ul>{links(incoming, true)}</ul></>}
       {!outgoing.length && !incoming.length && <p className="wiki-muted">{t('还没有条目链接。')}</p>}
     </details>
-    {editing && <FloatingReferencePanel onBrowse={()=>setBrowseSources(true)} aiSources={tool?.type==='ai'?aiSources:undefined} toggleAI={id=>setAiSources(ids=>ids.includes(id)?ids.filter(v=>v!==id):[...ids,id])} pinnedId={material?.id} items={references} pageId={page?.id} title={title}
-      citedSources={cited} onInsert={insertCitation} />}
+    {editing && <FloatingReferencePanel scope={scope} onScope={setScope} pinnedId={material?.id} items={references}
+      aiSources={tool?.type === 'ai' ? aiSources.map(item => item.id) : undefined}
+      toggleAI={item => setAiSources(previous => previous.some(ref => ref.id === item.id) ? previous.filter(ref => ref.id !== item.id) : [...previous, item])}
+      onInsert={insertCitation} onEdit={id => setEditingCard(cards.find(card => card.id === id))} onMoveOut={id => void moveOut(id)}
+      hasSource={item => hasWikiSource(workspace,cards,sourceCitation(item))} onOpen={item => onOpenCitation(sourceCitation(item))} />}
+    {editingCard && <KnowledgeCardEditor draft={editingCard} onClose={() => setEditingCard(undefined)} onSave={async draft => {
+      await onSaveCard(draft); setEditingCard(undefined);
+    }} />}
   </section>;
 }

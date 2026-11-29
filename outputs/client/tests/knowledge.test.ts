@@ -34,6 +34,14 @@ test('knowledge cards retain the displayed answer version and the linked annotat
   assert.equal(fromChat?.origin.chatId, conversation.id);
   const fromAnnotation = knowledgeFromAnnotation(project, annotation);
   assert.deepEqual(fromAnnotation?.source, { docId: paper.id, docTitle: paper.name, page: 2, quote: 'Excerpt 2' });
+  const firstTurn = { id: 'child', quotedText: 'Excerpt', question: 'First?', answer: 'First reply', createdAt: 1, updatedAt: 1 };
+  const child = { ...firstTurn, followUps: [
+    { ...firstTurn, id: 'completed', question: 'Next?', answer: 'Only this reply' },
+    { ...firstTurn, id: 'pending', question: 'Still waiting?', answer: '' },
+  ] };
+  const saved = knowledgeFromAnnotation(project, { ...annotation, subAnnotations: [child] }, child.id);
+  assert.equal(saved?.title, 'Next?');
+  assert.equal(saved?.content, 'Only this reply');
 });
 
 test('knowledge from a project uses its chosen file and leaves ambiguous or unselected documents out', () => {

@@ -1,5 +1,6 @@
 import type { TextAnnotation } from '@recogito/text-annotator';
-import { pdfHighlightBoxes, type PdfTextBox } from '../domain/pdf-selection';
+import type { PdfTextBox } from '../domain/pdf-selection';
+import { measurePdfRanges } from './pdf-selection';
 import { reviveQuoteSelector } from './anchors';
 import { createAnnotationCountLayer, paintAnnotationCounts, type AnnotationSurface } from './annotation-surface';
 
@@ -26,10 +27,6 @@ export function createPdfAnnotationSurface(root: HTMLElement, stage: HTMLElement
   let selected: string | undefined;
   let selectionFrame = 0;
 
-  const measure = (ranges: readonly Range[], bounds: DOMRect) => {
-    const rotation = stage.querySelector<HTMLElement>('.document-text-layer')?.dataset.mainRotation;
-    return pdfHighlightBoxes(ranges.flatMap(range => [...range.getClientRects()]), bounds, rotation === '90' || rotation === '270');
-  };
   const mark = (box: PdfTextBox, fill?: string, focused = false) => {
     const rect = doc.createElement('span');
     rect.className = 'pdf-highlight-box';
@@ -57,7 +54,7 @@ export function createPdfAnnotationSurface(root: HTMLElement, stage: HTMLElement
   };
   const paintSelection = () => {
     const range = selectedRange();
-    const boxes = range ? measure([range], stage.getBoundingClientRect()) : [];
+    const boxes = range ? measurePdfRanges(stage, [range]) : [];
     if (boxes.length || selectionPaint.childElementCount) selectionPaint.replaceChildren(...boxes.map(box => mark(box)));
     stage.toggleAttribute('data-pdf-selection-painted', boxes.length > 0);
   };
@@ -69,7 +66,7 @@ export function createPdfAnnotationSurface(root: HTMLElement, stage: HTMLElement
 
   const recalculatePositions = () => {
     const bounds = stage.getBoundingClientRect();
-    for (const entry of entries.values()) entry.boxes = measure(entry.ranges, bounds);
+    for (const entry of entries.values()) entry.boxes = measurePdfRanges(stage, entry.ranges, bounds);
     paintNotes();
     paintAnnotationCounts(badges, entries.values(), count);
     paintSelection();

@@ -440,7 +440,7 @@ export default function App() {
       }
     };
     if (locator.documentId) {
-      const ref = localDocumentReferences(snapshot).find(item => item.document.id === locator.documentId);
+      const ref = localDocumentReferences(snapshot).find(item => item.document.id === locator.documentId && (!locator.conversationId || item.conversationId === locator.conversationId));
       if (!ref || locator.page !== undefined && !ref.document.pages.some(page => page.pageNumber === locator.page)) return false;
       const owner = findConversation(snapshot, ref.conversationId);
       const annotation = owner?.annotations.find(note => note.id === locator.annotationId && note.deletedAt === undefined);
@@ -494,13 +494,31 @@ export default function App() {
     setReaderPageJump(source.page === undefined ? null : { documentId: ref.document.id, pageNumber: source.page });
     return true;
   }
+  async function stageCard(draft: KnowledgeDraft) {
+    try {
+      await knowledge.save(draft);
+      notify('已暂存到整理卡片。');
+    } catch (error) { notify(errorText(error)); }
+  }
+  function stageSelection(ownerId: string, messageId: string, versionId: string, selection: { quote: string; start?: number }, annotation?: Annotation, childId?: string) {
+    const snapshot = current.current;
+    const owner = snapshot && findConversation(snapshot, ownerId);
+    if (!owner || closingRef.current) return;
+    const material = selectedWikiMaterial(owner, messageId, versionId, selection, annotation, childId);
+    if (!material) return;
+    const locator = material.locator;
+    void stageCard({ title: Array.from(selection.quote.trim().split('\n', 1)[0]).slice(0, 120).join(''), content: selection.quote, tags: [],
+      ...(locator?.documentId ? { source: { docId: locator.documentId, docTitle: material.sourceTitle, page: locator.page, quote: locator.quote } } : {}),
+      projectId: owner.isProject ? owner.id : owner.projectId, origin: { type: 'quote', chatId: owner.id, locator } });
+  }
   function saveAnswerToKnowledge(messageId: string, versionId: string) {
     const snapshot = current.current;
     const conversation = snapshot && findConversation(snapshot, snapshot.activeConversationId);
     if (!snapshot || !conversation || closingRef.current) return;
     const available = projectResources(conversation, projectFor(snapshot, conversation), snapshot);
     const draft = knowledgeFromAnswer(available, messageId, versionId, openDocument ? readerLocation.current : undefined);
-    if (draft) setKnowledgeDraft({ ...draft, ...(conversation.projectId ? { projectId: conversation.projectId } : {}) });
+    if (draft) void stageCard({ ...draft, projectId: conversation.projectId,
+      origin: { ...draft.origin, locator: { conversationId: conversation.id, messageId, versionId } } });
   }
   function saveAnnotationToKnowledge(annotation: Annotation, childId?: string) {
     const snapshot = current.current;
@@ -510,7 +528,8 @@ export default function App() {
     const draft = knowledgeFromAnnotation(projectResources(owner, projectFor(snapshot, owner)), saved, childId);
     if (draft) {
       const project = readerProject?.isProject ? readerProject : projectFor(snapshot, owner);
-      setKnowledgeDraft({ ...draft, ...(project ? { projectId: project.id } : {}) });
+      const material = selectedWikiMaterial(owner, saved.messageId, saved.versionId, undefined, saved, childId);
+      void stageCard({ ...draft, projectId: project?.id, origin: { ...draft.origin, locator: material?.locator } });
     }
   }
   function chooseReaderFile() {
@@ -1517,9 +1536,9 @@ export default function App() {
       const source = project.inquiry?.sources?.find(item => item.id === id);
       return source ? ['- ' + source.title + ' · ' + source.webUrl] : [];
     });
-    setKnowledgeDraft({
+    void stageCard({
       title: t('{0} · 概览', [project.title]), content: [overview.text, sources.join('\n')].filter(Boolean).join('\n\n'), tags: [],
-      projectId: project.id, origin: { type: 'synthesis' },
+      projectId: project.id, origin: { type: 'synthesis', locator: { conversationId: project.id } },
     });
   }
   function attachSourceDocument(inquiry: Inquiry, sourceId: string | undefined, documentId: string) {
@@ -1653,7 +1672,7 @@ export default function App() {
     <Suspense fallback={<div className="loading-screen"><BrandLogo size={66} /><p>{t('正在打开个人知识库…')}</p></div>}>
       <WikiWorkspace workspace={workspace} cards={knowledge.cards} repository={wikiRepository} resumeId={wikiResume} incoming={wikiMaterial}
         onChanged={invalidateCheckpoint} onRemember={setWikiResume} flushRef={wikiFlush} onExit={() => setWikiOpen(false)} onOpenSource={openWikiSource}
-        onLegacy={knowledge.available ? () => { setWikiOpen(false); openKnowledge(); } : undefined} />
+        onSaveCard={knowledge.save} />
     </Suspense>
     {closing && <div className="closing-overlay" role="status">{t('正在保存并关闭…')}</div>}
   </>;
@@ -1680,7 +1699,7 @@ export default function App() {
         modelSettings={settings} onFigureAsk={(id, image, profileId) => void askAnnotation(readerOwner.id, id, { image, profileId })}
         onFigureStrokes={(id, strokes) => { try { mutateConversation(readerOwner.id, c => updateFigureStrokes(c, id, strokes)); } catch (error) { notify(errorText(error)); } }}
         contextMode={contextMode} onContextMode={changeContextMode} onLocation={onReaderLocation} pageJump={readerPageJump} onPageJumped={onPageJumped}
-        modelLabel={modelLabel} onOpenModelSettings={openModels} onBackup={() => setRecoveryOpen(true)} onOpenKnowledge={knowledge.available ? openKnowledge : undefined}
+        modelLabel={modelLabel} onOpenModelSettings={openModels} onBackup={() => setRecoveryOpen(true)}
         onOpenWiki={wikiRepository && readerFocused && !fileBusy && !closing ? openWiki : undefined}
         projectReturn={returnProject ? { title: returnProject.title, onReturn: closeReader } : undefined}
         appearance={appearance} appearanceSaved={appearanceSaved} onAppearance={setAppearance} onOpenFile={chooseReaderFile} onToggleFocus={toggleReaderFocus}
@@ -1693,14 +1712,15 @@ export default function App() {
     </div>
   </div> : null;
   return <AnnotationActions.Provider value={{
+    stageSelection: knowledge.available ? stageSelection : undefined,
     toWiki: wikiRepository ? (ownerId,messageId,versionId,selection,note,childId) => {
       const owner=current.current && findConversation(current.current,ownerId);
       const material=owner && selectedWikiMaterial(owner,messageId,versionId,selection,note,childId);
       if (material) showWiki(material);
     } : undefined,
-    readerPdf, sourceDocument, openSource:(annotation,report,id)=>{
+    readerPdf, sourceDocument, openSource:(annotation,report,id,quote)=>{
       const doc=sourceDocument(annotation,report);
-      const sourceHit=doc && evidenceSearchHit(doc,report,id);
+      const sourceHit=doc && evidenceSearchHit(doc,report,id,{quote});
       if (!doc || !sourceHit) {notify('这条来源无法在原文版本中定位。');return;}
       if (openDocument?.id!==doc.id) openReaderReference({conversationId:annotation.conversationId,document:doc});
       setOpenAnnotationId(null);
@@ -1725,7 +1745,6 @@ export default function App() {
       <button type="button" className="open-reading-file" disabled={fileBusy} onClick={() => newConversation()}><Plus size={17} />{t("开启新对话")}</button>
       <button className="open-reading-file" disabled={fileBusy || mainBusyId !== null} onClick={chooseReaderFile}><BookOpen size={17} />{t("打开 PDF / 电子书")}</button>
       <button className="open-reading-file" disabled={fileBusy || mainBusyId !== null} onClick={() => setProjectDialog({})}><FolderPlus size={17} />{t('新建项目')}</button>
-      {knowledge.available && <button className="open-reading-file" onClick={openKnowledge}><BookMarked size={17} />{t('知识卡片')}</button>}
       <div className="sidebar-section-label sidebar-project-label"><span>{t('项目')}</span>
         {workspace.conversations.some(c => c.isProject && c.deletedAt === undefined) && <button type="button" className="document-tool-button"
           aria-label={t('整理项目')} aria-haspopup="dialog" onClick={() => setOrganizeProjectsOpen(true)}>{t('整理')}</button>}
@@ -2108,7 +2127,7 @@ export function ChatView(props: ChatViewProps) {
                 </div>}
                 <footer className="answer-actions">
                   {wikiActions?.toWiki && version.status==='complete' && <button type="button" onClick={()=>wikiActions.toWiki?.(conversation.id,message.id,version.id)}><BookOpenText size={14}/>{t('整理到 Wiki')}</button>}
-                  {props.knowledge && version.status === 'complete' && <button type="button" onClick={() => props.knowledge?.saveAnswer(message.id, version.id)}><BookmarkPlus size={14} />{t('存为知识卡片')}</button>}
+                  {props.knowledge && version.status === 'complete' && <button type="button" onClick={() => props.knowledge?.saveAnswer(message.id, version.id)}><BookmarkPlus size={14} />{t('暂存为整理卡片')}</button>}
                   <button type="button" disabled={deleteDisabled} aria-label={t('删除本轮对话')} onClick={() => setDeletingMessage(message.id)}><Trash2 size={14} />{t('删除本轮')}</button>
                   {index === conversation.messages.length - 1 && <button disabled={globallyBusy || Boolean(message.inquiryIntro && props.modelSwitchDisabled)} onClick={() => props.onRegenerate(message.id)}><RefreshCw size={14} />{message.inquiryIntro ? t('重新生成导读') : version.status === 'error' || version.status === 'interrupted' ? t('重试这次回答') : t('重新生成')}</button>}
                   {message.versions.length > 1 && <div className="version-control"><button className="icon-button" aria-label={t("查看上一个回答版本")} disabled={globallyBusy || versionIndex === 0} onClick={() => props.onVersion(message.id, message.versions[versionIndex - 1].id)}><ChevronLeft size={15} /></button><span>{t("版本")}{versionIndex + 1} / {message.versions.length}</span><button className="icon-button" aria-label={t("查看下一个回答版本")} disabled={globallyBusy || versionIndex === message.versions.length - 1} onClick={() => props.onVersion(message.id, message.versions[versionIndex + 1].id)}><ChevronRight size={15} /></button></div>}

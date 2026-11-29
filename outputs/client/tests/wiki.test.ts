@@ -5,7 +5,7 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { JSONContent } from '@tiptap/core';
-import { legacyReaderReferences } from '../src/knowledge/legacy-reader-adapter';
+import { cardReference, legacyReaderReferences, referencesForEntry } from '../src/knowledge/legacy-reader-adapter';
 import { citedReferences, sourceCitation, wikiHeadings, wikiText } from '../src/knowledge/wiki-document';
 import { previewWikiFormula } from '../src/knowledge/wiki-formula';
 import { wikiMarkdownContent } from '../src/knowledge/wiki-markdown';
@@ -192,6 +192,18 @@ test('the reader adapter maps real legacy anchors, notes, AI and web records wit
   assert.equal(items.find(item => item.kind === 'ai_inquiry')?.content, 'A follow-up answer.');
   assert.equal(items.find(item => item.kind === 'web_summary')?.locator?.url, 'https://example.org/source');
   assert.deepEqual(legacyReaderReferences(workspace, [], []).map(item => item.id), items.map(item => item.id));
+  const selection = { refId: JSON.stringify(['selection','project','page','text',0,'PDF exact']), label: 'Synthetic.pdf · p. 1',
+    sourceId: 'pdf', locator: { ...exact!.locator, annotationId: undefined, quote: 'PDF exact', start: 0 } };
+  const retired = { id:'saved', title:'Edited card', content:'Edited answer', tags:[], staged:false as const,
+    origin:{ type:'qa' as const, locator: exact!.locator }, createdAt:0, updatedAt:1 };
+  const card = cardReference(retired);
+  const current = referencesForEntry(workspace,[retired],[sourceCitation(card), selection]);
+  assert.deepEqual(current.map(item=>item.id), [card.id, selection.refId]);
+  assert.equal(current[0].content, 'Edited answer');
+  assert.deepEqual(sourceCitation(current[0]).locator, exact?.locator);
+  assert.equal(current[1].content, 'PDF exact');
+  assert.equal(current[1].title, 'PDF exact');
+  assert.equal(sourceCitation(current[1]).label, selection.label);
   assert.equal(JSON.stringify(workspace), before);
 });
 

@@ -81,7 +81,7 @@ export function KnowledgeBase({ cards, loading, loadError, recovered, onReload, 
   }
 
   const busy = removing || opening;
-  return <KnowledgeDialog title={t('知识卡片')} busy={busy} onClose={onClose}>
+  return <KnowledgeDialog title={t('整理卡片管理')} busy={busy} onClose={onClose}>
     <div className="knowledge-dialog-body">
       <div className="knowledge-filters">
         <input data-knowledge-focus type="search" aria-label={t('搜索标题、正文或标签')} placeholder={t('搜索标题、正文或标签')} value={query} onChange={event => { setQuery(event.target.value); setLimit(40); }} />
@@ -148,7 +148,7 @@ export function KnowledgeCardEditor({ draft, project, disabled, onClose, onSave 
     }
   }
 
-  return <KnowledgeDialog title={t(draft.id ? '编辑知识卡片' : '存为知识卡片')} busy={saving} onClose={onClose} actions={<>
+  return <KnowledgeDialog title={t('编辑整理卡片')} busy={saving} onClose={onClose} actions={<>
     <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>{t('取消')}</button>
     <button type="submit" form={form} className="primary-button" {...confirmShortcut} disabled={!canSave}>{t(saving ? '正在保存…' : '保存')}</button>
   </>}>

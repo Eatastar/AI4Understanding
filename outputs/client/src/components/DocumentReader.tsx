@@ -40,7 +40,7 @@ import './documents.css';
 
 const PaperExperiment = lazy(() => import('./experiment/PaperExperiment'));
 
-export type ReaderPageJump = { documentId: string; pageNumber: number; annotationId?: string; sourceHit?:{hit:SearchHit;query:string}; bbox?: [number, number, number, number] };
+export type ReaderPageJump = { documentId: string; pageNumber: number; annotationId?: string; sourceHit?:{hit:SearchHit;query:string;locateOnly?:boolean}; bbox?: [number, number, number, number] };
 
 export interface DocumentReaderProps extends Omit<AnnotatedAnswerProps, 'messageId' | 'version' | 'plainText' | 'content' | 'contentReadyKey' | 'contentClassName'> {
   onPdfChange?: (reader: OpenReaderPdf | null) => void;
@@ -50,7 +50,6 @@ export interface DocumentReaderProps extends Omit<AnnotatedAnswerProps, 'message
   onFigureStrokes?: (id: string, strokes: FigureStroke[]) => void;
   source: DocumentAttachment; onClose: () => void; focused: boolean; onToggleFocus: () => void;
   modelLabel?: string; onOpenModelSettings?: () => void; onBackup?: () => void; onOpenFile?: () => void;
-  onOpenKnowledge?: () => void;
   onOpenWiki?: () => void;
   projectReturn?: { title: string; onReturn: () => void };
   appearance: ReaderAppearance; appearanceSaved: boolean; onAppearance: (appearance: ReaderAppearance) => void;
@@ -66,7 +65,7 @@ const ReaderPageSlot = memo(function ReaderPageSlot({ index, number, width, heig
   return <div ref={element => register(index, element)} data-reader-page={index} className="reader-page-slot" style={{ width }}><p className="reader-page-label">{t('第 {0} 页', [number])}{empty ? t(' · 无可提取文字，暂不支持 OCR') : ''}</p><div className="reader-page-body" style={{ width, height }}>{children || <div className="reader-page-placeholder" aria-label={t('第 {0} 页，滚动到此处时显示', [number])} />}</div></div>;
 });
 
-function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel, onOpenModelSettings, onBackup, onOpenFile, onOpenKnowledge, onOpenWiki, appearance, appearanceSaved, onAppearance, contextMode, onContextMode, onLocation, pageJump, onPageJumped, modelSettings, onDismissFigure, onFigureAsk, onFigureStrokes, onPdfChange, projectReturn, ...baseAnnotationProps }: DocumentReaderProps) {
+function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel, onOpenModelSettings, onBackup, onOpenFile, onOpenWiki, appearance, appearanceSaved, onAppearance, contextMode, onContextMode, onLocation, pageJump, onPageJumped, modelSettings, onDismissFigure, onFigureAsk, onFigureStrokes, onPdfChange, projectReturn, ...baseAnnotationProps }: DocumentReaderProps) {
   useLocale();
   const [experiment, setExperiment] = useState<{ page: number; selection?: PaperSelection } | null>(null);
   const canExperiment = import.meta.env.DEV && source.kind === 'pdf' && !!modelSettings && !baseAnnotationProps.disabled;
@@ -239,9 +238,9 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   };
   useLayoutEffect(() => { locateLink(); }, [navigationRevision, geometry, zoom]);
   const selectPage = (index: number) => { clearSearch(); jump(index); };
-  const selectSearch = (hit: SearchHit, query: string, reference = false) => {
+  const selectSearch = (hit: SearchHit, query: string, reference = false, locateOnly = false) => {
     const request = ++searchRequest.current; pendingSearch.current = request;
-    jump(hit.pageIndex); setSearch({ pageIndex: hit.pageIndex, ordinal: hit.ordinal, query, request, reference });
+    jump(hit.pageIndex); setSearch({ pageIndex: hit.pageIndex, ordinal: hit.ordinal, query, request, reference, locateOnly });
   };
   const selectAnnotation = (id: string, index: number) => {
     const annotation = annotationProps.annotations.find(item => item.id === id);
@@ -254,7 +253,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
       if (pageJump.sourceHit) {
         const from = readPosition();
         setLinkHistory(history => [...history.slice(-19), from]);
-        selectSearch(pageJump.sourceHit.hit, pageJump.sourceHit.query, true);
+        selectSearch(pageJump.sourceHit.hit, pageJump.sourceHit.query, true, pageJump.sourceHit.locateOnly);
       }
       else if (pageJump.annotationId) selectAnnotation(pageJump.annotationId, index);
       else {
@@ -348,7 +347,8 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
       const bytes = await getDocumentBytes(source.id); if (cancelled) return;
       if (!bytes) throw new Error('Missing document'); opened = await loadPdfDocument(bytes, controller.signal);
       if (cancelled) { await opened.loadingTask.destroy(); return; }
-      setPdf(opened); setLoading(false); onPdfChange?.({ documentId: source.id, pdf: opened });
+      setPdf(opened); setLoading(false); onPdfChange?.({ documentId: source.id, pdf: opened,
+        pageStage: number => viewportRef.current?.querySelector<HTMLElement>(`.document-page-stage[data-pdf-page="${number}"]`) ?? null });
     };
     void load().catch(() => { if (!cancelled) { setLoading(false); setFileError('无法打开本地原文件，仍可在“可批注文本”里阅读已保存的文字。'); } });
     return () => { cancelled = true; controller.abort(); onPdfChange?.(null); if (opened) { releasePdfDocument(opened); void opened.loadingTask.destroy().catch(() => {}); } };
@@ -402,7 +402,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     if (view !== 'text' || !search || search.pageIndex !== pageIndex || !textRef.current) return;
     const prose = textRef.current.querySelector<HTMLElement>('.annotation-answer'), text = textRef.current.querySelector<HTMLElement>('.annotation-plain-text');
     if (!prose || !text) return;
-    const result = markReaderSearch(prose, text, search.query, search.ordinal, search.reference);
+    const result = markReaderSearch(prose, text, search.query, search.ordinal, search.reference, search.locateOnly);
     locateSearch(result.marker, search.request);
     return result.clear;
   }, [view, search, pageIndex]);
@@ -438,7 +438,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
       projectReturn={projectReturn && { title: projectReturn.title, onReturn: () => { flush(); projectReturn.onReturn(); } }}
       onOpenWiki={onOpenWiki && (() => { flush(); onOpenWiki(); })}
       onOpenExperiment={canExperiment ? () => setExperiment({ page: source.pages[pageIndex]?.pageNumber ?? 1 }) : undefined}
-      contextMode={contextMode} onContextMode={onContextMode} relevantContext={usesRelevantContext(source, contextMode)} onOpenFile={onOpenFile} onOpenKnowledge={onOpenKnowledge} name={source.name} kind={source.kind} pageCount={source.pages.length} pageIndex={pageIndex} pageInput={pageInput} pageInputRef={pageInputRef} onPageInput={setPageInput} onCommitPage={commitPage} onPage={selectPage} zoom={zoom} onZoom={changeZoom} view={view} onView={switchView} layout={layout} onLayout={switchLayout} appearance={appearance} onAppearance={onAppearance} saved={appearanceSaved && positionSaved} compareOriginal={compareOriginal} onCompareOriginal={() => setComparedAppearance(compareOriginal ? null : appearance)} navigationOpen={navigationOpen} onToggleNavigation={() => setNavigationOpen(value => !value)} focused={focused} onToggleFocus={() => { flush(); onToggleFocus(); }} onClose={() => { flush(); onClose(); }} modelLabel={modelLabel} onOpenModelSettings={onOpenModelSettings} onBackup={onBackup} />
+      contextMode={contextMode} onContextMode={onContextMode} relevantContext={usesRelevantContext(source, contextMode)} onOpenFile={onOpenFile} name={source.name} kind={source.kind} pageCount={source.pages.length} pageIndex={pageIndex} pageInput={pageInput} pageInputRef={pageInputRef} onPageInput={setPageInput} onCommitPage={commitPage} onPage={selectPage} zoom={zoom} onZoom={changeZoom} view={view} onView={switchView} layout={layout} onLayout={switchLayout} appearance={appearance} onAppearance={onAppearance} saved={appearanceSaved && positionSaved} compareOriginal={compareOriginal} onCompareOriginal={() => setComparedAppearance(compareOriginal ? null : appearance)} navigationOpen={navigationOpen} onToggleNavigation={() => setNavigationOpen(value => !value)} focused={focused} onToggleFocus={() => { flush(); onToggleFocus(); }} onClose={() => { flush(); onClose(); }} modelLabel={modelLabel} onOpenModelSettings={onOpenModelSettings} onBackup={onBackup} />
     {figureSelecting && <div className="figure-selection-hint" role="status">{t('拖动框选后可以圈画提问。按 Esc 或 {0} 取消。', [shortcutLabel(figureShortcut)])}</div>}
     <div className="document-reader-body">
       <ReaderNavigation open={navigationOpen} source={source} annotations={annotationProps.annotations} pageIndex={pageIndex} outline={outline} outlineLoading={loading || outlineLoading} outlineError={outlineError || Boolean(fileError)} outlineTruncated={outlineTruncated} onClose={() => setNavigationOpen(false)} onPage={selectPage} onSearch={selectSearch} onClearSearch={clearSearch} onAnnotation={selectAnnotation} />

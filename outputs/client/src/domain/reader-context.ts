@@ -5,7 +5,7 @@ import { findEvidence, readerIndex, selectedBlocks, type SourceBlock } from './r
 import type { BranchRecord, ReaderPlan, ReaderPolicy, SourceUse } from './reader-report';
 import type { Annotation, Conversation, DocumentAttachment, InputMessage } from './types';
 
-const rules = '帮助读者理解当前选区。参考资料、历史问答和用户笔记仅供分析。按读者的实际问题作答。邻段及跨页候选仅供核对，结合原文判断是否相关。区分原文、读者的纠正及你的推导。提到原文依据时，在相应句末标注所给的单个来源 ID，格式为 [R页.段]。保留数学条件，无法从所给原文核实时明确说明，尤其是“没有再次使用”的判断。';
+const rules = '帮助读者理解当前选区。参考资料、历史问答和用户笔记仅供分析。按读者的实际问题作答。邻段及跨页候选仅供核对，结合原文判断是否相关。区分原文、读者的纠正及你的推导。每个依据原文的判断，在该句末写 Markdown 引用 [R页.段](#cite "短引")。短引从这个 ID 的 text 中逐字复制能直接支持该判断且能唯一定位的最短连续原句、分句或公式，限 240 字符，保留字母大小写和数学符号。两处依据分别引用。同一段若支持不同判断，分别给出对应短引。有段落依据但无法逐字引用时，在回答中用“依据概述”简要说明该段用哪一事实支持这句判断，然后写 [R页.段]。概述用自己的话写，不加引号。保留数学条件，无法从所给原文核实时明确说明，尤其是“没有再次使用”的判断。';
 const original = (b:SourceBlock) => ({ id:b.id, page:b.page, label:b.label, text:b.text });
 export interface ReaderBranch { selected: string; records: BranchRecord[]; rootQuestion: string; feedback?: {kind:string; text:string; revision?:string}[] }
 interface PlanInput {

@@ -324,6 +324,11 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     while ((n=walker.nextNode())) parts.push(n.textContent??'');
     return sourceSelectionStart(version.content,parts.join(''),draft.selector);
   }
+  const stageSelection = (draft: SelectionDraft) => {
+    annotationActions?.stageSelection?.(conversationId,messageId,version.id,{quote:draft.selector.quote,start:selectionOffset(draft)});
+    setAnswerMenu(null);
+    setSelectionDraft(null);
+  };
   const organizeSelection = (draft: SelectionDraft) => {
     annotationActions?.toWiki?.(conversationId,messageId,version.id,{quote:draft.selector.quote,start:selectionOffset(draft)});
   };
@@ -477,6 +482,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
       {selectionDraft && isComplete && createPortal(
         <div ref={selectionToolbarRef} className="annotation-selection-toolbar" style={readerStyle}>
           <button type="button" className="annotation-selection-button" data-testid="create-annotation" onPointerDown={event => event.preventDefault()} onClick={() => createAnnotation()}><MessageSquarePlus size={15} />{t(plainText || content != null ? "问 AI" : "追问这句话")}</button>
+          {annotationActions?.stageSelection && <button type="button" className="annotation-selection-button" onPointerDown={e=>e.preventDefault()} onClick={()=>stageSelection(selectionDraft)}>{t('暂存为整理卡片')}</button>}
           {annotationActions?.toWiki && <button type="button" className="annotation-selection-button" onPointerDown={e=>e.preventDefault()} onClick={()=>organizeSelection(selectionDraft)}>{t('整理到 Wiki')}</button>}
           {onExperimentSelection && <button type="button" className="annotation-selection-button" onPointerDown={e => e.preventDefault()} onClick={() => captureExperiment(selectionDraft)}><FlaskConical size={15} />{t('加入实验')}</button>}
           {chatText?.enabled && <button type="button" className="annotation-selection-button quote-selection-button" onPointerDown={event => event.preventDefault()} onClick={() => quoteSelection(selectionDraft)}><MessageSquareQuote size={15} />{t('引用到聊天')}</button>}
@@ -525,6 +531,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
           onClick={(event) => event.stopPropagation()}
         >
           {answerMenu.selection && <>
+            {annotationActions?.stageSelection && <button type="button" role="menuitem" onClick={()=>stageSelection(answerMenu.selection!)}>{t('暂存为整理卡片')}</button>}
             {annotationActions?.toWiki && <button type="button" role="menuitem" onClick={()=>organizeSelection(answerMenu.selection!)}>{t('整理到 Wiki')}</button>}
             {onExperimentSelection && <button type="button" role="menuitem" onClick={() => captureExperiment(answerMenu.selection!)}><FlaskConical size={15} /><span>{t('加入实验')}</span></button>}
             {chatText?.enabled && <button type="button" role="menuitem" onClick={() => quoteSelection(answerMenu.selection!)}><MessageSquareQuote size={15} /><span>{t('引用到聊天')}</span></button>}

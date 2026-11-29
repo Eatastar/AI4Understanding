@@ -4,11 +4,15 @@ import { recolorPagePixels } from '../domain/reader';
 
 type Viewport = ReturnType<PDFPageProxy['getViewport']>;
 interface PdfLibrary { TextLayer: typeof TextLayer }
+export function createPdfTextLayer(doc: Document, library: PdfLibrary, content: Awaited<ReturnType<PDFPageProxy['getTextContent']>>, viewport: Viewport) {
+  const element = doc.createElement('div'); element.className = 'document-text-layer';
+  return { element, layer: new library.TextLayer({ container: element, textContentSource: content, viewport }) };
+}
 export interface PdfTextLayout { element: HTMLDivElement; layer: TextLayer; bounds: PdfColorRegion[]; scale: number }
 export interface PdfFrame { original: ImageData; text: PdfTextLayout; textBounds: PdfColorRegion[]; width: number; height: number; viewport: Viewport }
 
 /** Use PDF text geometry, including page/text rotation, rather than image links. */
-export function pdfTextBounds(content: Awaited<ReturnType<PDFPageProxy['getTextContent']>>, viewport: Viewport): PdfColorRegion[] {
+export function pdfTextBounds(content: Awaited<ReturnType<PDFPageProxy['getTextContent']>>, viewport: Viewport, padding = 1): PdfColorRegion[] {
   const [a, b, c, d, e, f] = viewport.transform;
   return content.items.flatMap(item => {
     if (!('str' in item) || !item.str.trim()) return [];
@@ -24,8 +28,8 @@ export function pdfTextBounds(content: Awaited<ReturnType<PDFPageProxy['getTextC
     const runWidth = (font?.vertical ? item.height : item.width) * Math.hypot(a, b);
     const ux = Math.cos(angle), uy = Math.sin(angle);
     const corners = [[x, y], [x + ux * runWidth, y + uy * runWidth], [x - uy * fontHeight, y + ux * fontHeight], [x + ux * runWidth - uy * fontHeight, y + uy * runWidth + ux * fontHeight]];
-    const left = Math.min(...corners.map(point => point[0])) - 1, top = Math.min(...corners.map(point => point[1])) - 1;
-    return [{ left, top, width: Math.max(...corners.map(point => point[0])) + 1 - left, height: Math.max(...corners.map(point => point[1])) + 1 - top }];
+    const left = Math.min(...corners.map(point => point[0])) - padding, top = Math.min(...corners.map(point => point[1])) - padding;
+    return [{ left, top, width: Math.max(...corners.map(point => point[0])) + padding - left, height: Math.max(...corners.map(point => point[1])) + padding - top }];
   });
 }
 
@@ -42,10 +46,10 @@ export function startPdfFrame(page: PDFPageProxy, library: PdfLibrary, viewport:
   const check = () => { if (cancelled) throw new DOMException('PDF frame cancelled', 'AbortError'); };
   const prepareText = async (): Promise<PdfTextLayout> => {
     const content = await page.getTextContent(); check();
-    const element = doc.createElement('div'); element.className = 'document-text-layer';
-    layer = new library.TextLayer({ container: element, textContentSource: content, viewport });
+    const text = createPdfTextLayer(doc, library, content, viewport);
+    layer = text.layer;
     await layer.render();
-    return { element, layer, bounds: content.items.length ? pdfTextBounds(content, viewport) : [], scale: viewport.scale };
+    return { ...text, bounds: content.items.length ? pdfTextBounds(content, viewport) : [], scale: viewport.scale };
   };
   const promise = (async (): Promise<PdfFrame> => {
     task = page.render({ canvas, canvasContext: context, viewport, transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0], background: '#ffffff' });

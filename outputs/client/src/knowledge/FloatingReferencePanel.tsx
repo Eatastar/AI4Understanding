@@ -1,12 +1,12 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowDownToLine, BookOpen, ChevronDown, GripHorizontal, Layers, PanelTop, Search } from 'lucide-react';
+import { ArrowDownToLine, ChevronDown, GripHorizontal, Layers, PanelTop, Search } from 'lucide-react';
 import { MathMarkdown } from '../components/MathMarkdown';
 import { textPreview } from '../domain/text-preview';
 import { confirmationScope } from '../hooks/confirmation-shortcut';
 import { t } from '../i18n/locale';
 import { WIKI_REFERENCE_DRAG } from './wiki-editor';
 import { clampReferenceFrame, loadReferencePreferences, referenceFraction, referenceFrame, REFERENCE_BATCH, saveReferencePreferences, type ReferenceFilter, type ReferenceFrame } from './reference-preferences';
-import { referenceKinds, type ReferenceItem } from './wiki-types';
+import { referenceKinds, type ReferenceItem, type ReferenceScope } from './wiki-types';
 
 const labels: Record<ReferenceFilter, string> = {
   all: '全部', pdf_excerpt: '原文', annotation: '批注', ai_inquiry: 'AI', web_summary: '网页',
@@ -15,11 +15,16 @@ const labels: Record<ReferenceFilter, string> = {
 const viewportSize = () => ({ width: Math.max(1, window.innerWidth), height: Math.max(1, window.innerHeight) });
 type PointerGesture = { id: number; kind: 'move' | 'resize'; x: number; y: number; frame: ReferenceFrame };
 
-export function FloatingReferencePanel({ items, pageId, title, citedSources, onInsert, pinnedId, onBrowse, aiSources, toggleAI }: {
-  onBrowse:()=>void; aiSources?:readonly string[]; toggleAI:(id:string)=>void;
-  pinnedId?: string; items: readonly ReferenceItem[]; pageId?: string; title: string; citedSources: ReadonlySet<string>; onInsert: (item: ReferenceItem) => void;
+const scopes = { staged: '暂存资料', entry: '当前条目', all: '全部资料' } as const;
+
+export function FloatingReferencePanel({ items, scope, onScope, onInsert, pinnedId, aiSources, toggleAI, onEdit, onMoveOut, hasSource, onOpen }: {
+  scope: ReferenceScope; onScope: (scope: ReferenceScope) => void;
+  items: readonly ReferenceItem[]; pinnedId?: string; aiSources?: readonly string[];
+  toggleAI: (item: ReferenceItem) => void; onInsert: (item: ReferenceItem) => void;
+  onEdit: (cardId: string) => void; onMoveOut: (cardId: string) => void;
+  hasSource: (item: ReferenceItem) => boolean; onOpen: (item: ReferenceItem) => void;
 }) {
-  const [preferences, setPreferences] = useState(loadReferencePreferences);
+  const [preferences, setPreferences] = useState(() => ({ ...loadReferencePreferences(), query: '', scroll: 0, expanded: undefined as string | undefined }));
   const current = useRef(preferences);
   const update = (next: Partial<typeof preferences>, persist = false) => {
     current.current = { ...current.current, ...next };
@@ -37,19 +42,10 @@ export function FloatingReferencePanel({ items, pageId, title, citedSources, onI
   const frameRef = useRef(frame);
   frameRef.current = frame;
   const query = useDeferredValue(preferences.query).trim().toLowerCase();
-  const titleNeedle = title.trim().toLowerCase();
-  const matches = useMemo(() => {
-    const score = (item: ReferenceItem) => {
-      if (item.id === pinnedId) return 4;
-      if (pageId && item.linkedPageIds.includes(pageId)) return 3;
-      if (citedSources.has(item.sourceId)) return 2;
-      return titleNeedle.length >= 2 && item.title.toLowerCase().includes(titleNeedle) ? 1 : 0;
-    };
-    return items.flatMap(item => item.id === pinnedId || (
-      (preferences.filter === 'all' || item.kind === preferences.filter) &&
-      (!query || item.title.toLowerCase().includes(query) || item.sourceTitle.toLowerCase().includes(query) || item.content.toLowerCase().includes(query))
-    ) ? [{ item, score: score(item) }] : []).sort((a, b) => b.score - a.score);
-  }, [items, preferences.filter, query, pageId, titleNeedle, citedSources, pinnedId]);
+  const matches = useMemo(() => items.filter(item => item.id === pinnedId || (
+    (scope !== 'all' || preferences.filter === 'all' || item.kind === preferences.filter) &&
+    (!query || [item.title, item.sourceTitle, item.content].some(value => value.toLowerCase().includes(query)))
+  )), [items, preferences.filter, query, scope, pinnedId]);
 
   useLayoutEffect(() => {
     const body = list.current;
@@ -146,18 +142,22 @@ export function FloatingReferencePanel({ items, pageId, title, citedSources, onI
     </header>
     <div className="wiki-reference-content" inert={dim}>
       <div className="wiki-reference-controls">
-        <div className="wiki-reference-filters" role="group" aria-label={t('资料类型')}>
-          {(['all', ...referenceKinds] as const).map(kind => <button key={kind} type="button" aria-pressed={kind === preferences.filter}
-            onClick={() => {onBrowse();changeFilter({ filter: kind });}}>{t(labels[kind])}</button>)}
+        <div className="wiki-reference-filters wiki-reference-scopes" role="group" aria-label={t('资料范围')}>
+          {(Object.keys(scopes) as ReferenceScope[]).map(value => <button type="button" key={value} aria-pressed={scope === value}
+            onClick={() => { onScope(value); changeFilter({ query: '', filter: 'all' }); }}>{t(scopes[value])}</button>)}
         </div>
+        {scope === 'all' && <div className="wiki-reference-filters" role="group" aria-label={t('资料类型')}>
+          {(['all', ...referenceKinds] as const).map(kind => <button key={kind} type="button" aria-pressed={kind === preferences.filter}
+            onClick={() => changeFilter({ filter: kind })}>{t(labels[kind])}</button>)}
+        </div>}
         <label className="wiki-reference-search"><Search size={14} aria-hidden="true" />
           <input type="search" aria-label={t('搜索参考资料')} placeholder={t('搜索参考资料')} maxLength={200} value={preferences.query}
-            onFocus={onBrowse} onChange={event => {onBrowse();changeFilter({ query: event.target.value });}} />
+            onChange={event => changeFilter({ query: event.target.value })} />
         </label>
       </div>
       <div className="wiki-reference-list" ref={list} onScroll={event => { current.current = { ...current.current, scroll: event.currentTarget.scrollTop }; }}>
-        {!matches.length && <p className="wiki-muted">{t('没有匹配的参考资料。')}</p>}
-        {matches.slice(0, preferences.limit).map(({ item }) => {
+        {!matches.length && <p className="wiki-muted">{t(query || scope === 'all' ? '没有匹配的参考资料。' : scope === 'staged' ? '还没有暂存资料。' : '当前条目还没有引用资料。')}</p>}
+        {matches.slice(0, preferences.limit).map(item => {
           const expanded = preferences.expanded === item.id;
           const location = [item.sourceTitle === item.title ? '' : item.sourceTitle, item.locator?.page ? t('第 {0} 页', [item.locator.page]) : ''].filter(Boolean).join(' · ');
           return <article key={item.id} className="wiki-reference-card" data-current={item.id === pinnedId || undefined} draggable onDragStart={event => {
@@ -173,10 +173,16 @@ export function FloatingReferencePanel({ items, pageId, title, citedSources, onI
               ? <div className="wiki-reference-detail"><MathMarkdown referencePreview>{item.content}</MathMarkdown></div>
               : <p className="wiki-reference-detail wiki-reference-plain">{item.content}</p>)}
             {!expanded && <p className="wiki-reference-excerpt">{textPreview(item.content, 360)}</p>}
-            {aiSources && <label className="wiki-ai-source"><input type="checkbox" checked={aiSources.includes(item.id)} onChange={()=>toggleAI(item.id)}/>{t('用于本次 AI 编辑')}</label>}
+            {aiSources && <label className="wiki-ai-source"><input type="checkbox" checked={aiSources.includes(item.id)} onChange={()=>toggleAI(item)}/>{t('用于本次 AI 编辑')}</label>}
             <button type="button" className="wiki-reference-insert" onMouseDown={event => event.preventDefault()} onClick={() => onInsert(item)}>
               <ArrowDownToLine size={13} />{t('插入引用')}
             </button>
+            {expanded && <>
+              <button type="button" className="wiki-reference-insert" disabled={!hasSource(item)} onClick={() => onOpen(item)}>
+                {t(hasSource(item) ? '查看出处' : '来源暂不可用')}</button>
+              {item.cardId && <button type="button" className="wiki-reference-insert" onClick={() => onEdit(item.cardId!)}>{t('编辑')}</button>}
+              {item.cardId && scope === 'staged' && <button type="button" className="wiki-reference-insert" onClick={() => onMoveOut(item.cardId!)}>{t('移出暂存')}</button>}
+            </>}
           </article>;
         })}
         {matches.length > preferences.limit && <button type="button" className="wiki-action" onClick={() => update({ limit: preferences.limit + REFERENCE_BATCH })}>{t('显示更多')}</button>}

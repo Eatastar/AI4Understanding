@@ -3,7 +3,7 @@ import { FIGURE_LIMITS, ebookFigurePNG, figureImageKey, figureSourceKey, paintFi
 import { FigureCache } from '../domain/figure-cache';
 import { acquirePdfPage, pdfRenderQueue } from './pdf-resources';
 
-export interface FigureImage { blob: Blob; width: number; height: number }
+export interface FigureImage { blob: Blob; width: number; height: number; pdfScale?: number }
 export interface PreparedFigureImage extends FigureImage { key: string }
 export const figureCache = new FigureCache<FigureImage>();
 const pending = new Map<string, { sourceId: string; controller: AbortController; promise: Promise<FigureImage>; users: number; settled: boolean }>();
@@ -33,7 +33,7 @@ async function renderBase(pdf: PDFDocumentProxy, input: FigureSelection, signal:
   const context = canvas.getContext('2d', { alpha: false }); if (!context) { canvas.width = 0; canvas.height = 0; throw Error('图片处理不可用。'); }
   const task = page.render({ canvas, canvasContext: context, viewport, transform: [1, 0, 0, 1, -viewport.width * r.x, -viewport.height * r.y], background: '#ffffff' });
   const cancel = () => task.cancel(); signal.addEventListener('abort', cancel, { once: true });
-  try { await task.promise; return await encoded(canvas, signal); }
+  try { await task.promise; return { ...await encoded(canvas, signal), pdfScale: scale }; }
   finally { signal.removeEventListener('abort', cancel); canvas.width = 0; canvas.height = 0; }
   } finally { lease.release(); }
 }

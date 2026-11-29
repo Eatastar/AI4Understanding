@@ -46,7 +46,7 @@ export function ReaderHomeMenu(props: Props) {
       { label: '新建项目', icon: FolderPlus, run: props.onNewProject, disabled: props.busy },
       { label: '独立对话', icon: MessageSquare, run: props.onConversations, disabled: props.busy },
       ...(props.onWiki ? [{ label: '个人知识库', icon: BookOpenText, run: props.onWiki, disabled: props.busy }] : []),
-      ...(props.onKnowledge ? [{ label: '知识卡片', icon: BookMarked, run: props.onKnowledge, disabled: props.busy }] : []),
+      ...(props.onKnowledge ? [{ label: '整理卡片管理', icon: BookMarked, run: props.onKnowledge, disabled: props.busy }] : []),
     ],
     [
       { label: '设置', icon: Settings2, run: props.onSettings },

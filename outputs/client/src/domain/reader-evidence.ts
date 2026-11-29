@@ -6,6 +6,7 @@ import { BoundedCache } from './bounded-cache';
 import { contentHash } from './context-pool';
 import { buildDocumentSearch, foldSearchText, searchDocument } from './reader-navigation';
 import type { ReaderReport } from './reader-report';
+import { citationRanges } from './answer-citations';
 
 export interface SourceBlock extends PaperBlock {
   id: string;
@@ -119,19 +120,22 @@ export function warmReaderIndex(document:DocumentAttachment) {
   return ()=>{clearTimeout(timer);partial.delete(document);};
 }
 
-export function evidenceSearchHit(document:DocumentAttachment, report:ReaderReport, id:string) {
+export function evidenceSearchHit(document:DocumentAttachment, report:ReaderReport, id:string, citation?: { quote?: string }) {
   const index=readerIndex(document), block=index.byId.get(id);
-  if (!block || document.id!==report.documentId || index.version!==report.documentVersion ||
+  if (!block || document.id!==report.documentId || index.version!==report.documentVersion || (citation && !report.cited.includes(id)) ||
       (report.baseline!=='full' && !report.sources.some(s=>s.id===id))) return;
   const pageIndex=document.pages.findIndex(p=>p.pageNumber===block.page && p.versionId===block.versionId);
   if (pageIndex<0) return;
   const search=buildDocumentSearch(document.pages);
-  const step=report.sources.find(s=>s.id===id)?.step;
+  // Retrieval can suggest a proof step. Only an answer's own quotation can
+  // identify the precise target when following its citation.
+  const range = citation?.quote && citationRanges(block.text, [citation.quote])[0];
+  const step = citation ? (range ? {start:block.start+range[0],end:block.start+range[1]} : undefined) : report.sources.find(s=>s.id===id)?.step;
   if (step && (step.start<block.start || step.end>block.end || step.end<=step.start)) return;
   const start=step?.start ?? block.start;
   const query=step ? block.text.slice(start-block.start,step.end-block.start) : Array.from(block.text).slice(0,96).join('').trimEnd();
   const hit=searchDocument(search,query,Math.max(1,start+1),pageIndex,pageIndex+1).hits.find(h=>h.start>=start && h.start<=start+2 && h.end<=(step?.end??block.end));
-  return hit?{hit,query}:undefined;
+  return hit ? {hit, query, locateOnly: !!citation && (!step || hit.start!==step.start || hit.end!==step.end)} : undefined;
 }
 
 export function selectedBlocks(index: ReaderIndex, page: number, quote: string, offset?: number) {

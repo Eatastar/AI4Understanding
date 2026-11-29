@@ -49,6 +49,31 @@ test('ordinary selection sends only authorized document evidence, including its 
   assert.throws(()=>prepareAnnotationRequest(deleteAnnotation(c,a.id),a.id,'',{engine:policy}));
 });
 
+test('a saved answer jumps to its own quoted formula and preserves paragraph-only references after restore', () => {
+  const text = 'Start here. First x = 2t. Then y = t. Repeat. Repeat.';
+  const d = doc([text, 'Something else.']), c = createConversation('Reader');
+  c.documents = [d];
+  const a = createAnnotation(c, {messageId: d.pages[0].messageId, versionId: d.pages[0].versionId,
+    quote: 'Start here.', anchor: {start: 0, end: 11}, question: 'Which identity is used?', color: '#fafafa'});
+  c.annotations = [a];
+  const {plan, conversation} = prepareAnnotationRequest(c, a.id, '', {engine: policy});
+  const answer = 'The second identity is used [R1.1](#cite "y = t").';
+  const report = finishReport(plan, answer, 'mock')!;
+  report.sources = [{id: 'R1.1', use: 'proof', step: {start: text.indexOf('x ='), end: text.indexOf('x =') + 6}}];
+  const state = completeAnnotation(conversation, a.id, answer, undefined, report);
+  const pack = new WorkspaceCodec().pack(workspace(state));
+  const restored = validateImport(unpackWorkspace({...pack.header, records: pack.rows})).conversations[0];
+  const saved = restored.annotations[0], document = restored.documents![0];
+  assert.equal(saved.answer, answer);
+  assert.deepEqual(saved.contextReport?.cited, ['R1.1']);
+  const jump = (quote?: string) => evidenceSearchHit(document, saved.contextReport!, 'R1.1', {quote});
+  const exact = jump('y = t');
+  assert.equal(exact?.locateOnly, false);
+  assert.equal(exact?.hit.start, text.indexOf('y = t'));
+  for (const quote of [undefined, 'Y = t', 'Repeat.']) assert.equal(jump(quote)?.locateOnly, true);
+  assert.equal(evidenceSearchHit(document, saved.contextReport!, 'R2.1', {}), undefined);
+});
+
 test('local questions protect actual selection; antecedents can be retrieved backward; question changes keep the indexed prefix stable',()=>{
   const d=paper(), quote='By Definition 1, blue parity', base={...input(d),page:4,quote,mode:'relevant' as const,question:'这个等号为何成立？'};
   const p=planReaderContext(base), q=planReaderContext({...base,question:'这里的假设是什么？'});

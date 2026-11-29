@@ -2,6 +2,8 @@ const fs = require('node:fs/promises');
 const { join } = require('node:path');
 const { randomUUID } = require('node:crypto');
 
+const { cleanLocator } = require('./wiki-store.cjs');
+
 const ORIGINS = new Set(['qa', 'quote', 'synthesis']);
 const MAX_TEXT = 2_000_000;
 const invalidCard = () => new Error('知识卡片格式不正确。');
@@ -34,7 +36,9 @@ function fields(value) {
     tags: [...new Set(value.tags.map(tag => text(tag, 200)))],
     ...(value.projectId === undefined ? {} : { projectId: value.projectId === null ? null : text(value.projectId, 200) }),
     ...(document ? { source: document } : {}),
-    origin: { type: origin.type, ...(origin.chatId === undefined ? {} : { chatId: text(origin.chatId, 200) }) },
+    ...(value.staged === false ? { staged: false } : {}),
+    origin: { type: origin.type, ...(origin.chatId === undefined ? {} : { chatId: text(origin.chatId, 200) }),
+      ...(origin.locator === undefined ? {} : { locator: cleanLocator(origin.locator) }) },
   };
 }
 

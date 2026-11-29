@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowLeft, BookOpen, Library } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
-import type { KnowledgeCard } from '../domain/knowledge';
+import type { KnowledgeCard, KnowledgeDraft } from '../domain/knowledge';
 import type { Workspace } from '../domain/types';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
@@ -21,11 +21,11 @@ interface Props {
   flushRef: RefObject<(() => Promise<void>) | null>;
   onExit: () => void;
   onChanged: () => void;
-  onLegacy?: () => void;
+  onSaveCard: (draft: KnowledgeDraft) => Promise<void>;
   onOpenSource: (citation: SourceCitation) => Promise<boolean> | boolean;
 }
 
-export default function WikiWorkspace({ workspace, cards, repository, resumeId, incoming, onRemember, flushRef, onExit, onChanged, onLegacy, onOpenSource }: Props) {
+export default function WikiWorkspace({ workspace, cards, repository, resumeId, incoming, onRemember, flushRef, onExit, onChanged, onSaveCard, onOpenSource }: Props) {
   useLocale();
   const [records, setRecords] = useState<WikiRecord[]>();
   const [screen, setScreen] = useState<Screen>(() => resumeId && !incoming ? { kind: 'page', id: resumeId, key: 0 } : { kind: 'home' });
@@ -78,14 +78,13 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
         <button type="button" className="wiki-nav-current" onClick={showHome} disabled={navigating}
           aria-label={t('个人知识库首页')}><BrandLogo size={37.5} />{t('个人知识库')}</button>
       </div>
-      {onLegacy && <button type="button" className="wiki-action" disabled={navigating} onClick={() => void transition(onLegacy)}><Library size={16} /><span>{t('知识卡片')}</span></button>}
     </header>
     <main className="wiki-scroll" ref={scroll}>
       {error && <div className="wiki-column wiki-load-error" role="alert"><p>{error}</p>
         {!records && <button type="button" className="wiki-action" onClick={() => { setError(''); setAttempt(value => value + 1); }}>{t('重新加载')}</button>}
       </div>}
       {records && (article ? <WikiPageView key={screen.key} entry={entry} blockId={screen.blockId} incoming={screen.material}
-        records={records} workspace={workspace} cards={cards} repository={repository} flushRef={flushRef}
+        records={records} workspace={workspace} cards={cards} repository={repository} flushRef={flushRef} onSaveCard={onSaveCard}
         onStore={update} onOpenEntry={openEntry} onOpenCitation={citation => void transition(async () => {
           if (!await onOpenSource(citation)) throw new Error('来源暂不可用。请导入包含原始资料的完整备份。');
         })} /> : <WikiHome records={records} choosing={!!pendingMaterial} onOpen={id=>openEntry(id,undefined,pendingMaterial)}

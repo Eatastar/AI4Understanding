@@ -328,4 +328,4 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
   };
 }
 
-module.exports = { createWikiStore };
+module.exports = { createWikiStore, cleanLocator };

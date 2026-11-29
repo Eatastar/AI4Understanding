@@ -76,7 +76,7 @@ export default function EbookReader(props: DocumentReaderProps) {
   const typographyRef = useRef(typography); typographyRef.current = typography;
   const [zoom, setZoom] = useState(initial.zoom || 1);
   const zoomRef = useRef(zoom), zoomController = useRef<EbookZoomController | null>(null);
-  const [search, setSearch] = useState<{ hit: SearchHit; query: string; reference?: boolean } | null>(null);
+  const [search, setSearch] = useState<{ hit: SearchHit; query: string; reference?: boolean; locateOnly?: boolean } | null>(null);
   const referenceLocated = useReferenceHighlight(search, setSearch, frameDoc);
   const [returnTo, setReturnTo] = useState<EbookPosition | null>(null);
   const [externalLink, setExternalLink] = useState<string | null>(null);
@@ -299,7 +299,7 @@ export default function EbookReader(props: DocumentReaderProps) {
   useEffect(() => {
     if (!frameDoc || !search || search.hit.pageIndex !== chapterIndex) return;
     const root = frameDoc.querySelector<HTMLElement>('.annotation-answer'); if (!root) return;
-    const marked = markReaderSearch(root, root, search.query, search.hit.ordinal, search.reference);
+    const marked = markReaderSearch(root, root, search.query, search.hit.ordinal, search.reference, search.locateOnly);
     if (marked.marker && frameDoc.scrollingElement) frameDoc.scrollingElement.scrollTop += marked.marker.getBoundingClientRect().top - 70;
     referenceLocated(marked.marker);
     return marked.clear;

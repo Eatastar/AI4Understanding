@@ -85,9 +85,9 @@ Chat reading preferences store only local conversation/reply identifiers and dis
 
 ## PDF 选区的「问 AI」 / Ask AI about a PDF selection
 
-在 PDF 中选中文字后提交「问 AI」，阅读器会把问题和文字上下文发送给当前连接。客户端在本机检查选区排版。如果上下标、横线或多行对齐等排版可能影响含义，且当前连接和预算允许，请求会附上至多一张该选区的原图。普通正文按文字发送。单纯划选或打开「查看原文」只在本机显示资料。回答的「原文出处」会标明实际附图或改用文字的情况。
+在 PDF 中选中文字后提交「问 AI」，阅读器会把问题和文字上下文发送给当前连接。客户端在本机检查选区排版。如果上下标、横线或多行对齐等排版可能影响含义，且当前连接和预算允许，请求会附上至多一张该选区的原图。普通正文按文字发送。单纯划选或打开「查看原文」只在本机显示资料。如果已附选区原图，或因限制改用文字，回答下方会注明。
 
-Submitting Ask AI for selected PDF text sends the question and its text context to the current connection. The reader checks the selection’s layout locally. When features such as shifted baselines, overbars or aligned rows may affect meaning, and the connection and budget allow it, the request includes up to one crop of the selection. Ordinary prose is sent as text. Selecting text or opening the source preview displays the material locally. The answer’s source details indicate when a crop was sent or the reader fell back to text.
+Submitting Ask AI for selected PDF text sends the question and its text context to the current connection. The reader checks the selection’s layout locally. When features such as shifted baselines, overbars or aligned rows may affect meaning, and the connection and budget allow it, the request includes up to one crop of the selection. Ordinary prose is sent as text. Selecting text or opening the source preview displays the material locally. A note below the answer indicates when a crop was sent or why the reader used text only.
 
 ## 图片批注问答 / Image Q&A annotations
 

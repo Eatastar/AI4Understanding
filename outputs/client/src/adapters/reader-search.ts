@@ -27,7 +27,7 @@ export function referenceLineBoxes(rects: Iterable<TextBox>): TextBox[] {
 }
 
 /** Draw without changing the text nodes used for selections and annotations. */
-export function markReaderSearch(container: HTMLElement, textRoot: HTMLElement, query: string, ordinal: number, reference = false): { marker: HTMLElement | null; clear: () => void } {
+export function markReaderSearch(container: HTMLElement, textRoot: HTMLElement, query: string, ordinal: number, reference = false, locateOnly = false): { marker: HTMLElement | null; clear: () => void } {
   const doc = container.ownerDocument, walker = doc.createTreeWalker(textRoot, NodeFilter.SHOW_TEXT);
   const nodes: { node: Text; start: number; end: number }[] = []; let text = '', node: Node | null;
   while ((node = walker.nextNode())) { const start = text.length; text += node.textContent || ''; nodes.push({ node: node as Text, start, end: text.length }); }
@@ -36,6 +36,7 @@ export function markReaderSearch(container: HTMLElement, textRoot: HTMLElement, 
   if (term) for (let i = 0; i <= ordinal; i++) { at = normalized.text.indexOf(term, from); if (at < 0) break; from = at + term.length; }
   const layer = doc.createElement('div'); layer.className = 'reader-search-layer'; layer.setAttribute('aria-hidden', 'true');
   if (reference) layer.classList.add('reader-reference-layer');
+  if (locateOnly) layer.style.visibility = 'hidden';
   const clear = () => layer.remove();
   if (at < 0 || !term) return { marker: null, clear };
   const start = normalized.starts[at], end = normalized.ends[at + term.length - 1];

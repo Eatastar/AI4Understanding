@@ -1,5 +1,11 @@
-import { nearestPdfTextBox, pdfCaretOffsets } from '../domain/pdf-selection';
+import { nearestPdfTextBox, pdfCaretOffsets, pdfHighlightBoxes } from '../domain/pdf-selection';
 import type { PdfTextBox } from '../domain/pdf-selection';
+
+/** The reader and its excerpts paint the same browser selection rectangles. */
+export function measurePdfRanges(stage: HTMLElement, ranges: readonly Range[], bounds = stage.getBoundingClientRect()): PdfTextBox[] {
+  const rotation = stage.querySelector<HTMLElement>('.document-text-layer')?.dataset.mainRotation;
+  return pdfHighlightBoxes(ranges.flatMap(range => [...range.getClientRects()]), bounds, rotation === '90' || rotation === '270');
+}
 
 interface Caret { node: Text; offset: number }
 interface TextRun { node: Text; box: PdfTextBox; carets?: { offset: number; box: PdfTextBox }[] }

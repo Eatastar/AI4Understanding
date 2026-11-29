@@ -13,10 +13,11 @@ export type SubAnnotationQuestion =
   | { childId: string; question: string; followUp: true; retryId?: string };
 
 interface AnnotationActionsValue {
+  stageSelection?: (ownerId: string, messageId: string, versionId: string, selection: {quote:string; start?:number}, annotation?: Annotation, childId?: string) => void;
   toWiki?: (ownerId: string, messageId: string, versionId: string, selection?: {quote:string; start?:number}, annotation?: Annotation, childId?: string) => void;
   readerPdf?: OpenReaderPdf | null;
   sourceDocument?:(a:Annotation,r:ReaderReport)=>DocumentAttachment|undefined;
-  openSource?:(a:Annotation,r:ReaderReport,id:string)=>void;
+  openSource?:(a:Annotation,r:ReaderReport,id:string,quote?:string)=>void;
   feedback?:(a:Annotation,id:string,feedback:SubAnnotation['feedback'])=>void;
   lastOpenedSlot: (groupId: string) => string | undefined;
   addSlot: (annotation: Annotation) => void;

@@ -1,6 +1,7 @@
 import type { Annotation, Conversation, DocumentAttachment, InputMessage } from './types';
+import type { ReferenceLocator } from '../knowledge/wiki-types';
 import { activeVersion } from './workspace';
-import { canReferenceSubAnnotation, chatRound } from './chat-references';
+import { canReferenceSubAnnotation, chatRound, latestAnsweredFollowUp } from './chat-references';
 import { WORKSPACE_LIMITS } from './capacity';
 import type { LocalDocumentReference } from './local-library';
 
@@ -19,7 +20,8 @@ export interface KnowledgeCard {
   tags: string[];
   projectId?: string | null;
   source?: KnowledgeSource;
-  origin: { type: 'qa' | 'quote' | 'synthesis'; chatId?: string };
+  staged?: false;
+  origin: { type: 'qa' | 'quote' | 'synthesis'; chatId?: string; locator?: ReferenceLocator };
   createdAt: number;
   updatedAt: number;
 }
@@ -110,8 +112,13 @@ export function knowledgeFromAnswer(conversation: Conversation, messageId: strin
 }
 
 export function knowledgeFromAnnotation(conversation: Conversation, annotation: Annotation, childId?: string) {
-  if (annotation.deletedAt !== undefined || annotation.status !== 'answered') return;
+  if (annotation.deletedAt !== undefined) return;
   const source = selectionSource(conversation, annotation.messageId, annotation.versionId, annotation.quote);
+  if (!childId && annotation.status === 'noted' && annotation.note?.trim()) {
+    const note = draft(annotation.quote, annotation.note, conversation, source);
+    return { ...note, origin: { ...note.origin, type: 'quote' as const } };
+  }
+  if (annotation.status !== 'answered' && annotation.status !== 'noted') return;
   if (childId) {
     const child = annotation.subAnnotations?.find(item => item.id === childId);
     if (child && canReferenceSubAnnotation(child)) {
@@ -119,8 +126,8 @@ export function knowledgeFromAnnotation(conversation: Conversation, annotation: 
         const note = draft('', child.note, conversation, source);
         return { ...note, origin: { ...note.origin, type: 'quote' as const } };
       }
-      const followUps = child.followUps?.filter(turn => turn.answer).map(turn => `**${turn.question}**\n\n${turn.answer}`) ?? [];
-      return draft(child.question, [child.answer, ...followUps].join('\n\n'), conversation, source);
+      const current = latestAnsweredFollowUp(child) ?? child;
+      return draft(current.question, current.answer, conversation, source);
     }
   } else if (annotation.answer.trim()) return draft(annotation.question, annotation.answer, conversation, source);
 }

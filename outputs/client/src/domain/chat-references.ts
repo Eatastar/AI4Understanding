@@ -10,6 +10,10 @@ export function canReferenceSubAnnotation(child: SubAnnotation): boolean {
   return child.note !== undefined ? Boolean(child.note.trim()) : Boolean(child.question.trim() && child.answer.trim());
 }
 
+export function latestAnsweredFollowUp(child: SubAnnotation) {
+  return child.followUps?.filter(turn => turn.answer.trim()).at(-1);
+}
+
 interface AnnotationChoice {
   id: string;
   annotation: Annotation;

@@ -190,7 +190,7 @@ export function ProjectOverview(props: Props) {
             return <button key={id} type="button" className="document-tool-button" title={source?.title}
               onClick={() => revealSource(id, source?.readingStatus === 'skipped')}>{t('资料 {0}', [index + 1])}</button>;
           })}
-          {props.onOverviewCard && <button type="button" className="document-tool-button" onClick={props.onOverviewCard}><BookMarked size={14} />{t('存入知识库')}</button>}
+          {props.onOverviewCard && <button type="button" className="document-tool-button" onClick={props.onOverviewCard}><BookMarked size={14} />{t('暂存为整理卡片')}</button>}
         </div>
       </details>}
       {(props.onContinue || props.onGenerateGuide) && <div className="project-overview-actions project-guide-actions">

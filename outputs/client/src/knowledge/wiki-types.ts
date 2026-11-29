@@ -40,7 +40,10 @@ export interface ReferenceLocator {
   url?: string;
 }
 
+export type ReferenceScope = 'staged' | 'entry' | 'all';
+
 export interface ReferenceItem {
+  cardId?: string;
   id: string;
   kind: ReferenceKind;
   title: string;

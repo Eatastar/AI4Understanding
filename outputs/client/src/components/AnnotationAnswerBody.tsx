@@ -17,13 +17,14 @@ interface PassageChoices { hits: SubAnnotationHit[]; x: number; y: number }
 interface MarkerPoint extends PassageChoices { target: EventTarget }
 const noMarkers: readonly SubAnnotationMarker[] = [];
 
-export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openMarkers, emphasizedMarker, onOpenMarker, onSelect, streaming = false, plainText = false }: {
+export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openMarkers, emphasizedMarker, onOpenMarker, onSelect, onStage, streaming = false, plainText = false }: {
   answer: string;
   color: string;
   markers?: readonly SubAnnotationMarker[];
   openMarkers?: ReadonlySet<string>;
   emphasizedMarker?: string;
   onOpenMarker?: (id: string) => void;
+  onStage?: (quote: string) => void;
   onSelect?: (anchor: SubAnnotationAnchor) => void;
   streaming?: boolean;
   plainText?: boolean;
@@ -35,7 +36,7 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
   const [choices, setChoices] = useState<PassageChoices | null>(null);
   const closeChoices = useCallback(() => setChoices(null), []);
   const answerHash = useMemo(() => streaming ? '' : contentHash(answer), [answer, streaming]);
-  const enabled = !!onSelect && !streaming;
+  const enabled = (!!onSelect || !!onStage) && !streaming;
   const inlineMarkers = useSubAnnotationHighlights(rootRef, onOpenMarker && !streaming ? markers : noMarkers, answerHash, openMarkers, emphasizedMarker);
 
   useEffect(() => {
@@ -59,7 +60,7 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
     const scrollTop = root.closest('.annotation-card-scroll, .sub-annotation-scroll')?.getBoundingClientRect().top ?? bounds.top;
     setSelection({
       quotedText: selected.quotedText, blockIndex: selected.blockIndex, quoteOffset: selected.quoteOffset,
-      left: Math.max(0, Math.min(rect.left - bounds.left, bounds.width - 108)),
+      left: Math.max(0, Math.min(rect.left - bounds.left, bounds.width - (onStage && onSelect ? 205 : 108))),
       top: (rect.top - 30 >= scrollTop ? rect.top - 30 : rect.bottom + 3) - bounds.top,
     });
   };
@@ -144,10 +145,13 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
     </> : <MathMarkdown streaming={streaming} slots={!streaming && (enabled || markers.length) ? {
       afterBlock: renderMarkers, afterAnswer: count => renderMarkers(undefined, count),
     } : undefined}>{answer}</MathMarkdown>}
-    {enabled && selection && <button type="button" className="annotation-sub-selection" style={{ left: selection.left, top: selection.top }}
-      onPointerDown={event => { event.preventDefault(); event.stopPropagation(); }} onClick={addChild}>
-      <MessageSquarePlus size={13} />{t('追问这句话')}
-    </button>}
+    {enabled && selection && <span className="annotation-sub-selection not-annotatable" style={{ left: selection.left, top: selection.top }}
+      onPointerDown={event => { event.preventDefault(); event.stopPropagation(); }}>
+      {onSelect && <button type="button" onClick={addChild}><MessageSquarePlus size={13} />{t('追问这句话')}</button>}
+      {onStage && <button type="button" onClick={() => {
+        onStage(selection.quotedText); setSelection(null); rootRef.current?.ownerDocument.getSelection()?.removeAllRanges();
+      }}>{t('暂存为整理卡片')}</button>}
+    </span>}
     {choices && <SubAnnotationChoices choices={choices} markers={markers} onOpen={openHit} onClose={closeChoices} />}
   </div>;
 }

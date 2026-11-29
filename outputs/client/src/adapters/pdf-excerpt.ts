@@ -1,18 +1,21 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { FigureRect } from '../domain/figure';
 import type { Annotation, DocumentPage } from '../domain/types';
+import type { CitationRange } from '../domain/answer-citations';
+import type { PdfTextBox } from '../domain/pdf-selection';
+import { measurePdfRanges } from './pdf-selection';
+import { reviveQuoteSelector } from './anchors';
 import { hasSelectionBar, selectionLayout } from './pdf-selection-layout';
 import { loadPdfJs } from './documents';
 import { sourceFormulas } from './source-math';
-import { pdfTextBounds } from './pdf-frame';
-import { getFigureBase } from './figure';
+import { createPdfTextLayer, pdfTextBounds } from './pdf-frame';
+import { getFigureBase, type FigureImage } from './figure';
 import { acquirePdfPage } from './pdf-resources';
 
 type Content = Awaited<ReturnType<PDFPageProxy['getTextContent']>>;
 type Item = Extract<Content['items'][number], { str: string }>;
 type Viewport = ReturnType<PDFPageProxy['getViewport']>;
-export type ExcerptMark = readonly [number, number];
-export interface OpenReaderPdf { documentId: string; pdf: PDFDocumentProxy }
+export interface OpenReaderPdf { documentId: string; pdf: PDFDocumentProxy; pageStage(pageNumber: number): HTMLElement | null }
 const compact = (text: string) => text.replace(/[\s\0]/gu, '');
 export function selectionSourceStart(annotation: Annotation, page: DocumentPage | undefined) {
   const anchor = annotation.anchor as { sourceStart?: number; selectors?: { start: number }[] } | null;
@@ -26,46 +29,66 @@ function rawOffset(text: string, count: number) {
   return at;
 }
 
+// PDF selection text can omit the line breaks in the saved page. Keep the
+// character offsets in the original page and require a unique unanchored match.
+function quoteRange(pageText: string, quote: string, start?: number): CitationRange | undefined {
+  const needle = compact(quote);
+  if (!needle) return;
+  const anchored = start !== undefined && Number.isSafeInteger(start) && start >= 0 && start < pageText.length;
+  if (anchored && pageText.startsWith(quote, start)) return [start, start + quote.length];
+  const source = compact(pageText);
+  let offset = anchored ? compact(pageText.slice(0, start)).length : -1;
+  if (offset < 0 || !source.startsWith(needle, offset)) {
+    offset = source.indexOf(needle);
+    if (offset < 0 || source.indexOf(needle, offset + 1) >= 0) return;
+  }
+  let left = rawOffset(pageText, offset);
+  while (left < pageText.length && !compact(pageText[left])) left++;
+  return [left, left + rawOffset(pageText.slice(left), needle.length)];
+}
+
+
 /** A partial first or last text run can share a line with unselected words. */
-function sliceRun(item: Item, from: number, to: number, measure: (text: string, font: string) => number, font: string): Item {
-  if (from === 0 && to === compact(item.str).length || item.dir === 'ttb') return item;
+function sliceRun(item: Item, from: number, to: number, measure: (text: string, font: string) => number, style: Content['styles'][string]): Item | undefined {
+  if (from === 0 && to === compact(item.str).length) return item;
   let start = rawOffset(item.str, from);
   while (start < item.str.length && !compact(item.str[start])) start++;
   const end = rawOffset(item.str, to);
+  const font = style?.fontFamily ?? 'sans-serif';
   const width = measure(item.str, font);
-  if (!width) return item;
-  const before = measure(item.str.slice(0, start), font) / width;
+  if (!(width > 0)) return;
+  const before = Math.min(1, measure(item.str.slice(0, start), font) / width);
   const after = Math.min(1, measure(item.str.slice(0, end), font) / width);
   const [a, b, c, d, e, f] = item.transform, length = Math.hypot(a, b);
-  if (!length) return item;
-  const advance = item.width * (item.dir === 'rtl' ? 1 - after : before);
-  return { ...item, str:item.str.slice(start,end), width: item.width * Math.max(0, after - before), transform: [a, b, c, d, e + advance * a / length, f + advance * b / length] };
+  if (!length || !(after > before)) return;
+  const vertical = style?.vertical;
+  const dimension = vertical ? 'height' : 'width';
+  const advance = item[dimension] * (item.dir === 'rtl' ? 1 - after : before) / length;
+  return { ...item, str: item.str.slice(start, end), [dimension]: item[dimension] * (after - before),
+    transform: [a, b, c, d, e + advance * (vertical ? b : a), f + advance * (vertical ? -a : b)] };
 }
 
 /** Join only by layout whitespace. Different glyphs or an ambiguous old anchor
  * cannot identify a PDF excerpt, even if a similar passage exists elsewhere. */
 export function pdfExcerptGeometry(content: Content, viewport: Viewport, pageText: string, quote: string, start: number | undefined,
-  mark: ExcerptMark | undefined, measure: (text: string, font: string) => number, protectSurrounding = false) {
+  measure: (text: string, font: string) => number, protectSurrounding = false) {
   const items = content.items.filter((item): item is Item => 'str' in item);
   const source = compact(pageText), needle = compact(quote);
   if (!needle || items.map(item => compact(item.str)).join('') !== source) return;
-  let offset = start !== undefined && Number.isInteger(start) && start >= 0 && start < pageText.length ? compact(pageText.slice(0, start)).length : -1;
-  if (offset < 0 || !source.startsWith(needle, offset)) {
-    offset = source.indexOf(needle);
-    if (offset < 0 || source.indexOf(needle, offset + 1) >= 0) return;
-  }
-  const marked = mark && [offset + compact(quote.slice(0, mark[0])).length, offset + compact(quote.slice(0, mark[1])).length];
-  const runs: Item[] = [], highlights: Item[] = [], outside: Item[] = [];
+  const selected = quoteRange(pageText, quote, start);
+  if (!selected) return;
+  const offset = compact(pageText.slice(0, selected[0])).length;
+  const runs: Item[] = [], outside: Item[] = [];
   let at = 0;
   for (const item of items) {
     const next = at + compact(item.str).length;
     const intersect = (from: number, to: number, target: Item[]) => {
       if (Math.max(from, at) >= Math.min(to, next)) return;
-      target.push(sliceRun(item, Math.max(0, from - at), Math.min(to, next) - at, measure, content.styles[item.fontName]?.fontFamily ?? 'sans-serif'));
+      const piece = sliceRun(item, Math.max(0, from - at), Math.min(to, next) - at, measure, content.styles[item.fontName]);
+      target.push(piece ?? item);
     };
     intersect(offset, offset + needle.length, runs);
     if (protectSurrounding) { intersect(0,offset,outside); intersect(offset+needle.length,source.length,outside); }
-    if (marked) intersect(marked[0], marked[1], highlights);
     at = next;
     if (!protectSurrounding && at >= offset + needle.length) break;
   }
@@ -85,13 +108,73 @@ export function pdfExcerptGeometry(content: Content, viewport: Viewport, pageTex
   const height = Math.min(viewport.height, bottom + pad) - top;
   if (!(width > 0 && height > 0)) return;
   const rect: FigureRect = { x: left / viewport.width, y: top / viewport.height, width: width / viewport.width, height: height / viewport.height };
-  const marks = pdfTextBounds({ ...content, items: highlights }, viewport).map(b => ({
-    x: (b.left - left) / width, y: (b.top - top) / height, width: b.width / width, height: b.height / height,
-  }));
-  return { rect, width, marks, runs };
+  return { rect, width, runs, offset };
 }
 
-export async function readPdfExcerpt(reader: OpenReaderPdf, page: DocumentPage, text: string, start: number | undefined, mark: ExcerptMark | undefined, signal: AbortSignal, purpose: 'preview' | 'question' = 'preview') {
+function selectQuoteBoxes(stage: HTMLElement, pageText: string, excerpt: string, offset: number, marks: readonly CitationRange[]) {
+  const layer = stage.querySelector<HTMLElement>('.document-text-layer');
+  const raw = layer?.textContent ?? '';
+  if (!layer || compact(raw) !== compact(pageText)) return [];
+  const ranges: Range[] = [];
+  for (const [from, to] of marks) {
+    if (from < 0 || to <= from || to > excerpt.length) return [];
+    const first = offset + compact(excerpt.slice(0, from)).length;
+    let start = rawOffset(raw, first);
+    while (start < raw.length && !compact(raw[start])) start++;
+    const end = rawOffset(raw, first + compact(excerpt.slice(from, to)).length);
+    if (end <= start) return [];
+    const [selector] = reviveQuoteSelector({ start, end, quote: raw.slice(start, end) }, layer);
+    if (!selector) return [];
+    ranges.push(selector.range);
+  }
+  return measurePdfRanges(stage, ranges);
+}
+
+async function selectionBoxes(reader: OpenReaderPdf, page: DocumentPage, content: Content, viewport: Viewport,
+  excerpt: string, offset: number, marks: readonly CitationRange[], signal: AbortSignal) {
+  const live = reader.pageStage(page.pageNumber);
+  if (live) {
+    const boxes = selectQuoteBoxes(live, page.text, excerpt, offset, marks);
+    if (boxes.length) return boxes;
+  }
+  // Virtualized pages have no mounted selection surface. Lay out the same PDF.js
+  // text layer without scrolling the reader or changing its active selection.
+  const library = await loadPdfJs();
+  signal.throwIfAborted();
+  const stage = document.createElement('div');
+  stage.className = 'document-page-stage';
+  stage.inert = true;
+  Object.assign(stage.style, { position: 'fixed', left: '0', top: '0', visibility: 'hidden',
+    width: viewport.width + 'px', height: viewport.height + 'px', minHeight: '0' });
+  stage.style.setProperty('--total-scale-factor', String(viewport.scale * viewport.userUnit));
+  const { element, layer } = createPdfTextLayer(document, library, content, viewport);
+  stage.append(element);
+  document.body.append(stage);
+  const cancel = () => layer.cancel();
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    await layer.render();
+    signal.throwIfAborted();
+    return selectQuoteBoxes(stage, page.text, excerpt, offset, marks);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    stage.remove();
+  }
+}
+
+export function projectPdfSelection(boxes: readonly PdfTextBox[], crop: FigureRect, viewport: Pick<Viewport, 'width' | 'height'>,
+  image: Pick<FigureImage, 'width' | 'height' | 'pdfScale'>): FigureRect[] {
+  if (!image.pdfScale) return [];
+  const sx = viewport.width * image.pdfScale / image.width;
+  const sy = viewport.height * image.pdfScale / image.height;
+  return boxes.flatMap(box => {
+    const x = Math.max(0, (box.left - crop.x) * sx), y = Math.max(0, (box.top - crop.y) * sy);
+    const right = Math.min(1, (box.right - crop.x) * sx), bottom = Math.min(1, (box.bottom - crop.y) * sy);
+    return right > x && bottom > y ? [{ x, y, width: right - x, height: bottom - y }] : [];
+  });
+}
+
+export async function readPdfExcerpt(reader: OpenReaderPdf, page: DocumentPage, text: string, start: number | undefined, marks: readonly CitationRange[] | undefined, signal: AbortSignal, purpose: 'preview' | 'question' = 'preview') {
   if (purpose === 'question') {
     const trimmed = text.trim();
     if (!trimmed || trimmed.length > 2400 || sourceFormulas(trimmed).some(f => f.start===0 && f.end===trimmed.length)) return;
@@ -102,7 +185,8 @@ export async function readPdfExcerpt(reader: OpenReaderPdf, page: DocumentPage, 
     signal.throwIfAborted();
     const context = document.createElement('canvas').getContext('2d');
     if (!context) return;
-    const geometry = pdfExcerptGeometry(content, lease.page.getViewport({ scale: 1 }), page.text, text, start, mark, (str, font) => {
+    const viewport = lease.page.getViewport({ scale: 1 });
+    const geometry = pdfExcerptGeometry(content, viewport, page.text, text, start, (str, font) => {
       context.font = '100px ' + font;
       return context.measureText(str).width;
     },purpose==='question');
@@ -119,6 +203,8 @@ export async function readPdfExcerpt(reader: OpenReaderPdf, page: DocumentPage, 
       }
     }
     const image = await getFigureBase(reader.pdf, { documentId: reader.documentId, pageNumber: page.pageNumber, rect: geometry.rect, strokes: [] }, signal);
-    return { image, width: geometry.width, marks: geometry.marks };
+    const boxes = purpose === 'preview' && marks?.length
+      ? await selectionBoxes(reader, page, content, viewport, text, geometry.offset, marks, signal) : [];
+    return { image, width: geometry.width, marks: projectPdfSelection(boxes, geometry.rect, viewport, image) };
   } finally { lease.release(); }
 }

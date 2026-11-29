@@ -1,6 +1,8 @@
 import type { TokenUsage } from './paper-experiment';
 import type { ReaderConnection, ReaderGuard } from '../../shared/reader-budget.mjs';
 import { receiptCost } from '../../shared/reader-budget.mjs';
+import { answerCitations, sourceIdPattern } from './answer-citations';
+export { sourceIdPattern } from './answer-citations';
 export interface ProofStepRange { start: number; end: number }
 export const maxProofStepLength = 192;
 
@@ -36,14 +38,13 @@ export interface ReaderReport {
 }
 export interface ReaderPlan { report: ReaderReport; guard: ReaderGuard; messages: import('./types').InputMessage[] }
 export interface AnswerRevision { contextReport?: ReaderReport; hash: string; question: string; answer: string; kind: 'answer' | 'note' }
-export const sourceIdPattern = /^R[1-9]\d*\.[1-9]\d*$/u;
 const hashPattern = /^[0-9a-f]{64}$/u;
 
 export function finishReport(plan: ReaderPlan | undefined, answer: string, model: string, usage?: TokenUsage, validFullIds?: ReadonlyMap<string, unknown>) {
   if (!plan) return;
   const {report} = plan;
   const supplied = new Set(report.sources.map(item=>item.id));
-  const ids = Array.from(answer.matchAll(/\[(R[1-9]\d*\.[1-9]\d*)\]/gu), m=>m[1]);
+  const ids = answerCitations(answer).map(citation => citation.id);
   const cited = [...new Set(ids.filter(id=>supplied.has(id) || (report.baseline==='full' && validFullIds?.has(id))))];
   const costUSD = report.priced ? receiptCost(usage) : undefined;
   return { ...report, cited, missing:ids.some(id=>!cited.includes(id))?[...report.missing,'回答包含无法在本次材料中核对的来源 ID。']:report.missing, model:model.slice(0,200), ...(usage ? { usage } : {}), ...(costUSD !== undefined ? {costUSD} : {}) };

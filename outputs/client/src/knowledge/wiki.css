@@ -141,6 +141,8 @@
 .wiki-reference-controls { padding: 7px 9px 4px; }
 .wiki-reference-filters { display: flex; flex-wrap: wrap; gap: 3px; }
 .wiki-shell .wiki-reference-filters > button { border: 0; border-radius: 5px; padding: 3px 7px; background: transparent; color: var(--ls-muted); font-size: 11px; }
+.wiki-reference-scopes { margin-bottom: 5px; }
+.wiki-shell .wiki-reference-scopes > button { flex: 1; font-size: 12px; padding-block: 5px; }
 .wiki-shell .wiki-reference-filters > button:is(:hover, [aria-pressed="true"]) { background: var(--wiki-subtle); color: var(--ls-ink); }
 .wiki-reference-search { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 4px 3px; margin-block: 4px 0; border-block-end: 1px solid var(--wiki-line); color: var(--ls-muted); }
 .wiki-reference-search svg { flex: none; }

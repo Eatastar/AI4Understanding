@@ -34,7 +34,7 @@ export function WikiAiEdit({ editor, references, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const controller = useRef<AbortController | null>(null);
-  const signature = JSON.stringify([instruction, ...references.map(item => item.id)]);
+  const signature = JSON.stringify([instruction, ...references.map(item => [item.id,item.title,item.sourceTitle,item.content])]);
   const generatedFor = useRef('');
   useEffect(() => () => controller.current?.abort(), []);
 

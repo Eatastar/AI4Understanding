@@ -2,7 +2,7 @@ import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { ArrowLeft, BookMarked, BookOpenText, ChevronLeft, ChevronRight, Columns2, Crop, Eye, FolderOpen, Keyboard, Maximize2, Minus, PanelLeft, Plus, RotateCcw, Settings2, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, BookOpenText, ChevronLeft, ChevronRight, Columns2, Crop, Eye, FolderOpen, Keyboard, Maximize2, Minus, PanelLeft, Plus, RotateCcw, Settings2, SlidersHorizontal, X } from 'lucide-react';
 import type { ReaderAppearance } from '../domain/reader';
 import { ReaderEngineOptions } from './ReaderEngineOptions';
 import { readReaderOptions } from '../adapters/reader-policy';
@@ -28,7 +28,6 @@ interface Props {
   compareOriginal: boolean; onCompareOriginal: () => void;
   navigationOpen: boolean; onToggleNavigation: () => void; focused: boolean; onToggleFocus: () => void; onClose: () => void;
   modelLabel?: string; onOpenModelSettings?: () => void; onBackup?: () => void; onOpenFile?: () => void;
-  onOpenKnowledge?: () => void;
   onOpenWiki?: () => void;
   onOpenExperiment?: () => void;
   contextMode: DocumentContextMode; onContextMode: (value: DocumentContextMode) => void; relevantContext: boolean;
@@ -105,7 +104,6 @@ export function ReaderToolbar(props: Props) {
         {props.focused && props.onOpenWiki && <button type="button" className="document-tool-button reader-wiki-trigger" aria-label={t('个人知识库')} title={t('个人知识库')} onClick={props.onOpenWiki}>
           <BookOpenText size={17} /><span>{t('个人知识库')}</span>
         </button>}
-        {props.focused && props.onOpenKnowledge && <button type="button" className="document-icon-button" aria-label={t("知识卡片")} title={t("知识卡片")} aria-haspopup="dialog" onClick={props.onOpenKnowledge}><BookMarked size={17} /></button>}
         {props.focused && <ShortcutButton />}
         <button ref={settingsTrigger} type="button" className="document-icon-button" aria-label={t("阅读设置")} title={t("阅读模式、配色与更多")} aria-controls={settingsId} aria-expanded={panel === 'reading'} onClick={() => setPanel(value => value === 'reading' ? null : 'reading')}><SlidersHorizontal size={18} /></button>
         <button type="button" className="document-icon-button" aria-label={props.focused ? t("显示聊天") : t("专注阅读")} title={props.focused ? t("显示聊天") : t("专注阅读")} onClick={props.onToggleFocus}>{props.focused ? <Columns2 size={18} /> : <Maximize2 size={18} />}</button>

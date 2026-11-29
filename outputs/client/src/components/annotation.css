@@ -117,7 +117,8 @@ body:has(.annotation-popup-dragging), body:has(.annotation-popup-dragging) * { c
   background: var(--ls-panel); color: var(--ls-ink); box-shadow: 0 2px 8px color-mix(in srgb, var(--ls-ink) 14%, transparent);
   font-size: 11px; white-space: nowrap;
 }
-.annotation-sub-selection:hover { background: var(--ls-surface); }
+.annotation-sub-selection > button { display: inline-flex; align-items: center; gap: 3px; border: 0; padding: 3px; background: transparent; color: inherit; font: inherit; }
+.annotation-sub-selection > button:hover { background: var(--ls-surface); }
 .chat-sub-annotation-reference { margin-top: 8px; padding-inline-start: 8px; border-inline-start: 2px solid var(--ls-border); }
 .annotation-quote-block { margin-block-end: 17px; padding: 8px 11px; border-inline-start: 3px solid; border-radius: 5px; background: var(--ls-surface); }
 .annotation-quote { margin: 0; font-size: 13px; line-height: 1.65; color: var(--ls-muted); }

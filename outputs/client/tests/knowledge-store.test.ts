@@ -21,6 +21,24 @@ const draft: KnowledgeDraft = {
   origin: { type: 'qa', chatId: 'synthetic-chat' },
 };
 
+test('staged and retired cards round-trip with exact locators alongside old cards', async t => {
+  const directory = await fs.mkdtemp(join(tmpdir(), 'reader-staged-cards-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const store = createKnowledgeStore({ directory });
+  const locator = { documentId:'synthetic-pdf', conversationId:'synthetic-chat', messageId:'page-msg', versionId:'page-version',
+    annotationId:'note', subAnnotationId:'child', page:2, start:7, quote:'Synthetic paragraph' };
+  const [legacy] = (await store.save(draft)).cards;
+  const [saved] = (await store.save({ ...draft, origin:{...draft.origin, locator} })).cards;
+  const retired = { ...saved, staged:false as const };
+  await store.save(retired);
+  const restored = createKnowledgeStore({ directory:join(directory,'blank') });
+  await restored.importCards(JSON.stringify((await store.list()).cards));
+  const cards = (await createKnowledgeStore({directory:join(directory,'blank')}).list()).cards;
+  assert.deepEqual(cards.filter(c=>c.staged !== false).map(c=>c.id), [legacy.id]);
+  assert.deepEqual(cards.find(c=>c.id===saved.id)?.origin.locator, locator);
+  await assert.rejects(store.save({ ...draft, origin:{...draft.origin, locator:{page:-1}} }));
+});
+
 test('knowledge JSON saves, edits and deletes atomically while retaining the previous array', async t => {
   const directory = await fs.mkdtemp(join(tmpdir(), 'margin-knowledge-crud-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));

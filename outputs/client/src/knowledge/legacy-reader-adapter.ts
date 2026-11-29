@@ -1,4 +1,4 @@
-import { canReferenceAnnotation, canReferenceSubAnnotation } from '../domain/chat-references';
+import { canReferenceAnnotation, canReferenceSubAnnotation, latestAnsweredFollowUp } from '../domain/chat-references';
 import { researchLink, type ResearchSource } from '../domain/inquiry';
 import type { KnowledgeCard } from '../domain/knowledge';
 import type { Annotation, Conversation, DocumentAttachment, DocumentPage, Workspace } from '../domain/types';
@@ -54,19 +54,70 @@ export function selectedWikiMaterial(owner: Conversation, messageId: string, ver
   const messageIndex = owner.messages.findIndex(m => m.id === messageId);
   const answer = owner.messages[messageIndex]?.versions.find(v => v.id === versionId);
   const child = childId ? annotation?.subAnnotations?.find(c => c.id === childId) : undefined;
-  const latest = child?.followUps?.at(-1);
+  const latest = child && latestAnsweredFollowUp(child);
   const content = selection?.quote ?? latest?.answer ?? child?.note ?? child?.answer ?? annotation?.note ?? annotation?.answer ?? answer?.content;
   if (!content?.trim() || (childId && !child)) return;
   const locator: ReferenceLocator = annotation ? annotationLocator(owner,annotation,entry) : entry ? documentLocator(entry) : {conversationId:owner.id,messageId,versionId};
   if (child) locator.subAnnotationId = child.id;
-  if (selection) Object.assign(locator,selection);
+  if (selection && !annotation) Object.assign(locator,selection);
   const id = selection ? refId('selection', owner.id,messageId,versionId,selection.start ?? -1,content.slice(0,64))
     : latest && child ? refId('follow-up',child.id,latest.id) : child ? refId('child',child.id)
     : annotation ? refId('annotation',annotation.id) : refId('reply',owner.id,messageId,versionId);
   const question = owner.messages[messageIndex-1]?.versions[0]?.content;
   return { id, kind:selection && file?'pdf_excerpt':annotation?'annotation':'ai_inquiry',
-    title:(selection?.quote ?? latest?.question ?? child?.question ?? annotation?.question ?? question ?? content).slice(0,180) || owner.title,
+    title:(selection?.quote || latest?.question || child?.question || annotation?.question || annotation?.quote || question || content).slice(0,180),
     content, sourceId:file?.id ?? owner.id, sourceTitle:file?.name ?? owner.title, locator, linkedPageIds:[], createdAt:annotation?.createdAt ?? answer?.createdAt ?? file?.createdAt ?? owner.createdAt };
+}
+
+export function cardReference(card: KnowledgeCard): ReferenceItem {
+  const source = card.source;
+  const locator = card.origin.locator ?? (source ? { documentId: source.docId, page: source.page, quote: source.quote }
+    : card.origin.chatId ? { conversationId: card.origin.chatId } : {});
+  return { id: refId('card', card.id), cardId: card.id, kind: card.origin.type === 'qa' ? 'ai_inquiry' : 'annotation',
+    title: card.title, content: card.content, sourceId: locator.documentId ?? locator.conversationId ?? card.id,
+    sourceTitle: (locator.documentId && source?.docTitle) || card.title, locator, linkedPageIds: [], createdAt: card.createdAt };
+}
+
+/** Resolve only sources cited by this body. Another excerpt on the same PDF page is a different reference. */
+export function referencesForEntry(workspace: Workspace, cards: readonly KnowledgeCard[], citations: readonly SourceCitation[]): ReferenceItem[] {
+  if (!citations.length) return [];
+  const wanted = new Set(citations.map(cite => cite.refId));
+  const resolved = new Map<string, ReferenceItem>();
+  for (const card of cards) {
+    if (wanted.has(refId('card', card.id))) {
+      const item = cardReference(card);
+      resolved.set(item.id, item);
+    }
+  }
+  const owners = new Set<string>(), documents = new Set<string>();
+  for (const cite of citations) {
+    if (resolved.has(cite.refId)) continue;
+    if (cite.locator.conversationId) owners.add(cite.locator.conversationId);
+    else if (cite.locator.documentId) documents.add(cite.locator.documentId);
+    else if (cite.locator.url) {
+      try {
+        const parts = JSON.parse(cite.refId);
+        if (Array.isArray(parts) && parts[0] === 'web') owners.add(parts[1]);
+      } catch { /* The stored URL still identifies older web citations. */ }
+    }
+  }
+  if (owners.size || documents.size) {
+    const conversations = workspace.conversations.filter(owner => owners.has(owner.id) || owner.documents?.some(doc => documents.has(doc.id)));
+    for (const item of legacyReaderReferences({ ...workspace, conversations }, [], []))
+      if (wanted.has(item.id)) resolved.set(item.id, item);
+  }
+  return citations.map(cite => {
+    const item = resolved.get(cite.refId);
+    if (item) return item;
+    const { locator, label } = cite;
+    const pageSuffix = locator.page ? ' · p. ' + locator.page : '';
+    const sourceTitle = pageSuffix && label.endsWith(pageSuffix) ? label.slice(0, -pageSuffix.length) : label;
+    return {
+      id: cite.refId, title: locator.quote?.slice(0, 180) || sourceTitle, sourceTitle, sourceId: cite.sourceId, locator,
+      kind: locator.documentId ? 'pdf_excerpt' : locator.url ? 'web_summary' : 'annotation',
+      content: locator.quote || label, linkedPageIds: [], createdAt: 0,
+    };
+  });
 }
 
 /** Indexes the loaded reader snapshot. Source strings remain in the reader’s records. */
@@ -151,14 +202,6 @@ export function legacyReaderReferences(workspace: Workspace, cards: readonly Kno
       }
     }
   }
-  for (const card of cards) {
-    const source = card.source;
-    add({
-      id: refId('card', card.id), kind: 'annotation', title: card.title, content: card.content,
-      sourceId: source?.docId ?? card.origin.chatId ?? card.id, sourceTitle: source?.docTitle ?? card.title, createdAt: card.createdAt,
-      ...(source ? { locator: { documentId: source.docId, page: source.page, quote: source.quote } }
-        : card.origin.chatId ? { locator: { conversationId: card.origin.chatId } } : {}),
-    });
-  }
+  for (const card of cards) add(cardReference(card));
   return result.sort((a, b) => b.createdAt - a.createdAt);
 }

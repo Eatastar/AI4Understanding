@@ -32,6 +32,15 @@ export function wikiHeadings(body: JSONContent) {
   return headings;
 }
 
+export function entryCitations(body: JSONContent): SourceCitation[] {
+  const citations = new Map<string, SourceCitation>();
+  walkWikiDocument(body, node => {
+    if (node.type === 'sourceCite' && typeof node.attrs?.refId === 'string')
+      citations.set(node.attrs.refId, node.attrs as SourceCitation);
+  });
+  return [...citations.values()];
+}
+
 export function citedReferences(body: JSONContent) {
   const references = new Set<string>(), sources = new Set<string>();
   walkWikiDocument(body, node => {

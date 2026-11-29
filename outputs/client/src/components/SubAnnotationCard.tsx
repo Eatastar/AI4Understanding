@@ -9,8 +9,7 @@ import { useAnnotationMathOverflow } from '../hooks/useAnnotationMathOverflow';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { subAnnotationMarker, useCompanionPosition } from '../hooks/useCompanionPosition';
 import { t } from '../i18n/locale';
-import { AnswerCitations } from './reader-citations';
-import { ReaderSources, BranchSource } from './ReaderSources';
+import { CitedAnswer, BranchSource } from './ReaderSources';
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationAnswerBody } from './AnnotationAnswerBody';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
@@ -206,6 +205,8 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const renderBody = (answer: string, turnIndex: number, plainText = false) => <AnnotationAnswerBody answer={answer} color={annotation.color} plainText={plainText}
     markers={nested.get(turnIndex)} openMarkers={openMarkers} emphasizedMarker={actions.hoveredChild?.id}
     onOpenMarker={id => actions.dispatchWindow({ type: 'open-child', ownerId: annotation.id, parentId: selection.id, id })}
+    onStage={!disabled && actions.stageSelection ? quote =>
+      actions.stageSelection?.(annotation.conversationId, annotation.messageId, annotation.versionId, {quote}, annotation, selection.id) : undefined}
     onSelect={answer.trim() && !disabled ? anchor => drill(anchor, turnIndex) : undefined} />;
   const retryFirst = () => {
     if (firstError && actions.askChild(annotation, { childId: selection.id, question: firstError.question })) scrollToBottom();
@@ -227,11 +228,11 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       {child?.note !== undefined && <div className="sub-annotation-turn">{renderBody(child.note, 0, true)}</div>}
       {child?.answer && <div className="sub-annotation-turn">
         <p className="sub-annotation-question">{child.question}</p>
-        <AnswerCitations annotation={annotation} report={child.contextReport}>{renderBody(child.answer, 0)}</AnswerCitations><ReaderSources annotation={annotation} report={child.contextReport}/>
+        <CitedAnswer key={child.contextReport?.requestId} annotation={annotation} report={child.contextReport} answer={child.answer}>{renderBody(child.answer, 0)}</CitedAnswer>
       </div>}
       {child?.followUps?.map((turn, index) => <div className="sub-annotation-turn" key={turn.id} data-follow-up-id={turn.id}>
         <p className="sub-annotation-question">{turn.question}</p>
-        {turn.answer ? <><AnswerCitations annotation={annotation} report={turn.contextReport}>{renderBody(turn.answer, index + 1)}</AnswerCitations><ReaderSources annotation={annotation} report={turn.contextReport}/></>
+        {turn.answer ? <CitedAnswer annotation={annotation} report={turn.contextReport} answer={turn.answer}>{renderBody(turn.answer, index + 1)}</CitedAnswer>
           : stream?.target.followUpId === turn.id ? <StreamingAnswer answer={stream.answer} />
           : <div className="sub-annotation-retry"><span>{t('这次回答未完成。')}</span>
             <button type="button" className="annotation-text-button" disabled={disabled || pending}
@@ -283,7 +284,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
           onClick={() => onReferenceToChat(child.id)}><MessageSquareQuote size={13} />{t('引用到聊天')}</button>}
         {actions.toWiki && <button type="button" className="annotation-text-button" disabled={disabled} onClick={()=>actions.toWiki?.(annotation.conversationId,annotation.messageId,annotation.versionId,undefined,annotation,child.id)}>{t('整理到 Wiki')}</button>}
         {saveKnowledge && <button type="button" className="annotation-text-button"
-          onClick={() => saveKnowledge(annotation, child.id)}><BookmarkPlus size={13} />{t('存为知识卡片')}</button>}
+          onClick={() => saveKnowledge(annotation, child.id)}><BookmarkPlus size={13} />{t('暂存为整理卡片')}</button>}
       </div>}
     </footer>
   </>;

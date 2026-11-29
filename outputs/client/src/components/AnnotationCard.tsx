@@ -11,8 +11,7 @@ import type { Annotation, DocumentAttachment } from '../domain/types';
 import { canReferenceAnnotation } from '../domain/chat-references';
 import { AnnotationChatActions, AnnotationSummaries } from './AnnotationSummary';
 import { KnowledgeCardActions } from './KnowledgeBase';
-import { AnswerCitations } from './reader-citations';
-import { ReaderSources, AnswerHistory } from './ReaderSources';
+import { CitedAnswer, AnswerHistory } from './ReaderSources';
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationAnswerBody } from './AnnotationAnswerBody';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
@@ -59,7 +58,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const childGenerating = annotation.subAnnotations?.some(child => child.request?.status === 'generating');
   const canRetry = annotation.status === 'error' || annotation.status === 'interrupted';
   const isNote = annotation.mode === 'note';
-  const canSaveKnowledge = !isNote && annotation.status === 'answered' && Boolean(annotation.answer.trim()) && saveKnowledge;
+  const canSaveKnowledge = canReferenceAnnotation(annotation) && Boolean((isNote ? annotation.note : annotation.answer)?.trim()) && saveKnowledge;
   const canChooseMode = isDraft && !annotation.context && !annotation.originalQuestion && !annotation.figure;
   const sendDisabled = disabled || requestDisabled;
   const slotCount = slots?.length ?? 0;
@@ -76,11 +75,14 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
     ? <AnnotationAnswerBody answer={annotation.answer} color={annotation.color} markers={rootMarkers} openMarkers={openMarkers}
         emphasizedMarker={annotationActions?.hoveredChild?.id}
         onOpenMarker={id => dispatchWindow?.({ type: 'open-child', ownerId: annotation.id, parentId: annotation.id, id })}
+        onStage={selectable && !disabled && annotationActions?.stageSelection ? quote =>
+          annotationActions.stageSelection?.(annotation.conversationId, annotation.messageId, annotation.versionId, {quote}, annotation) : undefined}
         onSelect={selectable && !disabled && canAddSubAnnotation(annotation) && dispatchWindow ? draft => {
           dispatchWindow({ type: 'open-child', ownerId: annotation.id, parentId: annotation.id, id: crypto.randomUUID(), draft });
         } : undefined} />
     : <MathMarkdown streaming={isGenerating}>{annotation.answer}</MathMarkdown>;
-  const answerBody=(selectable:boolean)=><AnswerCitations annotation={annotation} report={annotation.contextReport}>{plainAnswer(selectable)}</AnswerCitations>;
+  const answerBody = (selectable: boolean) => <CitedAnswer key={annotation.contextReport?.requestId} annotation={annotation}
+    report={annotation.status === 'answered' ? annotation.contextReport : undefined} answer={annotation.answer}>{plainAnswer(selectable)}</CitedAnswer>;
   const pendingEdit = useRef<Partial<Annotation> | null>(null);
   pendingEdit.current = editing && (isNote ? Boolean(note.trim()) && note !== (annotation.note || '') : question !== annotation.question || answer !== annotation.answer)
     ? isNote ? { note } : { question, answer } : null;
@@ -252,7 +254,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
               {reask.answer ? <MathMarkdown streaming={isGenerating}>{reask.answer}</MathMarkdown> : isGenerating ? <p className="annotation-waiting">{t("正在结合原文思考…")}</p> : null}
               {isGenerating ? <div className="annotation-response-actions"><span>{t("× 只收起，回答会继续")}</span><button className="annotation-text-button" onClick={onStop}><Square size={12} />{t("停止回答")}</button></div> : <div className="annotation-error" role="status"><p>{t(reask.error || "这次回答未完成。")}{t("旧问答仍保留。")}</p><div className="annotation-reask-actions"><button className="annotation-text-button" disabled={sendDisabled} onClick={onAsk}><RotateCcw size={13} />{t("重试原问题")}</button><button className="annotation-text-button" onClick={() => onReask('edit')}>{t("修改问题")}</button><button className="annotation-text-button" onClick={() => onReask('cancel')}>{t("返回原问答")}</button></div></div>}
             </div>}
-            <details className="annotation-kept-answer"><summary>{t("查看当前保留的问答")}</summary><p className="annotation-question-text">{annotation.question}</p>{answerBody(false)}<ReaderSources annotation={annotation} report={annotation.contextReport}/></details>
+            <details className="annotation-kept-answer"><summary>{t("查看当前保留的问答")}</summary><p className="annotation-question-text">{annotation.question}</p>{answerBody(false)}</details>
           </div>
         ) : editing ? (
           <div className="annotation-edit-fields">
@@ -280,7 +282,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
             <p className="annotation-question-text">{annotation.originalQuestion && canRetry ? annotation.originalQuestion : annotation.question}</p>
             {isGenerating && <div className="annotation-section-label annotation-answer-label"><LoaderCircle size={13} className="annotation-spin" />{t("正在回答")}</div>}
             {annotation.answer || annotation.subAnnotations?.length ? answerBody(true) : isGenerating ? <p className="annotation-waiting">{t('正在结合原文思考…')}</p> : null}
-            {annotation.status==='answered' && <><ReaderSources annotation={annotation} report={annotation.contextReport}/><AnswerHistory annotation={annotation}/></>}
+            {annotation.status==='answered' && <AnswerHistory annotation={annotation}/>}
             {canRetry && <div className="annotation-error" role="status"><p>{t(annotation.error || "上次回答未完成，可以重试原问题。")}</p><button type="button" className="annotation-text-button" disabled={sendDisabled} onClick={onAsk}><RotateCcw size={13} />{t("重试原问题")}</button></div>}
             {!isGenerating && !canRetry && <div className="annotation-response-actions"><span>{t(annotation.edited ? "已编辑" : "内容已自动保存")}</span><div className="annotation-reask-actions"><button type="button" className="annotation-text-button" disabled={childGenerating} onClick={startEditing}><Pencil size={13} />{t("编辑")}</button><button type="button" className="annotation-text-button" disabled={disabled || childGenerating} onClick={() => onReask('start')}><RotateCcw size={13} />{t("重新提问")}</button></div></div>}
             {isGenerating && <><div className="annotation-response-actions"><span>{t("关闭窗口后仍会继续回答")}</span><button type="button" className="annotation-text-button" onClick={onStop}><Square size={12} />{t("停止回答")}</button></div><p className="annotation-footnote">{t("停止后可以用原问题和首次上下文重试。")}</p></>}
@@ -292,7 +294,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
         {onReferenceToChat && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={() => { flushRef.current(); onReferenceToChat(); }}><MessageSquareQuote size={14} />{t('引用到聊天继续追问')}</button>}
         {chatActions?.collect && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={() => { flushRef.current(); chatActions.collect?.(annotation); }}><ListPlus size={14} />{t('整理到新会话')}</button>}
         {annotationActions?.toWiki && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={()=>{flushRef.current();annotationActions.toWiki?.(annotation.conversationId,annotation.messageId,annotation.versionId,undefined,annotation);}}>{t('整理到 Wiki')}</button>}
-        {canSaveKnowledge && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={() => { flushRef.current(); canSaveKnowledge(annotation); }}><BookmarkPlus size={14} />{t('存为知识卡片')}</button>}
+        {canSaveKnowledge && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={() => { flushRef.current(); canSaveKnowledge(annotation); }}><BookmarkPlus size={14} />{t('暂存为整理卡片')}</button>}
       </footer>}
     </section>;
 }
