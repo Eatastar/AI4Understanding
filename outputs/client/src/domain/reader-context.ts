@@ -18,7 +18,8 @@ export function planReaderContext(input: PlanInput): ReaderPlan {
   const { document, page, quote, question, preference, mode, policy, branch } = input;
   const index = readerIndex(document);
   const focus = selectedBlocks(index,page,quote,input.offset);
-  const hits = findEvidence(index,focus[0],quote,question);
+  const searchQuestion = branch?.selected ? question + '\n' + branch.selected : question;
+  const hits = findEvidence(index,focus[0],quote,searchQuestion);
   const steps = new Map(hits.flatMap(h=>h.step ? [[h.target,h.step] as const] : []));
   const critical = new Map<SourceBlock, SourceUse>(focus.map(block=>[block,'focus']));
   for (const block of focus) {
@@ -38,6 +39,16 @@ export function planReaderContext(input: PlanInput): ReaderPlan {
   // cannot consume the allowance for the other direction of retrieval.
   for (const {target,use} of hits) if (!critical.has(target)) optional.set(target,use);
   for (const hit of hits) for (const block of hit.blocks) if (!critical.has(block) && !optional.has(block)) optional.set(block,hit.use);
+  // Surround a cross-page answer selection hit with its local context. Try these
+  // paragraphs after ranked results so they use only the remaining allowance.
+  if (branch?.selected) for (const { target } of hits) {
+    if (target.page === page) continue;
+    const blocks = index.pages.get(target.page)!;
+    const at = blocks.indexOf(target);
+    for (const neighbor of [blocks[at - 1], blocks[at + 1]]) {
+      if (neighbor && !optional.has(neighbor) && !critical.has(neighbor)) optional.set(neighbor, 'nearby');
+    }
+  }
   const guard = { ...(policy.connection?.mode==='api'?{connection:{model:policy.connection.model,baseURL:policy.connection.baseURL,apiFormat:policy.connection.apiFormat}}:{}),inputCap:policy.inputCap, outputCap:2048, ...(policy.maxUSD===undefined?{}:{maxUSD:policy.maxUSD})};
   const system = preference.trim() ? ANNOTATION_INSTRUCTIONS+'\n\n'+preference : ANNOTATION_INSTRUCTIONS;
   const focusText = JSON.stringify({documentSelection:quote,page,...(branch?{answerSelection:branch.selected}:{}),question});

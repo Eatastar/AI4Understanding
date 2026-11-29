@@ -219,17 +219,41 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
     const history = [];
     for (const dir of await entries(pages)) {
       if (!dir.isDirectory() || !pageIdPattern.test(dir.name)) continue;
-      for (const version of (await versions(dir.name)).reverse()) history.push(await read(dir.name, version));
+      const revisions = (await versions(dir.name)).reverse();
+      let previous;
+      for (const [i, version] of revisions.entries()) {
+        const page = await read(dir.name, version);
+        if (page.revision !== i + 1 || page.updatedAt < (previous?.updatedAt ?? page.createdAt) ||
+            (previous && previous.createdAt !== page.createdAt)) throw new Error('Wiki 版本历史不完整，无法导出完整备份。');
+        history.push(page);
+        previous = page;
+      }
     }
     return history;
   }
-  async function importHistory(raw) {
+  async function importHistory(raw, { validateOnly = false, finish, cardCopies } = {}) {
     if (!Array.isArray(raw)) throw invalid();
     const groups = new Map();
     for (const item of raw) {
       const id = pageId(object(item).id);
       const page = { id, ...cleanDraft(item, false), revision: integer(item.revision, 1),
         createdAt: integer(item.createdAt), updatedAt: integer(item.updatedAt) };
+      if (cardCopies?.size) {
+        const remapCard = node => {
+          if (node.type === 'sourceCite') {
+            const attrs = node.attrs;
+            let ref;
+            try { ref = JSON.parse(attrs.refId); } catch { /* Older source IDs are plain text. */ }
+            if (Array.isArray(ref) && ref[0] === 'card' && cardCopies.has(ref[1])) {
+              const id = cardCopies.get(ref[1]);
+              if (attrs.sourceId === ref[1]) attrs.sourceId = id;
+              attrs.refId = JSON.stringify(['card', id]);
+            }
+          }
+          for (const child of node.content ?? []) remapCard(child);
+        };
+        remapCard(page.body);
+      }
       const revisions = groups.get(id) ?? [];
       revisions.push(page); groups.set(id, revisions);
     }
@@ -261,7 +285,6 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
       if (node.type === 'wikiLink' && copies.has(node.attrs.pageId)) node.attrs.pageId = copies.get(node.attrs.pageId);
       for (const child of node.content ?? []) mapLinks(child);
     }
-    await io.mkdir(pages, { recursive: true });
     const staged = [], published = [];
     try {
       for (const [id, revisions] of groups) {
@@ -276,15 +299,20 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
           }
           continue;
         }
-        const temp = await io.mkdtemp(join(pages, '.import-'));
-        staged.push({ temp, destination: join(pages, target) });
+        let temp;
+        if (!validateOnly) {
+          await io.mkdir(pages, { recursive: true });
+          temp = await io.mkdtemp(join(pages, '.import-'));
+          staged.push({ temp, destination: join(pages, target) });
+        }
         for (const page of revisions) {
           const bytes = Buffer.from(JSON.stringify({schemaVersion: 1, ...page}));
           if (bytes.length > MAX_BYTES) throw invalid();
-          await io.writeFile(join(temp, 'r' + page.revision + '-' + page.updatedAt + '.json.gz'), await compress(bytes), { flag: 'wx', mode: 0o600 });
+          if (temp) await io.writeFile(join(temp, 'r' + page.revision + '-' + page.updatedAt + '.json.gz'), await compress(bytes), { flag: 'wx', mode: 0o600 });
         }
       }
       for (const item of staged) { await io.rename(item.temp, item.destination); published.push(item); }
+      if (!validateOnly && finish) await finish();
       return staged.length;
     } catch (error) {
       for (const item of published.reverse()) await io.rename(item.destination, item.temp);
@@ -295,7 +323,10 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
   }
   return {
     exportHistory: () => serial(exportHistory),
-    importHistory: raw => serial(() => importHistory(raw)),
+    snapshotWithCards: readCards => serial(async () => ({ wiki: await exportHistory(), library: await readCards() })),
+    importHistory: (raw, options) => serial(() => importHistory(raw, options)),
+    importWithCards: (pages, cards, store, validateOnly) => serial(() =>
+      store.withWikiImport(cards, (cardCopies, finish) => importHistory(pages, { cardCopies, finish, validateOnly }))),
     list: () => serial(async () => {
       const records = [];
       for (const dir of await entries(pages)) {

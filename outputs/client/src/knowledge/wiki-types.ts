@@ -69,8 +69,9 @@ export interface WikiRevisionKey { id: string; revision: number }
 export interface WikiSaveRequest { id?: string; expectedRevision: number; draft: WikiDraft }
 
 export interface WikiRepository {
+  snapshotWithCards?: () => Promise<{ wiki: WikiPage[]; library: import('../domain/knowledge').KnowledgeLibrary }>;
   exportHistory: () => Promise<WikiPage[]>;
-  importHistory: (pages: WikiPage[], cards?: string) => Promise<number>;
+  importHistory: (pages: WikiPage[], cards?: string, validateOnly?: boolean) => Promise<number>;
   list: () => Promise<WikiRecord[]>;
   save: (request: WikiSaveRequest) => Promise<WikiRecord>;
   history: (id: string) => Promise<WikiRevision[]>;

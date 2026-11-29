@@ -2,8 +2,8 @@
   "name": "ai-embedded-paper-pdf-reader-client",
   "productName": "AI4Understanding",
   "shortName": "AI4U",
-  "version": "0.1.46-preview.78",
-  "buildId": "20261129.8",
+  "version": "0.1.46-preview.79",
+  "buildId": "20261129.9",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -56,5 +56,5 @@
     "typescript": "7.0.2",
     "vite": "8.3.4"
   },
-  "buildTime": "2026-11-29T09:42:28Z"
+  "buildTime": "2026-11-29T14:24:52Z"
 }

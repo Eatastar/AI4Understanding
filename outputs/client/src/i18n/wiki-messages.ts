@@ -1,4 +1,11 @@
 export const wikiMessages = [
+  ['模型达到输出长度限制，回答尚未完成。可以缩小问题范围，分段提问。', 'The response reached its output limit and is incomplete. Try asking about one part at a time.', '模型達到輸出長度限制，回答尚未完成。可以縮小問題範圍，分段提問。'],
+  ['Wiki 版本历史不完整，无法导出完整备份。', 'The Wiki revision history is incomplete. A full backup cannot be exported.', 'Wiki 版本歷史不完整，無法匯出完整備份。'],
+  ['本地卡片主文件无法读取，恢复已暂停。可先单独导出当前可读的卡片。', 'The local card file could not be read. Restore is paused. You can export the readable cards separately.', '本機卡片主檔無法讀取，還原已暫停。可先單獨匯出目前可讀的卡片。'],
+  ['暂存资料当前来自回退副本。可单独导出卡片，完整备份尚未生成。', 'Saved materials were read from a fallback copy. You can export the cards separately. A full backup was not created.', '暫存資料目前來自備援副本。可單獨匯出卡片，完整備份尚未產生。'],
+  ['备份恢复尚未完成。恢复资料已保存在本机，请重新打开以继续同一次恢复。', 'Restore is unfinished. The restore data is saved on this device. Reopen to continue the same restore.', '備份還原尚未完成。還原資料已儲存在本機，請重新開啟以繼續同一次還原。'],
+  ['Wiki 或暂存资料无法读取，未生成完整备份。', 'The Wiki or saved materials could not be read. A full backup could not be created.', 'Wiki 或暫存資料無法讀取，未產生完整備份。'],
+  ['正在恢复备份…', 'Restoring backup…', '正在還原備份…'],
   ['暂存为整理卡片', 'Save for later', '暫存為整理卡片'],
   ['已暂存到整理卡片。', 'Saved for later.', '已暫存到整理卡片。'],
   ['编辑整理卡片', 'Edit saved card', '編輯整理卡片'],

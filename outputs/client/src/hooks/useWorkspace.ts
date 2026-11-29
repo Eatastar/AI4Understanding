@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Workspace } from '../domain/types';
-import { loadWorkspace, restoreWorkspaceWithFiles, saveWorkspace, saveWorkspaceAndPruneFiles } from '../adapters/storage';
+import { importWorkspaceWithFiles, loadWorkspace, restoreWorkspaceWithFiles, saveWorkspace, saveWorkspaceAndPruneFiles } from '../adapters/storage';
+import { PendingKnowledgeRestore } from '../adapters/record-store';
 import { WorkspaceSession } from '../adapters/workspace-session';
 import { desktop } from '../adapters/desktop';
 import { permanentlyDelete } from '../domain/trash';
@@ -23,7 +24,16 @@ export function useWorkspace() {
   const knowledgeRevision = useRef(0);
   const savedKnowledgeRevision = useRef(-1);
   const backupQueue = useRef(Promise.resolve());
-  const flush = useCallback(() => session.current!.flush(), []);
+  const pendingRestore = useRef(false);
+  const holdPendingRestore = useCallback((error: unknown) => {
+    if (!(error instanceof PendingKnowledgeRestore)) return false;
+    pendingRestore.current = true;
+    session.current!.dispose();
+    current.current = null;
+    setLoadError(error.message);
+    return true;
+  }, []);
+  const flush = useCallback(() => pendingRestore.current ? Promise.resolve() : session.current!.flush(), []);
   const checkpoint = useCallback(async (options: { force?: boolean } = {}) => {
     if (!desktop() || !current.current) return;
     const result = backupQueue.current.catch(() => {}).then(async () => {
@@ -48,7 +58,7 @@ export function useWorkspace() {
     }).then(data => {
       if (!alive) return;
       session.current!.load(data);
-    }).catch(error => { if (alive) setLoadError(error instanceof Error && error.message.startsWith('升级前备份') ? error.message : '无法打开本地记录。原记录仍保留在本机，可以从备份恢复，或重启后再试。'); });
+    }).catch(error => { if (alive && !holdPendingRestore(error)) setLoadError(error instanceof Error && error.message.startsWith('升级前备份') ? error.message : '无法打开本地记录。原记录仍保留在本机，可以从备份恢复，或重启后再试。'); });
     const saveOnHide = () => { void flush().catch(() => {}); };
     window.addEventListener('pagehide', saveOnHide);
     const interval = setInterval(() => { void checkpoint().catch(() => {}); }, AUTOMATIC_BACKUP_INTERVAL_MS);
@@ -58,9 +68,10 @@ export function useWorkspace() {
       clearInterval(interval);
       session.current!.dispose();
     };
-  }, [flush, checkpoint]);
+  }, [flush, checkpoint, holdPendingRestore]);
   const invalidateCheckpoint = useCallback(() => { knowledgeRevision.current++; backupRevision.current = -1; setLastBackup(undefined); }, []);
   const update = useCallback((change: (previous: Workspace) => Workspace) => session.current!.update(change), []);
+  const mergeBackup = useCallback((input: unknown) => session.current!.commitPrepared(previous => importWorkspaceWithFiles(input, previous), '正在恢复备份…'), []);
   const commitFileChanges = useCallback((change: (previous: Workspace) => Workspace, file?: { id: string; bytes: Uint8Array }) =>
     session.current!.commit(change, (next, previous) => saveWorkspaceAndPruneFiles(next, previous, file ? [file] : undefined), '正在保存…'), []);
   const purge = useCallback((target: TrashTarget) => session.current!.commit(previous => permanentlyDelete(previous, target), saveWorkspaceAndPruneFiles), []);
@@ -71,5 +82,5 @@ export function useWorkspace() {
     session.current!.load(restored);
     setLoadError(''); backupRevision.current = -1;
   }, []);
-  return { workspace, current, update, saveStatus, loadError, flush, checkpoint, invalidateCheckpoint, recover, purge, removeChatTurn, removeChatTurns, commitFileChanges, backupWarning, lastBackup };
+  return { workspace, current, update, saveStatus, loadError, flush, checkpoint, invalidateCheckpoint, recover, mergeBackup, holdPendingRestore, pendingRestore: pendingRestore.current, purge, removeChatTurn, removeChatTurns, commitFileChanges, backupWarning, lastBackup };
 }

@@ -213,12 +213,12 @@ export function isSubAnnotationReplyPending(conversation: Conversation | undefin
     : child?.request?.status === 'generating';
 }
 
-export function finishSubAnnotationRequest(conversation: Conversation, parentId: string, childId: string, result: { answer: string; report?:ReaderReport } | { error: string; interrupted: boolean }): Conversation {
+export function finishSubAnnotationRequest(conversation: Conversation, parentId: string, childId: string, result: { answer: string; report?:ReaderReport } | { error: string; interrupted: boolean; partial?: string }): Conversation {
   const parent = findSubAnnotationParent(conversation, parentId);
   const child = parent?.subAnnotations?.find(item => item.id === childId);
   if (!parent || child?.request?.status !== 'generating') return conversation;
   if ('error' in result) {
-    return replaceChild(conversation, parent, { ...child, request: { question: child.request.question, status: result.interrupted ? 'interrupted' : 'error', error: result.error } });
+    return replaceChild(conversation, parent, { ...child, request: { question: child.request.question, status: result.interrupted ? 'interrupted' : 'error', error: result.error, ...(result.partial ? {partial: result.partial} : {}) } });
   }
   if (!result.answer.trim()) throw new Error('AI 返回了空回答，请重试。');
   const completed = { ...child, question: child.request.question, answer: result.answer, answerRevisions:previousRevision(child,result.answer,child.request.question), contextReport:result.report };
@@ -228,12 +228,17 @@ export function finishSubAnnotationRequest(conversation: Conversation, parentId:
   return replaceChild(conversation, parent, completed);
 }
 
-export function finishSubAnnotationFollowUp(conversation: Conversation, target: SubAnnotationTarget, answer: string, report?:ReaderReport): Conversation {
+export function finishSubAnnotationFollowUp(conversation: Conversation, target: SubAnnotationTarget, answer: string | { error: string; partial: string }, report?:ReaderReport): Conversation {
   const parent = findSubAnnotationParent(conversation, target.annotationId);
   const child = parent?.subAnnotations?.find(item => item.id === target.childId);
   if (!parent || !child?.followUps?.some(turn => turn.id === target.followUpId && !turn.answer)) return conversation;
-  if (!answer.trim()) throw new Error('AI 返回了空回答，请重试。');
+  if (typeof answer === 'string' && !answer.trim()) throw new Error('AI 返回了空回答，请重试。');
   const updatedAt = Date.now();
-  const followUps = child.followUps.map(turn => turn.id === target.followUpId ? { ...turn, answer, updatedAt, ...(report?{contextReport:report}:{}) } : turn);
+  const followUps = child.followUps.map(turn => {
+    if (turn.id !== target.followUpId) return turn;
+    if (typeof answer !== 'string') return { ...turn, incomplete: answer, updatedAt };
+    const { incomplete, ...previous } = turn;
+    return { ...previous, answer, updatedAt, ...(report ? {contextReport:report} : {}) };
+  });
   return replaceChild(conversation, parent, { ...child, followUps });
 }

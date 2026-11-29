@@ -10,6 +10,10 @@ export interface SavedMetadata {
   id: string; workspace?: unknown; kind?: WorkspaceRecord['kind']; data?: Record<string, unknown>; records?: SavedMetadata[];
 }
 export interface SavedDocument { id: string; bytes: Uint8Array }
+export const pendingKnowledgeId = 'pending-knowledge-restore';
+export class PendingKnowledgeRestore extends Error {
+  constructor(cause?: unknown) { super('备份恢复尚未完成。恢复资料已保存在本机，请重新打开以继续同一次恢复。', { cause }); }
+}
 export type WorkspaceDatabase = Dexie & { workspaces: EntityTable<SavedMetadata, 'id'>; documents: EntityTable<SavedDocument, 'id'> };
 interface StoredHeader extends CompactHeader { revision: string }
 interface WriteOptions {
@@ -20,6 +24,7 @@ interface WriteOptions {
   legacyFingerprint?: string;
   expectedMissing?: boolean;
   documentWrites?: SavedDocument[];
+  pendingKnowledge?: SavedMetadata;
   documentDeletes?: string[];
 }
 export interface StorageWriteMetrics { writtenRecords: number; removedRecords: number; writtenBytes: number; totalRecords: number; metadataBytes: number }
@@ -83,6 +88,7 @@ export class WorkspaceRecordStore {
     const marker: SavedMetadata = { id: 'current', workspace: header };
     let metrics!: StorageWriteMetrics;
     await this.database.transaction('rw', this.database.workspaces, this.database.documents, async () => {
+      if (await this.database.workspaces.get(pendingKnowledgeId)) throw new PendingKnowledgeRestore();
       const current = await this.database.workspaces.get('current');
       const actualRevision = isHeader(current?.workspace) ? current.workspace.revision : undefined;
       if (options.expectedMissing && current) throw changedElsewhere();
@@ -106,6 +112,7 @@ export class WorkspaceRecordStore {
       if (removed.length) await this.database.workspaces.bulkDelete(removed);
       for (const file of options.documentWrites || []) await this.database.documents.put({ id: file.id, bytes: new Uint8Array(file.bytes) });
       if (options.documentDeletes?.length) await this.database.documents.bulkDelete(options.documentDeletes);
+      if (options.pendingKnowledge) await this.database.workspaces.add(options.pendingKnowledge);
       await this.database.workspaces.put(marker);
       metrics = { writtenRecords: changed.length + 1, removedRecords: removed.length, writtenBytes: jsonBytes(marker) + changed.reduce((sum, row) => sum + packed.groups.get(row.id)!.bytes, 0), totalRecords: packed.rows.length + 1, metadataBytes: packed.bytes };
     });

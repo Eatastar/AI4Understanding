@@ -37,9 +37,11 @@ function installDesktopBridge({ ipcMain, window, isLocalPage, backupStore, knowl
   const wikiActions = wikiStore ? ['list', 'save', 'history', 'revision', 'restore', 'exportHistory', 'importHistory'] : [];
   for (const action of wikiActions) ipcMain.handle(`learn:wiki-${action}`, (event, value) => {
     if (!trusted(event)) throw new Error('此页面无法访问个人知识库。');
+    if (action === 'exportHistory' && value?.includeCards === true) return wikiStore.snapshotWithCards(() => knowledgeStore.list());
     if (action === 'importHistory') {
-      if (value.cards !== undefined) require('./knowledge-store.cjs').parseCards(value.cards);
-      return wikiStore.importHistory(value.pages);
+      if (value.cards === undefined) return wikiStore.importHistory(value.pages);
+      if (!knowledgeStore) throw new Error('暂存资料不可用。');
+      return wikiStore.importWithCards(value.pages, value.cards, knowledgeStore, value.validateOnly === true);
     }
     return wikiStore[action](value);
   });

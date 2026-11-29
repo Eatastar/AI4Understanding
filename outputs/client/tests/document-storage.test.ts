@@ -161,8 +161,7 @@ test('完整备份导入为独立新对话，重映射文档、页面、批注 I
   assert.equal(imported.activeConversationId, added.id);
   assert.deepEqual(await getDocumentBytes(document.id), source.bytes);
   assert.deepEqual(await getDocumentBytes(originalDocument.id), source.bytes);
-  assert.deepEqual(await loadWorkspace(), current, '导入函数返回新工作区，保存由调用方明确完成');
-  await saveWorkspace(imported);
+  // The metadata and original bytes have both committed before import returns.
   assert.deepEqual(await loadWorkspace(), validateImport(imported));
 });
 

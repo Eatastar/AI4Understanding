@@ -89,7 +89,7 @@ export function friendlyModelError(error, timedOut = false) {
     return '模型服务拒绝了 temperature 参数。请将实验的采样温度设为“模型默认”后重试。';
   if (parameter && ['unsupported_parameter', 'unsupported_value', 'invalid_value', 'invalid_request_error', 'missing_required_parameter'].includes(code))
     return '模型服务拒绝了请求字段 ' + parameter + '。请核对模型与接口格式。';
-  if (error?.code === 'output_limit') return '模型达到输出长度限制，回答尚未完成。可以重试原问题，或选择输出容量更大的模型。';
+  if (error?.code === 'output_limit') return '模型达到输出长度限制，回答尚未完成。可以缩小问题范围，分段提问。';
   if (error?.code === 'stream_incomplete' || error?.code === 'missing_stream') return '模型连接提前结束，回答尚未完成。请检查网络或接口格式后重试原问题。';
   if (error?.code === 'model_incomplete' || error?.code === 'empty_response') return '模型没有正常完成文字回答，请检查所选模型和接口格式后重试原问题。';
   const status = error?.statusCode ?? error?.cause?.statusCode;
@@ -336,7 +336,7 @@ export function createAppServer({ env = process.env, distDir = resolve('dist'), 
             const finishReason = await result.finishReason;
             if (finishReason !== 'stop') {
               const message = finishReason === 'length'
-                ? '模型达到输出长度限制，回答尚未完成。可以重试原问题，或选择输出容量更大的模型。'
+                ? '模型达到输出长度限制，回答尚未完成。可以缩小问题范围，分段提问。'
                 : finishReason === 'content-filter'
                   ? '模型服务中断了这次回答，尚未完成。可以检查服务设置后重试原问题。'
                   : '模型没有正常完成回答，请检查所选模型是否支持文字聊天后重试原问题。';

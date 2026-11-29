@@ -1,11 +1,12 @@
-import { restoreKnowledge, type KnowledgeBackup } from './knowledge-backup';
+import { prepareKnowledge, type KnowledgeBackup } from './knowledge-backup';
+import { desktop } from './desktop';
 import { isEbookKind } from '../domain/types';
 import { assertEbookSignature } from '../domain/ebook';
 import Dexie, { type EntityTable } from 'dexie';
 import type { Workspace } from '../domain/types';
 import { compactRequestCaches, validateImport, mergeImportedWorkspace } from '../domain/workspace';
 import { assertWorkspaceCapacity } from '../domain/capacity';
-import { WorkspaceRecordStore } from './record-store';
+import { PendingKnowledgeRestore, pendingKnowledgeId, WorkspaceRecordStore } from './record-store';
 import type { SavedMetadata, SavedDocument } from './record-store';
 import { unpackWorkspace, WorkspaceCodec } from '../domain/workspace-codec';
 import { MAX_PDF_BYTES, documentByteLimit } from '../domain/document-limits';
@@ -29,7 +30,10 @@ export async function getDocumentBytes(id: string): Promise<Uint8Array | undefin
   return saved ? saved.bytes instanceof Uint8Array ? saved.bytes : new Uint8Array(saved.bytes) : undefined;
 }
 
-export function loadWorkspace(beforeMigration?: (workspace: Workspace) => Promise<void>, beforeOpen?: (workspace: Workspace) => Promise<void>): Promise<Workspace> { return records.load(beforeMigration, beforeOpen); }
+export async function loadWorkspace(beforeMigration?: (workspace: Workspace) => Promise<void>, beforeOpen?: (workspace: Workspace) => Promise<void>): Promise<Workspace> {
+  await finishPendingKnowledge();
+  return records.load(beforeMigration, beforeOpen);
+}
 
 export async function saveWorkspace(workspace: Workspace, options: { trusted?: boolean } = {}): Promise<void> {
   // Persist only known data fields. Running copies are stored as interrupted because
@@ -132,17 +136,47 @@ async function decodeWorkspaceWithFiles(input: unknown) {
   return { imported, decoded, knowledge: raw.knowledge };
 }
 
-/** Validate every file and the final workspace before writing any attachment. */
+// Persist the remapped knowledge payload alongside the files and chat rows.
+// A restart can replay the exact same Wiki histories and card IDs after a lost IPC reply.
+function pendingEntry(archive: KnowledgeBackup | undefined) {
+  return archive && (archive.wiki.length || archive.cards.length)
+    ? { id: pendingKnowledgeId, workspace: { token: crypto.randomUUID(), archive } } : undefined;
+}
+async function finishPendingKnowledge() {
+  const row = await database.workspaces.get(pendingKnowledgeId);
+  if (!row) return;
+  const { token, archive } = row.workspace as { token: string; archive: KnowledgeBackup };
+  try {
+    const wiki = desktop()?.wiki;
+    if (!wiki) throw new Error('个人知识库不可用。');
+    await wiki.importHistory(archive.wiki, JSON.stringify(archive.cards));
+    await database.transaction('rw', database.workspaces, async () => {
+      const current = await database.workspaces.get(pendingKnowledgeId);
+      if ((current?.workspace as { token?: string } | undefined)?.token === token) await database.workspaces.delete(pendingKnowledgeId);
+    });
+  } catch (error) { throw new PendingKnowledgeRestore(error); }
+}
+export async function restoreKnowledge(raw: unknown) {
+  const pending = pendingEntry(await prepareKnowledge(raw));
+  if (!pending) return;
+  await database.transaction('rw', database.workspaces, async () => {
+    if (await database.workspaces.get(pendingKnowledgeId)) throw new PendingKnowledgeRestore();
+    await database.workspaces.add(pending);
+  });
+  await finishPendingKnowledge();
+}
+
 export async function importWorkspaceWithFiles(text: unknown, current: Workspace): Promise<Workspace> {
   const { imported, decoded, knowledge } = await decodeWorkspaceWithFiles(text);
   const remapped = new Map<string, string>();
   const merged = mergeImportedWorkspace(current, imported, (oldId, newId) => remapped.set(oldId, newId), knowledge !== undefined);
   assertWorkspaceCapacity(merged);
-  await restoreKnowledge(knowledge, remapped);
-  // One transaction keeps failed imports from leaving partial binary attachments.
-  await database.transaction('rw', database.documents, async () => {
-    for (const [oldId, bytes] of decoded) await saveDocumentBytes(remapped.get(oldId)!, bytes);
+  const pending = pendingEntry(await prepareKnowledge(knowledge, remapped));
+  await records.write(merged, {
+    checkRevision: true, pendingKnowledge: pending,
+    documentWrites: [...decoded].map(([id, bytes]) => ({ id: remapped.get(id)!, bytes })),
   });
+  if (pending) await finishPendingKnowledge();
   return merged;
 }
 
@@ -151,7 +185,8 @@ export async function importWorkspaceWithFiles(text: unknown, current: Workspace
 export async function restoreWorkspaceWithFiles(text: unknown): Promise<Workspace> {
   const { imported, decoded, knowledge } = await decodeWorkspaceWithFiles(text);
   assertWorkspaceCapacity(imported);
-  await restoreKnowledge(knowledge);
-  await records.write(imported, { replace: true, archive: 'recovery', documentWrites: [...decoded].map(([id, bytes]) => ({ id, bytes })) });
+  const pending = pendingEntry(await prepareKnowledge(knowledge));
+  await records.write(imported, { replace: true, archive: 'recovery', pendingKnowledge: pending, documentWrites: [...decoded].map(([id, bytes]) => ({ id, bytes })) });
+  if (pending) await finishPendingKnowledge();
   return imported;
 }

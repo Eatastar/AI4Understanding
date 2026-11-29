@@ -13,8 +13,8 @@ import { readerIndex } from './domain/reader-evidence';
 import { isEbookKind } from './domain/types';
 import type { Annotation, ChatMessage, ChatTextReference, Conversation, DocumentAttachment, InputMessage, MessageVersion, ModelSettings, ProfileInput, Workspace } from './domain/types';
 import { activeVersion, addAssistantVersion, completeAnnotation, createAssistantMessage, createConversation, createSiblingAnnotation, createUserMessage, deleteAnnotation, restoreAnnotation, deleteConversation, restoreConversation, deleteProjects, restoreProject, prepareAnnotationRequest, updateAnnotationCopy, saveNoteAnnotation, makeId } from './domain/workspace';
-import { snapshotKnowledge, restoreKnowledge } from './adapters/knowledge-backup';
-import { parseBackupData, exportWorkspaceBlob, importWorkspaceWithFiles, getDocumentBytes } from './adapters/storage';
+import { snapshotKnowledge } from './adapters/knowledge-backup';
+import { parseBackupData, exportWorkspaceBlob, restoreKnowledge, getDocumentBytes } from './adapters/storage';
 import { deleteProfile, getSettings, saveProfile, selectProfile, streamReply } from './adapters/model';
 import { AnnotatedAnswer } from './components/AnnotatedAnswer';
 import { SettingsDialog } from './components/SettingsDialog';
@@ -117,7 +117,7 @@ export default function App() {
   useConfirmationShortcut();
   const locale = useLocale();
   useEffect(() => { document.documentElement.lang = locale; document.documentElement.dir = localeDirection(locale); document.title = __APP_NAME__; desktop()?.setLocale?.(locale); }, [locale]);
-  const { workspace, current, update, saveStatus, loadError, flush, checkpoint, invalidateCheckpoint, recover, purge, removeChatTurns, commitFileChanges, backupWarning, lastBackup } = useWorkspace();
+  const { workspace, current, update, saveStatus, loadError, flush, checkpoint, invalidateCheckpoint, recover, mergeBackup, holdPendingRestore, pendingRestore, purge, removeChatTurns, commitFileChanges, backupWarning, lastBackup } = useWorkspace();
   const knowledge = useKnowledgeBase();
   useEffect(() => { invalidateCheckpoint(); }, [knowledge.cards, invalidateCheckpoint]);
   const wikiRepository = desktop()?.wiki;
@@ -1412,12 +1412,15 @@ export default function App() {
             ? finishSubAnnotationFollowUp(c, target, stream.answer,report)
             : finishSubAnnotationRequest(c, annotation.id, childId, { answer: stream.answer,report }));
         } catch (error) {
-          if (!subAnnotationStreams.current(liveConversation(), childId, controller)) return;
+          const stream = subAnnotationStreams.current(liveConversation(), childId, controller);
+          if (!stream) return;
           const interrupted = controller.signal.aborted;
           const message = interrupted ? '这次回答已停止。' : errorText(error);
           if (!target.followUpId) {
-            mutateConversation(conversation.id, c => finishSubAnnotationRequest(c, annotation.id, childId, { interrupted, error: message }));
-          } else if (!interrupted) notify(message);
+            mutateConversation(conversation.id, c => finishSubAnnotationRequest(c, annotation.id, childId, { interrupted, error: message, partial: stream.answer }));
+          } else {
+            mutateConversation(conversation.id, c => finishSubAnnotationFollowUp(c, target, { error: message, partial: stream.answer }));
+          }
         } finally {
           subAnnotationStreams.finish(childId, controller);
           if (annotationRequests.current.get(childId) === controller) annotationRequests.current.delete(childId);
@@ -1443,10 +1446,11 @@ export default function App() {
   async function downloadKnowledge(cardsOnly = false) {
     const bridge = desktop()?.knowledge;
     if (!bridge) return;
-    const { cards } = await bridge.list();
+    const archive = cardsOnly ? undefined : await snapshotKnowledge();
+    const cards = archive?.cards ?? (await bridge.list()).cards;
     const references = localDocumentReferences(current.current);
     const exported = await exportKnowledgeCards(cards, references, file => library.index.fingerprint(file, getDocumentBytes));
-    const data = cardsOnly ? exported : {format:'ai4u-knowledge-v1',knowledge:{cards:exported,wiki:await wikiRepository?.exportHistory() ?? []}};
+    const data = archive ? {format:'ai4u-knowledge-v1',knowledge:{cards:exported,wiki:archive.wiki}} : exported;
     const blob = new Blob([JSON.stringify(data)],{type:'application/json'});
     if (blob.size > 350_000_000) throw new Error('知识库超过单份备份大小上限。');
     downloadJson(blob,'ai4u-'+(cardsOnly?'cards-':'wiki-')+new Date().toISOString().slice(0,10)+'.json');
@@ -1454,6 +1458,7 @@ export default function App() {
   async function importKnowledgeBackup(data: unknown) {
     if (data && typeof data==='object' && 'format' in data && data.format==='ai4u-knowledge-v1') {
       if (!('knowledge' in data) || !data.knowledge) throw new Error('知识库备份不完整。');
+      await flush();
       await restoreKnowledge(data.knowledge);
       await knowledge.reload(); invalidateCheckpoint(); notify('Wiki 与知识卡片已恢复。'); return true;
     }
@@ -1469,14 +1474,12 @@ export default function App() {
       if (file.size > 350_000_000) throw new Error('备份超过 350 MB，请选择较小的备份文件。');
       const data = parseBackupData(await file.text());
       if (await importKnowledgeBackup(data)) return;
-      const snapshot = current.current!;
-      const merged = await importWorkspaceWithFiles(data, snapshot);
-      if (current.current !== snapshot) throw new Error('对话在导入时发生变化，请重新导入。');
-      update(() => merged); await knowledge.reload(); library.refresh();
+      const merged = await mergeBackup(data);
+      await knowledge.reload(); library.refresh();
       clearReaderDocument(); setProjectPreviews(new Map()); setSidebarOpen(false);
       if (view.kind !== 'home') setView({ kind: 'workspace', pane: { kind: 'chat', conversationId: merged.activeConversationId } });
       notify('已导入为新对话，附件和原有记录完整保留。');
-    } catch (e) { notify(errorText(e)); }
+    } catch (e) { if (!holdPendingRestore(e)) notify(errorText(e)); }
     finally { if (fileInput.current) fileInput.current.value = ''; fileOperation.current = false; setFileBusy(false); }
   }
   function chooseAttachment(target?: ProjectFileTarget) {
@@ -1623,15 +1626,13 @@ export default function App() {
       const data=parseBackupData(text);
       if (await importKnowledgeBackup(data)) return;
       if (loadError) await recover(data);
-      else {
-        const snapshot = current.current!;
-        const merged = await importWorkspaceWithFiles(data, snapshot);
-        if (current.current !== snapshot) throw new Error('对话在恢复时发生变化，请重试。');
-        update(() => merged); await flush();
-      }
+      else await mergeBackup(data);
       await knowledge.reload(); library.refresh(); clearReaderDocument(); setProjectPreviews(new Map()); setSidebarOpen(false);
       if (view.kind !== 'home' && current.current) setView({ kind: 'workspace', pane: { kind: 'chat', conversationId: current.current.activeConversationId } });
       notify('备份已恢复，附件和批注可以继续使用。');
+    } catch (error) {
+      if (holdPendingRestore(error)) setRecoveryOpen(false);
+      throw error;
     } finally { fileOperation.current = false; setFileBusy(false); }
   }
   async function purgeTrash(target: TrashTarget) {
@@ -1667,7 +1668,7 @@ export default function App() {
   const recoveryDialog = recoveryOpen && <RecoveryDialog recovery={Boolean(loadError)} onClose={() => setRecoveryOpen(false)} onRestore={restoreBackup} onCreate={() => checkpoint({ force: true })} onDeleted={invalidateCheckpoint}
     onExport={workspace ? (legacy, currentOnly) => downloadBackup(currentOnly ? current.current?.activeConversationId : undefined, legacy, true) : undefined}
     onExportKnowledge={knowledge.available ? downloadKnowledge : undefined} />;
-  if (!workspace || !active) return <div className="loading-screen"><BrandLogo size={78} /><h1>{__APP_NAME__}</h1><p>{t(loadError || t("正在打开你的阅读空间…"))}</p>{loadError && <div className="recovery-toolbar"><button onClick={() => setRecoveryOpen(true)} className="primary-button">{t("从备份恢复")}</button><button onClick={() => location.reload()} className="secondary-button">{t("重新打开")}</button></div>}{recoveryDialog}</div>;
+  if (loadError || !workspace || !active) return <div className="loading-screen"><BrandLogo size={78} /><h1>{__APP_NAME__}</h1><p>{t(loadError || t("正在打开你的阅读空间…"))}</p>{loadError && <div className="recovery-toolbar">{!pendingRestore && <button onClick={() => setRecoveryOpen(true)} className="primary-button">{t("从备份恢复")}</button>}<button onClick={() => location.reload()} className="secondary-button">{t("重新打开")}</button></div>}{!pendingRestore && recoveryDialog}</div>;
   if (wikiOpen && wikiRepository) return <>
     <Suspense fallback={<div className="loading-screen"><BrandLogo size={66} /><p>{t('正在打开个人知识库…')}</p></div>}>
       <WikiWorkspace workspace={workspace} cards={knowledge.cards} repository={wikiRepository} resumeId={wikiResume} incoming={wikiMaterial}

@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises');
 const { join } = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 
 const { cleanLocator } = require('./wiki-store.cjs');
 
@@ -126,6 +126,25 @@ function createKnowledgeStore({ directory, io = fs, now = Date.now }) {
       const cards = previous.cards.filter(card => card.id !== key);
       if (cards.length === previous.cards.length) return { cards, recovered: previous.recovered };
       return commit(cards, previous);
+    }),
+    // A full restore preserves both versions of a conflicting card. Keep the
+    // same IDs when replaying the restore and give Wiki its reference mapping.
+    withWikiImport: (raw, apply) => serial(async () => {
+      const incoming = parseCards(raw), previous = await read();
+      if (previous.recovered) throw new Error('本地卡片主文件无法读取，恢复已暂停。可先单独导出当前可读的卡片。');
+      const byId = new Map(previous.cards.map(card => [card.id, card]));
+      const copies = new Map(), additions = [];
+      for (const card of incoming) {
+        const original = card.id, local = byId.get(original);
+        if (local && JSON.stringify(local) !== JSON.stringify(card)) {
+          card.id = 'kb_' + createHash('sha256').update(JSON.stringify(card)).digest('hex');
+          copies.set(original, card.id);
+        }
+        const existing = byId.get(card.id);
+        if (existing && JSON.stringify(existing) !== JSON.stringify(card)) throw invalidCard();
+        if (!existing) { additions.push(card); byId.set(card.id, card); }
+      }
+      return apply(copies, () => additions.length ? commit([...additions, ...previous.cards], previous) : undefined);
     }),
     importCards: raw => serial(async () => {
       let incoming;

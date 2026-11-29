@@ -109,13 +109,14 @@ export interface SubAnnotation {
   createdAt: number;
   updatedAt: number;
   /** A replacement request leaves the last successful question and answer available. */
-  request?: { question: string; status: 'generating' | 'error' | 'interrupted'; error?: string };
+  request?: { question: string; status: 'generating' | 'error' | 'interrupted'; error?: string; partial?: string };
   parentSubId?: string;
   turnIndex?: number;
   followUps?: SubAnnotationFollowUp[];
 }
 
 export interface SubAnnotationFollowUp {
+  incomplete?: { error: string; partial: string };
   contextReport?: ReaderReport;
   id: string;
   question: string;

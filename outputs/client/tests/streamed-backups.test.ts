@@ -60,11 +60,13 @@ test('renderer checkpoints use bounded raw IPC and Blob exports preserve the exa
   const input = data(), store = createBackupStore({ directory });
   for (let i = 0; i < input.files.length; i++) await saveDocumentBytes(input.files[i].documentId, input.bytes[i]);
   let chunks = 0;
-  const bridge = { backups: { ...store, write() { throw Error('full-string IPC must not be used'); }, async append(chunk: any) { assert.ok(chunk.bytes.byteLength <= BACKUP_CHUNK_BYTES); assert.ok(chunk.bytes.buffer.byteLength <= BACKUP_CHUNK_BYTES); chunks++; return store.append(structuredClone(chunk)); } } } as unknown as DesktopBridge;
+  const knowledge = { wiki: [], cards: [] };
+  const bridge = { wiki: { exportHistory: async () => knowledge.wiki }, knowledge: { list: async () => ({ cards: knowledge.cards }) },
+    backups: { ...store, write() { throw Error('full-string IPC must not be used'); }, async append(chunk: any) { assert.ok(chunk.bytes.byteLength <= BACKUP_CHUNK_BYTES); assert.ok(chunk.bytes.buffer.byteLength <= BACKUP_CHUNK_BYTES); chunks++; return store.append(structuredClone(chunk)); } } } as unknown as DesktopBridge;
   const entry = await writeLocalCheckpoint(input.workspace, {}, bridge);
-  const saved = await store.read(entry.id), expected = await exportWorkspaceWithFiles(input.workspace, { compact: true });
+  const saved = await store.read(entry.id), expected = await exportWorkspaceWithFiles(input.workspace, { compact: true, knowledge });
   assert.equal(saved, expected); assert.ok(chunks >= 5);
-  assert.equal(await (await exportWorkspaceBlob(input.workspace, { compact: true })).text(), expected);
+  assert.equal(await (await exportWorkspaceBlob(input.workspace, { compact: true, knowledge })).text(), expected);
   const legacy = await exportWorkspaceWithFiles(input.workspace);
   assert.equal(await (await exportWorkspaceBlob(input.workspace)).text(), legacy);
 }));

@@ -142,6 +142,22 @@ test('index cache remains bounded as documents change',()=>{
   assert.ok(readerIndexBytes()<=16*1024*1024);
 });
 
+test('local follow-ups rank with the selected answer fragment without moving the original anchor', () => {
+  const d = doc(['An observation is recorded.', 'Ordinary narrative.', 'The optical alignment was adjusted.\n\nThe biprism deflection cancels the offset.', 'A copper hygrometer is used for moisture.']);
+  const quote = d.pages[0].text, selected = 'biprism deflection';
+  const base = { ...input(d), quote, question: '具体是什么意思？', mode: 'relevant' as const };
+  const root = planReaderContext(base);
+  const branch = { selected, records: [{ hash: contentHash(selected), kind: 'answer' as const, question: 'Terminology?', answer: selected }], rootQuestion: 'Terminology?' };
+  const follow = planReaderContext({ ...base, branch });
+  assert(!root.report.sources.some(s => s.id === 'R3.2'));
+  assert(follow.report.sources.some(s => s.id === 'R3.2'));
+  assert(follow.report.sources.some(s => s.id === 'R3.1' && s.use === 'nearby'));
+  assert(!follow.report.sources.some(s => s.id.startsWith('R4.')));
+  assert.deepEqual(JSON.parse(follow.messages.at(-1)!.content), { documentSelection: quote, page: 1, answerSelection: selected, question: base.question });
+  assert.equal(follow.report.sources[0].id, root.report.sources[0].id);
+  assert.equal(follow.messages[0].content, root.messages[0].content);
+});
+
 test('a long branch retains an earlier mathematical assumption or blocks sending; optional prose uses its actual selected passage',()=>{
   const excerpt='the exact earlier phrase';
   const old={hash:contentHash('revision'),kind:'answer' as const,question:'Earlier',answer:'Historical prose. '.repeat(1000)+excerpt,excerpt};

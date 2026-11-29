@@ -747,18 +747,22 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
           if (child.parentSubId !== undefined) result.parentSubId = shortId(child.parentSubId, '上级子批注 ID');
           if (typeof child.turnIndex === 'number' && Number.isSafeInteger(child.turnIndex) && child.turnIndex >= 0) result.turnIndex = child.turnIndex;
           if (child.followUps !== undefined) result.followUps = list(child.followUps, '子批注续问', WORKSPACE_LIMITS.messages).map(rawTurn => {
-            const turn = obj(rawTurn, ['id', 'question', 'answer', 'createdAt', 'updatedAt','contextReport'], '续问');
+            const turn = obj(rawTurn, ['id', 'question', 'answer', 'createdAt', 'updatedAt','contextReport','incomplete'], '续问');
+            const failure = turn.incomplete === undefined ? undefined : obj(turn.incomplete, ['error','partial'], '未完成续问');
+            if (failure && turn.answer) invalid('未完成的续问不能同时包含完整回答。');
             return {
+              ...(failure ? { incomplete: { error: str(failure.error, '续问错误说明'), partial: str(failure.partial, '未完成的回答', true) } } : {}),
               ...(turn.contextReport!==undefined?{contextReport:readReaderReport(turn.contextReport)}:{}),
               id: id(turn.id, '续问 ID'), question: str(turn.question, '续问问题'), answer: str(turn.answer, '续问回答', true),
               createdAt: timestamp(turn.createdAt, '续问创建时间'), updatedAt: timestamp(turn.updatedAt, '续问修改时间'),
             };
           });
           if (child.request !== undefined) {
-            const request = obj(child.request, ['question', 'status', 'error'], '子批注请求');
+            const request = obj(child.request, ['question', 'status', 'error', 'partial'], '子批注请求');
             if (request.status !== 'generating' && request.status !== 'interrupted' && request.status !== 'error') invalid('子批注请求状态无效。');
             result.request = { question: str(request.question, '子批注请求问题'), status: request.status === 'generating' ? 'interrupted' : request.status };
             if (request.error !== undefined) result.request.error = str(request.error, '子批注错误说明', true);
+            if (request.partial !== undefined) result.request.partial = str(request.partial, '未完成的回答', true);
           }
           return result;
         }));

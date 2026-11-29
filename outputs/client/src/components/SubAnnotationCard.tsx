@@ -234,7 +234,8 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
         <p className="sub-annotation-question">{turn.question}</p>
         {turn.answer ? <CitedAnswer annotation={annotation} report={turn.contextReport} answer={turn.answer}>{renderBody(turn.answer, index + 1)}</CitedAnswer>
           : stream?.target.followUpId === turn.id ? <StreamingAnswer answer={stream.answer} />
-          : <div className="sub-annotation-retry"><span>{t('这次回答未完成。')}</span>
+          : <div className="sub-annotation-retry"><span>{t(turn.incomplete?.error || '这次回答未完成。')}</span>
+            {turn.incomplete?.partial && <MathMarkdown>{turn.incomplete.partial}</MathMarkdown>}
             <button type="button" className="annotation-text-button" disabled={disabled || pending}
               onClick={() => {
                 if (actions.askChild(annotation, { childId: selection.id, question: turn.question, followUp: true, retryId: turn.id })) scrollToBottom();
@@ -246,6 +247,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       </div>}
       {firstError && !editor && <div className="sub-annotation-retry">
         <p>{firstError.question}</p><span>{t(firstError.error || '这次回答未完成。')}</span>
+        {firstError.partial && <MathMarkdown>{firstError.partial}</MathMarkdown>}
         <button type="button" className="annotation-text-button" disabled={disabled} onClick={retryFirst}><RotateCcw size={12} />{t('重试原问题')}</button>
         <button type="button" className="annotation-text-button" onClick={() => setEditor({ kind: 'reask', question: firstError.question })}><Pencil size={12} />{t('修改问题')}</button>
       </div>}

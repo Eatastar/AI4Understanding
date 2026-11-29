@@ -46,6 +46,21 @@ function addTurn(conversation: Conversation, parent: Annotation, childId: string
   return { target, messages: request.messages, conversation: finishSubAnnotationFollowUp(request.conversation, target, answer) };
 }
 
+test('a truncated follow-up survives restart as an incomplete draft and retry replaces it', () => {
+  const { conversation, parent } = fixture();
+  const child = createNode(conversation, parent, 'Parent card answer', 'What follows?', 'A completed first turn.');
+  const next = prepareSubAnnotationFollowUp(child.conversation, parent.id, child.id, 'Explain the details');
+  const target = { annotationId: parent.id, childId: child.id, followUpId: next.followUpId };
+  const failure = { error: 'Output limit', partial: 'Unfinished calculation' };
+  const saved = roundTrip(finishSubAnnotationFollowUp(next.conversation, target, failure));
+  const entry = saved.annotations[0].subAnnotations![0].followUps![0];
+  assert.deepEqual(entry.incomplete, failure); assert.equal(entry.answer, '');
+  const retry = prepareSubAnnotationFollowUp(saved, parent.id, child.id, entry.question, '', entry.id);
+  assert(!JSON.stringify(retry.messages).includes(failure.partial));
+  const done = roundTrip(finishSubAnnotationFollowUp(retry.conversation, target, 'Complete calculation.'));
+  assert.equal(done.annotations[0].subAnnotations![0].followUps![0].incomplete, undefined);
+});
+
 test('third-level drill-down includes the path and only the direct upper exchange, even across numbered slots', () => {
   const { conversation, parent } = fixture();
   const sibling = createSiblingAnnotation(conversation, parent.id);
