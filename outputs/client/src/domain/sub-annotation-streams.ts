@@ -28,8 +28,9 @@ export class SubAnnotationStreams {
   private changed(id: string) { this.listeners.get(id)?.forEach(listener => listener()); }
 
   start(target: SubAnnotationTarget, controller: AbortController) {
-    this.live.set(target.childId, { target, controller, answer: '' });
-    this.changed(target.childId);
+    const id = target.childId ?? target.annotationId;
+    this.live.set(id, { target, controller, answer: '' });
+    this.changed(id);
   }
 
   current(conversation: Conversation | undefined, id: string, controller: AbortController) {
@@ -52,7 +53,7 @@ export class SubAnnotationStreams {
 
   stopNodes(annotationId: string, removed: ReadonlySet<string>) {
     for (const stream of this.live.values()) {
-      if (stream.target.annotationId === annotationId && removed.has(stream.target.childId)) stream.controller.abort();
+      if (stream.target.annotationId === annotationId && stream.target.childId && removed.has(stream.target.childId)) stream.controller.abort();
     }
   }
 

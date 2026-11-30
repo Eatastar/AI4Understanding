@@ -129,7 +129,10 @@ export function knowledgeFromAnnotation(conversation: Conversation, annotation: 
       const current = latestAnsweredFollowUp(child) ?? child;
       return draft(current.question, current.answer, conversation, source);
     }
-  } else if (annotation.answer.trim()) return draft(annotation.question, annotation.answer, conversation, source);
+  } else if (annotation.answer.trim()) {
+    const current = latestAnsweredFollowUp(annotation) ?? annotation;
+    return draft(current.question, current.answer, conversation, source);
+  }
 }
 
 export function searchKnowledgeCards(cards: readonly KnowledgeCard[], query: string, tag = '') {

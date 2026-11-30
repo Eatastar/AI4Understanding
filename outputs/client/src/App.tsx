@@ -33,7 +33,7 @@ import { setBranchFeedback, addSubAnnotation, deleteSubAnnotation, editSubAnnota
 import { SubAnnotationStreams } from './domain/sub-annotation-streams';
 import { subAnnotationPath, subAnnotationSubtree } from './domain/sub-annotation-tree';
 import { annotationWindows, type ChildAnnotationWindow } from './domain/companion-view';
-import { AnnotationActions, type SubAnnotationQuestion } from './components/AnnotationActions';
+import { AnnotationActions, type AnnotationQuestion } from './components/AnnotationActions';
 import { readPdfExcerpt, selectionSourceStart, type OpenReaderPdf } from './adapters/pdf-excerpt';
 import { AnnotationAnchors } from './components/annotation-anchors';
 import { AnnotationWindows } from './components/AnnotationWindows';
@@ -1248,7 +1248,7 @@ export default function App() {
     } catch (e) { notify(errorText(e)); }
   }
   function reaskAnnotation(conversationId: string, id: string, action: 'start' | 'cancel' | 'edit') {
-    if (fileOperation.current || closingRef.current) return;
+    if (fileOperation.current || closingRef.current || subAnnotationStreams.get(id)) return;
     try { mutateConversation(conversationId, c => changeAnnotationReask(c, id, action)); }
     catch (error) { notify(errorText(error)); }
   }
@@ -1375,55 +1375,55 @@ export default function App() {
       dispatchWindow({ type: 'close', ids: [childId] });
     } catch (error) { notify(errorText(error)); }
   }
-  function askAnnotationChild(annotation: Annotation, input: SubAnnotationQuestion): boolean {
-    if (closingRef.current || annotationRequests.current.has(input.childId) || !input.question.trim()) return false;
+  function askInAnnotation(annotation: Annotation, input: AnnotationQuestion): boolean {
+    if (closingRef.current || annotationRequests.current.has(input.childId ?? annotation.id) || !input.question.trim()) return false;
     if (fileOperation.current || mainRequest.current) { notify('请等文件处理和回答结束后再提问。'); return false; }
     const conversation = current.current && findConversation(current.current, annotation.conversationId);
     if (!conversation) return false;
     try {
       const preference = responsePreference(settings.systemPrompt, getLocale());
       const created = 'draft' in input && input.draft ? addSubAnnotation(conversation, annotation.id, input.draft) : undefined;
-      const childId = created?.id ?? input.childId;
+      const nodeId = created?.id ?? input.childId ?? annotation.id;
       const baseline = created?.conversation ?? conversation;
       const engine=readerPolicy(settings);
       const followUp = 'followUp' in input
-        ? prepareSubAnnotationFollowUp(baseline, annotation.id, childId, input.question, preference, input.retryId,engine,contextMode)
+        ? prepareSubAnnotationFollowUp(baseline, annotation.id, input.childId, input.question, preference, input.retryId,engine,contextMode)
         : undefined;
-      const prepared = followUp ?? prepareSubAnnotationRequest(baseline, annotation.id, childId, input.question, preference,engine,contextMode);
+      const prepared = followUp ?? prepareSubAnnotationRequest(baseline, annotation.id, nodeId, input.question, preference,engine,contextMode);
       const target: SubAnnotationTarget = {
-        annotationId: annotation.id, childId, followUpId: followUp?.followUpId,
+        annotationId: annotation.id, childId: created?.id ?? input.childId, followUpId: followUp?.followUpId,
       };
       mutateConversation(conversation.id, () => prepared.conversation);
       const controller = new AbortController();
-      annotationRequests.current.set(childId, controller);
+      annotationRequests.current.set(nodeId, controller);
       subAnnotationStreams.start(target, controller);
-      if (created) dispatchWindow({ type: 'commit', draftId: input.childId, savedId: childId });
+      if (created && input.childId) dispatchWindow({ type: 'commit', draftId: input.childId, savedId: nodeId });
       const profile = settings.activeProfileId ? { profileId: settings.activeProfileId } : settings.mode === 'demo' ? { profileId: null } : {};
       const liveConversation = () => current.current && findConversation(current.current, conversation.id) || undefined;
       void (async () => {
         try {
           const result=await streamReply({ messages: prepared.messages, kind: 'annotation', quote: prepared.quote, reader:prepared.plan?.guard, ...profile },
-            delta => subAnnotationStreams.append(liveConversation(), childId, controller, delta), controller.signal);
-          const stream = subAnnotationStreams.current(liveConversation(), childId, controller);
+            delta => subAnnotationStreams.append(liveConversation(), nodeId, controller, delta), controller.signal);
+          const stream = subAnnotationStreams.current(liveConversation(), nodeId, controller);
           if (!stream) return;
           controller.signal.throwIfAborted();
           const report=finishReaderPlan(prepared.plan,annotation,result);
           mutateConversation(conversation.id, c => target.followUpId
             ? finishSubAnnotationFollowUp(c, target, stream.answer,report)
-            : finishSubAnnotationRequest(c, annotation.id, childId, { answer: stream.answer,report }));
+            : finishSubAnnotationRequest(c, annotation.id, nodeId, { answer: stream.answer,report }));
         } catch (error) {
-          const stream = subAnnotationStreams.current(liveConversation(), childId, controller);
+          const stream = subAnnotationStreams.current(liveConversation(), nodeId, controller);
           if (!stream) return;
           const interrupted = controller.signal.aborted;
           const message = interrupted ? '这次回答已停止。' : errorText(error);
           if (!target.followUpId) {
-            mutateConversation(conversation.id, c => finishSubAnnotationRequest(c, annotation.id, childId, { interrupted, error: message, partial: stream.answer }));
+            mutateConversation(conversation.id, c => finishSubAnnotationRequest(c, annotation.id, nodeId, { interrupted, error: message, partial: stream.answer }));
           } else {
             mutateConversation(conversation.id, c => finishSubAnnotationFollowUp(c, target, { error: message, partial: stream.answer }));
           }
         } finally {
-          subAnnotationStreams.finish(childId, controller);
-          if (annotationRequests.current.get(childId) === controller) annotationRequests.current.delete(childId);
+          subAnnotationStreams.finish(nodeId, controller);
+          if (annotationRequests.current.get(nodeId) === controller) annotationRequests.current.delete(nodeId);
         }
       })().catch(error => notify(errorText(error)));
       return true;
@@ -1731,7 +1731,7 @@ export default function App() {
       try {mutateConversation(a.conversationId,c=>setBranchFeedback(c,a.id,id,feedback));} catch(error){notify(errorText(error));}
     },
     addSlot: addAnnotationSlot, lastOpenedSlot: id => lastOpenedSlots.current.get(id),
-    editChild: editAnnotationChild, saveChildNote: saveAnnotationChildNote, deleteChild: deleteAnnotationChild, askChild: askAnnotationChild,
+    editChild: editAnnotationChild, saveChildNote: saveAnnotationChildNote, deleteChild: deleteAnnotationChild, askInAnnotation,
     anchors: annotationAnchors, childWindows, windowOrder, dispatchWindow, hoveredChild, setHoveredChild, streams: subAnnotationStreams,
   }}><KnowledgeCardActions.Provider value={knowledge.available ? saveAnnotationToKnowledge : null}><AnnotationChatActions.Provider value={{ openTurn: openSourceTurn, collect: readerProject || chatVisible && activeProject ? openCollection : undefined }}><ChatTextReferenceProvider value={{ enabled: shortcutsActive, quote: quoteText }}><TranslationProvider settings={settings} scope={`${active.id}:${openDocument?.id || 'chat'}:${view.kind}:${pane?.kind || ''}`} enabled={shortcutsActive} onSaveProfile={storeTranslationProfile} onDeleteProfile={removeProfile} onNotify={notify}><div className={'app-shell reader-primary' + (readerFocused ? ' reader-focused' : '')}>
     {drawerVisible && <button type="button" className="mobile-overlay" aria-hidden="true" tabIndex={-1} onClick={closeSidebar} />}

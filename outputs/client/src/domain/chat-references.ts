@@ -1,5 +1,6 @@
 import type { Annotation, AnnotationReference, ChatMessage, Conversation, SubAnnotation } from './types';
 import { subAnnotationLabel, subAnnotationPath } from './sub-annotation-tree';
+import { followUpsForAnswer } from './answer-revisions';
 import { ANNOTATION_REFERENCE_HEADER, TEXT_REFERENCE_HEADER } from '../../shared/reading-context.mjs';
 
 export const MAX_CHAT_REFERENCES = 10;
@@ -10,8 +11,9 @@ export function canReferenceSubAnnotation(child: SubAnnotation): boolean {
   return child.note !== undefined ? Boolean(child.note.trim()) : Boolean(child.question.trim() && child.answer.trim());
 }
 
-export function latestAnsweredFollowUp(child: SubAnnotation) {
-  return child.followUps?.filter(turn => turn.answer.trim()).at(-1);
+export function latestAnsweredFollowUp(owner: Annotation | SubAnnotation) {
+  const turns = 'conversationId' in owner ? followUpsForAnswer(owner) : owner.followUps;
+  return turns?.filter(turn => turn.answer.trim()).at(-1);
 }
 
 interface AnnotationChoice {
@@ -83,11 +85,12 @@ export function captureAnnotationReferences(conversation: Conversation, annotati
     const choice = choices.find(item => item.id === id);
     if (!choice) throw new Error('引用的批注已删除或尚未保存，请重新选择。');
     const { annotation, child } = choice;
-    const followUps = child?.followUps?.filter(turn => turn.answer).map(({ question, answer }) => ({ question, answer }));
+    const followUps = (child ? child.followUps : followUpsForAnswer(annotation))?.filter(turn => turn.answer).map(({ question, answer }) => ({ question, answer }));
     return {
       annotationId: annotation.id, label: annotationSourceLabel(conversation, annotation), quote: annotation.quote,
       mode: annotation.mode === 'note' ? 'note' : 'ask', question: child ? '' : annotation.question, answer: child ? '' : annotation.answer,
       ...(annotation.mode === 'note' ? { note: annotation.note! } : {}),
+      ...(!child && followUps?.length ? { followUps } : {}),
       ...(child ? { subAnnotation: {
         id: child.id, quotedText: child.quotedText, question: child.question, answer: child.answer,
         ...(child.note !== undefined ? { note: child.note } : {}),
@@ -102,13 +105,14 @@ export function annotationReferenceText(reference: AnnotationReference): string 
   if (reference.mode === 'note') return `笔记：\n${reference.note || ''}`;
   const parent = `批注问题：\n${reference.question}\n批注回答：\n${reference.answer}`;
   const child = reference.subAnnotation;
-  if (!child) return parent;
+  const turns = (child?.followUps ?? reference.followUps)?.map((turn, index) => `第 ${index + 1} 轮续问：\n${turn.question}\n回答：\n${turn.answer}`) ?? [];
+  if (!child) return [parent, ...turns].join('\n\n');
   const content = child.note !== undefined ? `子批注笔记（读者自己的理解）：\n${child.note}`
     : `子批注问题：\n${child.question}\n子批注回答：\n${child.answer}`;
   return [
     child.path?.length ? `子批注路径：${child.path.join(' → ')}` : parent,
     `子批注选段：\n${child.quotedText}\n${content}`,
-    ...(child.followUps?.map((turn, index) => `第 ${index + 1} 轮续问：\n${turn.question}\n回答：\n${turn.answer}`) ?? []),
+    ...turns,
   ].join('\n\n');
 }
 

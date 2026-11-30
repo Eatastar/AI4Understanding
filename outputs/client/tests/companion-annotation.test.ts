@@ -4,12 +4,13 @@ import { companionArrowTop, companionAttachment, findCompanionOpening, placeComp
 import { annotationReferenceBranches, annotationReferenceChoices, captureAnnotationReferences, chatQuestionContent, searchAnnotationReferenceBranches } from '../src/domain/chat-references';
 import { annotationWindows, type AnnotationWindow } from '../src/domain/companion-view';
 import { contentHash } from '../src/domain/context-pool';
+import { followUpsForAnswer } from '../src/domain/answer-revisions';
 import { knowledgeFromAnnotation } from '../src/domain/knowledge';
 import { SubAnnotationStreams } from '../src/domain/sub-annotation-streams';
 import { subAnnotationPath } from '../src/domain/sub-annotation-tree';
 import { addSubAnnotation, deleteSubAnnotation, editSubAnnotation, finishSubAnnotationFollowUp, finishSubAnnotationRequest, prepareSubAnnotationFollowUp, prepareSubAnnotationRequest } from '../src/domain/sub-annotations';
 import type { Annotation, Conversation, Workspace } from '../src/domain/types';
-import { completeAnnotation, createAnnotation, createConversation, createSiblingAnnotation, createUserMessage, mergeImportedWorkspace, prepareAnnotationRequest, updateAnnotationCopy, validateImport } from '../src/domain/workspace';
+import { completeAnnotation, createAnnotation, createAssistantMessage, createConversation, createSiblingAnnotation, createUserMessage, mergeImportedWorkspace, prepareAnnotationRequest, updateAnnotationCopy, validateImport } from '../src/domain/workspace';
 import { unpackWorkspace, WorkspaceCodec } from '../src/domain/workspace-codec';
 
 const snapshot = (conversation: Conversation): Workspace => ({ schemaVersion: 1, conversations: [conversation], activeConversationId: conversation.id });
@@ -59,6 +60,68 @@ test('a truncated follow-up survives restart as an incomplete draft and retry re
   assert(!JSON.stringify(retry.messages).includes(failure.partial));
   const done = roundTrip(finishSubAnnotationFollowUp(retry.conversation, target, 'Complete calculation.'));
   assert.equal(done.annotations[0].subAnnotations![0].followUps![0].incomplete, undefined);
+});
+
+test('first-level follow-ups keep the selected numbered answer and its own completed rounds across save and restore', () => {
+  const { conversation, parent } = fixture();
+  const other = createSiblingAnnotation(conversation, parent.id);
+  const updated = updateAnnotationCopy(other.conversation, other.id, { question: 'Private sibling question' });
+  const baseline = completeAnnotation(prepareAnnotationRequest(updated, other.id).conversation, other.id, 'Secret sibling answer');
+  const initial = prepareSubAnnotationFollowUp(baseline, parent.id, undefined, 'Why this assumption?');
+  const target = { annotationId: parent.id, followUpId: initial.followUpId };
+  const streams = new SubAnnotationStreams(), controller = new AbortController();
+  streams.start(target, controller);
+  streams.append(initial.conversation, parent.id, controller, 'Unfinished thought');
+  assert.equal(streams.get(parent.id)?.answer, 'Unfinished thought');
+  const failed = roundTrip(finishSubAnnotationFollowUp(initial.conversation, target, { error: 'Interrupted', partial: 'Unfinished thought' }));
+  const retry = prepareSubAnnotationFollowUp(failed, parent.id, undefined, 'Why this assumption?', '', target.followUpId);
+  assert.equal(retry.conversation.annotations[0].followUps!.length, 1);
+  assert.doesNotMatch(JSON.stringify(retry.messages), /Unfinished thought|Secret sibling/);
+  const saved = roundTrip(finishSubAnnotationFollowUp(retry.conversation, target, 'Because the interval is closed.'));
+  for (const policy of [undefined, { inputCap: 6000 }]) {
+    const second = prepareSubAnnotationFollowUp(saved, parent.id, undefined, 'And the endpoints?', '', undefined, policy);
+    const sent = second.messages.map(m => m.content).join(' ');
+    for (const text of [parent.quote, parent.question, parent.answer, 'Why this assumption?', 'Because the interval is closed.', 'And the endpoints?']) assert.ok(sent.includes(text));
+    assert.doesNotMatch(sent, /Private sibling|Secret sibling|Unfinished thought/);
+  }
+  assert.equal(saved.annotations[0].answer, parent.answer);
+  assert.equal(saved.annotations[0].subAnnotations, undefined);
+  assert.equal(saved.annotations[1].followUps, undefined);
+  assert.equal(captureAnnotationReferences(saved, [parent.id])[0].followUps?.[0].answer, 'Because the interval is closed.');
+  const merged = mergeImportedWorkspace(snapshot(saved), snapshot(saved)).conversations.at(-1)!;
+  assert.notEqual(merged.annotations[0].followUps![0].id, target.followUpId);
+  assert.equal(followUpsForAnswer(merged.annotations[0])[0].answer, 'Because the interval is closed.');
+});
+
+test('following up an annotated chat answer includes the bound answer version without its surrounding chat', () => {
+  const chat = createConversation('Synthetic chat');
+  const assistant = createAssistantMessage('The middle step squares the radius.', 'complete');
+  chat.messages = [createUserMessage('Private surrounding question'), assistant, createAssistantMessage('Unrelated later chat', 'complete')];
+  const note = createAnnotation(chat, { messageId: assistant.id, versionId: assistant.activeVersionId, color: '#f3cf67',
+    quote: 'squares the radius', anchor: {}, question: 'Why square it?' });
+  chat.annotations = [note];
+  const answered = completeAnnotation(prepareAnnotationRequest(chat, note.id).conversation, note.id, 'The expression is an area.');
+  const next = prepareSubAnnotationFollowUp(answered, note.id, undefined, 'What if the radius doubles?');
+  assert.equal(next.plan, undefined);
+  const wire = next.messages.map(m => m.content).join(' ');
+  assert.match(wire, /The middle step squares the radius[\s\S]*Why square it[\s\S]*The expression is an area[\s\S]*What if the radius doubles/);
+  assert.doesNotMatch(wire, /Private surrounding|Unrelated later/);
+});
+
+test('a sentence in a first-level follow-up keeps its source turn, and an edited root starts its own history', () => {
+  const { conversation, parent } = fixture();
+  const first = prepareSubAnnotationFollowUp(conversation, parent.id, undefined, 'How are the endpoints set?');
+  const answer = 'Only the left endpoint is fixed.';
+  const done = finishSubAnnotationFollowUp(first.conversation, { annotationId: parent.id, followUpId: first.followUpId }, answer);
+  const child = addSubAnnotation(done, parent.id, { quotedText: 'left endpoint', turnIndex: 1, parentAnswerHash: contentHash(answer) });
+  const local = prepareSubAnnotationRequest(child.conversation, parent.id, child.id, 'Why the left one?');
+  assert.match(local.messages.at(-1)!.content, /How are the endpoints set\?[\s\S]*Only the left endpoint is fixed/);
+  const edited = roundTrip(updateAnnotationCopy(done, parent.id, { answer: 'Independent revised explanation.' }));
+  assert.equal(followUpsForAnswer(edited.annotations[0]).length, 0);
+  assert.equal(followUpsForAnswer(edited.annotations[0], parent.question, parent.answer)[0].answer, answer);
+  const fresh = prepareSubAnnotationFollowUp(edited, parent.id, undefined, 'What comes next?');
+  assert.doesNotMatch(JSON.stringify(fresh.messages), /Only the left endpoint/);
+  assert.throws(() => prepareSubAnnotationFollowUp(edited, parent.id, undefined, 'Old retry', '', first.followUpId));
 });
 
 test('third-level drill-down includes the path and only the direct upper exchange, even across numbered slots', () => {

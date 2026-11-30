@@ -43,6 +43,7 @@ export interface ChatTextReference {
 
 /** A user-selected copy of an annotation, attached to one chat question. */
 export interface AnnotationReference {
+  followUps?: Pick<SubAnnotationFollowUp, 'question' | 'answer'>[];
   annotationId: string;
   label: string;
   quote: string;
@@ -88,6 +89,7 @@ export interface Annotation {
   anchorGroupId?: string;
   slotIndex?: number;
   subAnnotations?: SubAnnotation[];
+  followUps?: SubAnnotationFollowUp[];
 }
 
 export interface SubAnnotation {
@@ -116,6 +118,7 @@ export interface SubAnnotation {
 }
 
 export interface SubAnnotationFollowUp {
+  parentRevisionId?: string;
   incomplete?: { error: string; partial: string };
   contextReport?: ReaderReport;
   id: string;

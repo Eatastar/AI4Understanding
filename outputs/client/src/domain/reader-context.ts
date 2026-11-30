@@ -7,7 +7,7 @@ import type { BranchRecord, ReaderPlan, ReaderPolicy, SourceUse } from './reader
 import type { Annotation, Conversation, DocumentAttachment, InputMessage } from './types';
 
 const original = (b:SourceBlock) => ({ id:b.id, page:b.page, label:b.label, text:b.text });
-export interface ReaderBranch { selected: string; records: BranchRecord[]; rootQuestion: string; feedback?: {kind:string; text:string; revision?:string}[] }
+export interface ReaderBranch { selected?: string; records: BranchRecord[]; rootQuestion: string; feedback?: {kind:string; text:string; revision?:string}[] }
 interface PlanInput {
   document: DocumentAttachment; page: number; quote: string; offset?: number;
   question: string; preference: string; mode: DocumentContextMode; policy: ReaderPolicy;

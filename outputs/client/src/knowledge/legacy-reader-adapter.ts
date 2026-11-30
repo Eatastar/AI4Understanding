@@ -54,14 +54,14 @@ export function selectedWikiMaterial(owner: Conversation, messageId: string, ver
   const messageIndex = owner.messages.findIndex(m => m.id === messageId);
   const answer = owner.messages[messageIndex]?.versions.find(v => v.id === versionId);
   const child = childId ? annotation?.subAnnotations?.find(c => c.id === childId) : undefined;
-  const latest = child && latestAnsweredFollowUp(child);
+  const latest = annotation && latestAnsweredFollowUp(child ?? annotation);
   const content = selection?.quote ?? latest?.answer ?? child?.note ?? child?.answer ?? annotation?.note ?? annotation?.answer ?? answer?.content;
   if (!content?.trim() || (childId && !child)) return;
   const locator: ReferenceLocator = annotation ? annotationLocator(owner,annotation,entry) : entry ? documentLocator(entry) : {conversationId:owner.id,messageId,versionId};
   if (child) locator.subAnnotationId = child.id;
   if (selection && !annotation) Object.assign(locator,selection);
   const id = selection ? refId('selection', owner.id,messageId,versionId,selection.start ?? -1,content.slice(0,64))
-    : latest && child ? refId('follow-up',child.id,latest.id) : child ? refId('child',child.id)
+    : latest && annotation ? refId('follow-up',child?.id ?? annotation.id,latest.id) : child ? refId('child',child.id)
     : annotation ? refId('annotation',annotation.id) : refId('reply',owner.id,messageId,versionId);
   const question = owner.messages[messageIndex-1]?.versions[0]?.content;
   return { id, kind:selection && file?'pdf_excerpt':annotation?'annotation':'ai_inquiry',
@@ -187,6 +187,10 @@ export function legacyReaderReferences(workspace: Workspace, cards: readonly Kno
       for (const summary of annotation.summaries ?? []) add({
         ...source, id: refId('annotation-summary', summary.id), kind: 'annotation',
         title: annotation.question || annotation.quote, content: summary.content, locator, createdAt: summary.createdAt,
+      });
+      for (const turn of annotation.followUps ?? []) if (turn.answer) add({
+        ...source, id: refId('follow-up', annotation.id, turn.id), kind: 'ai_inquiry',
+        title: turn.question, content: turn.answer, locator, createdAt: turn.createdAt,
       });
       for (const child of annotation.subAnnotations ?? []) {
         if (!canReferenceSubAnnotation(child)) continue;

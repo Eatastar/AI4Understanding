@@ -156,6 +156,7 @@ export function ChatAnnotationReferences({ references }: { references: Annotatio
     {open && <div>{references.map(reference => <article key={reference.subAnnotation?.id ?? reference.annotationId}>
       <small>{reference.label === 'AI 回答' ? t('AI 回答') : reference.label}</small><blockquote>{reference.quote}</blockquote>
       {reference.mode === 'note' ? <p>{reference.note}</p> : !reference.subAnnotation?.path && <><strong>{reference.question}</strong><p>{reference.answer}</p></>}
+      {reference.followUps?.map((turn, index) => <div key={index}><strong>{turn.question}</strong><MathMarkdown>{turn.answer}</MathMarkdown></div>)}
       {reference.subAnnotation && <div className="chat-sub-annotation-reference">
         <small>{t('子批注')}{reference.subAnnotation.path?.length ? ' · ' + reference.subAnnotation.path.join(' / ') : ''}</small>
         <blockquote><MathMarkdown>{reference.subAnnotation.quotedText}</MathMarkdown></blockquote>

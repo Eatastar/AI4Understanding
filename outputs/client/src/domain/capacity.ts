@@ -48,6 +48,7 @@ export function assertWorkspaceCapacity(workspace: Workspace): void {
         count(annotation.context?.length || 0, WORKSPACE_LIMITS.context, '批注上下文');
         count(annotation.reask?.context?.length || 0, WORKSPACE_LIMITS.context, '重新提问上下文');
         count(annotation.subAnnotations?.length || 0, WORKSPACE_LIMITS.annotations, '每条批注的子批注');
+        count(annotation.followUps?.length ?? 0, WORKSPACE_LIMITS.messages, '每条批注的续问');
         for (const child of annotation.subAnnotations ?? []) count(child.followUps?.length ?? 0, WORKSPACE_LIMITS.messages, '每条子批注的续问');
         checked.add(annotation);
       }

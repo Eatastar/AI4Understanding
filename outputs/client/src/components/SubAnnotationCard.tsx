@@ -1,5 +1,5 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { BookmarkPlus, CornerDownRight, GripHorizontal, LoaderCircle, MessageSquareQuote, Pencil, Plus, RotateCcw, Send, Square, Trash2, X } from 'lucide-react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { BookmarkPlus, CornerDownRight, GripHorizontal, MessageSquareQuote, Pencil, Plus, RotateCcw, Send, Square, Trash2, X } from 'lucide-react';
 import { canReferenceSubAnnotation } from '../domain/chat-references';
 import type { ChildAnnotationWindow } from '../domain/companion-view';
 import { groupSubAnnotations, subAnnotationLabel } from '../domain/sub-annotation-tree';
@@ -12,6 +12,7 @@ import { t } from '../i18n/locale';
 import { CitedAnswer, BranchSource } from './ReaderSources';
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationAnswerBody } from './AnnotationAnswerBody';
+import { FollowUpComposer, FollowUpTurns, StreamingAnswer, useAnnotationStream } from './AnnotationFollowUps';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
 import { KnowledgeCardActions } from './KnowledgeBase';
 import { MathMarkdown } from './MathMarkdown';
@@ -118,8 +119,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const scroll = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false), followTail = useRef(false), justSent = useRef(false);
-  const subscribe = useCallback((listener: () => void) => actions.streams.subscribe(child?.id, listener), [actions.streams, child?.id]);
-  const stream = useSyncExternalStore(subscribe, () => actions.streams.get(child?.id));
+  const stream = useAnnotationStream(child?.id);
   const request = child?.request;
   const isNote = child?.note !== undefined;
   const saved = !!child && canReferenceSubAnnotation(child);
@@ -185,8 +185,8 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       return;
     }
     const accepted = answered && !editor
-      ? actions.askChild(annotation, { childId: selection.id, question: value, followUp: true })
-      : actions.askChild(annotation, { childId: selection.id, question: value, draft: selection.draft });
+      ? actions.askInAnnotation(annotation, { childId: selection.id, question: value, followUp: true })
+      : actions.askInAnnotation(annotation, { childId: selection.id, question: value, draft: selection.draft });
     if (accepted) {
       setDraftText(''); setEditor(null); scrollToBottom();
     }
@@ -209,7 +209,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       actions.stageSelection?.(annotation.conversationId, annotation.messageId, annotation.versionId, {quote}, annotation, selection.id) : undefined}
     onSelect={answer.trim() && !disabled ? anchor => drill(anchor, turnIndex) : undefined} />;
   const retryFirst = () => {
-    if (firstError && actions.askChild(annotation, { childId: selection.id, question: firstError.question })) scrollToBottom();
+    if (firstError && actions.askInAnnotation(annotation, { childId: selection.id, question: firstError.question })) scrollToBottom();
   };
   const showComposer = !!editor || !isNote && (answered || !pending && !firstError);
   const prompt = writingNote ? '写下你的批注…' : answered && !editor ? '继续追问，或直接说哪里需要纠正…' : '这一步哪里还没看懂？';
@@ -230,17 +230,10 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
         <p className="sub-annotation-question">{child.question}</p>
         <CitedAnswer key={child.contextReport?.requestId} annotation={annotation} report={child.contextReport} answer={child.answer}>{renderBody(child.answer, 0)}</CitedAnswer>
       </div>}
-      {child?.followUps?.map((turn, index) => <div className="sub-annotation-turn" key={turn.id} data-follow-up-id={turn.id}>
-        <p className="sub-annotation-question">{turn.question}</p>
-        {turn.answer ? <CitedAnswer annotation={annotation} report={turn.contextReport} answer={turn.answer}>{renderBody(turn.answer, index + 1)}</CitedAnswer>
-          : stream?.target.followUpId === turn.id ? <StreamingAnswer answer={stream.answer} />
-          : <div className="sub-annotation-retry"><span>{t(turn.incomplete?.error || '这次回答未完成。')}</span>
-            {turn.incomplete?.partial && <MathMarkdown>{turn.incomplete.partial}</MathMarkdown>}
-            <button type="button" className="annotation-text-button" disabled={disabled || pending}
-              onClick={() => {
-                if (actions.askChild(annotation, { childId: selection.id, question: turn.question, followUp: true, retryId: turn.id })) scrollToBottom();
-              }}><RotateCcw size={12} />{t('重试原问题')}</button></div>}
-      </div>)}
+      <FollowUpTurns annotation={annotation} turns={child?.followUps} stream={stream} disabled={disabled || pending}
+        renderAnswer={(turn, index) => renderBody(turn.answer, index + 1)} onRetry={turn => {
+          if (actions.askInAnnotation(annotation, { childId: selection.id, question: turn.question, followUp: true, retryId: turn.id })) scrollToBottom();
+        }} />
       {pending && !stream?.target.followUpId && request && <div className="sub-annotation-turn">
         <p className="sub-annotation-question">{request.question}</p>
         <StreamingAnswer answer={stream?.answer ?? ''} />
@@ -253,7 +246,8 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       </div>}
     </div>
     <footer className="sub-annotation-card-footer">
-      {showComposer && <form className="sub-annotation-composer" data-writing-note={writingNote || undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
+      {answered && !editor ? <FollowUpComposer value={draftText} onChange={setDraftText} onSend={submit} disabled={disabled}
+        onStop={pending && child ? () => actions.streams.stop(child.id) : undefined} /> : showComposer && <form className="sub-annotation-composer" data-writing-note={writingNote || undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
         <textarea ref={input} rows={writingNote ? 3 : 1} value={value} aria-label={t(inputLabel)}
           placeholder={t(prompt)} onChange={event => changeText(event.target.value)}
           onCompositionStart={() => { composing.current = true; }}
@@ -274,7 +268,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
           </button>
         </div>
       </form>}
-      {pending && child && <div className="sub-annotation-actions">
+      {pending && !answered && child && <div className="sub-annotation-actions">
         <button type="button" className="annotation-text-button" onClick={() => actions.streams.stop(child.id)}><Square size={12} />{t('停止回答')}</button>
       </div>}
       {child && saved && !pending && !editor && <div className="sub-annotation-actions">
@@ -290,9 +284,4 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       </div>}
     </footer>
   </>;
-}
-
-function StreamingAnswer({ answer }: { answer: string }) {
-  return answer ? <MathMarkdown streaming>{answer}</MathMarkdown>
-    : <div className="sub-annotation-waiting" role="status"><LoaderCircle size={13} className="annotation-spin" />{t('正在回答')}</div>;
 }

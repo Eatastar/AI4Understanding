@@ -20,9 +20,9 @@ And for the record, GPT-6.2 is a real pain to use.
 
 ## Windows 试用版 / Windows preview
 
-**[下载 Windows x64 试用版（.79，ZIP）][windows-zip]**。右键选择「全部解压」，打开解压后的文件夹，双击 **`AI4Understanding.exe`**。
+**[下载 Windows x64 试用版（.80，ZIP）][windows-zip]**。右键选择「全部解压」，打开解压后的文件夹，双击 **`AI4Understanding.exe`**。
 
-**[Download the Windows x64 preview (.79, ZIP)][windows-zip]**. Right-click the ZIP, choose **Extract All**, then open the extracted folder and double-click **`AI4Understanding.exe`**.
+**[Download the Windows x64 preview (.80, ZIP)][windows-zip]**. Right-click the ZIP, choose **Extract All**, then open the extracted folder and double-click **`AI4Understanding.exe`**.
 
 首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。当前仅提供 Windows 版，待产品成熟后会发布 macOS 和 Linux 版。[发布说明与校验文件][release]
 
@@ -41,5 +41,5 @@ This early preview is close to the original AI reader in scope, and many interac
 - 在**个人 Wiki** 中整理回答、选区和批注，编辑公式、链接条目、点击引用返回原文。<br>
   **Build a personal wiki** from replies, passages, and annotations. Edit equations, link entries, and follow citations back to the text.
 
-[windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.79/AI4Understanding-0.1.46-preview.79-Windows-x64.zip
-[release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.79
+[windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.80/AI4Understanding-0.1.46-preview.80-Windows-x64.zip
+[release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.80

@@ -31,12 +31,13 @@ export function CitedAnswer({ annotation, report, answer, children }: {
     </details>}
   </>;
 }
-export function AnswerHistory({annotation}:{annotation:Annotation}) {
+export function AnswerHistory({annotation, renderFollowUps}:{annotation:Annotation; renderFollowUps?: (question: string, answer: string) => ReactNode}) {
   const [show,setShow]=useState(false);
   if (!annotation.answerRevisions?.length) return null;
   return <details className="reader-sources" onToggle={event=>setShow(event.currentTarget.open)}><summary>{t('历史回答')} · {annotation.answerRevisions.length}</summary>
     {show && annotation.answerRevisions.map((r,i)=><details key={i}><summary>{r.question||t('旧版回答')}</summary>
       <CitedAnswer annotation={annotation} report={r.contextReport} answer={r.answer}><MathMarkdown>{r.answer}</MathMarkdown></CitedAnswer>
+      {renderFollowUps?.(r.question, r.answer)}
     </details>)}
   </details>;
 }

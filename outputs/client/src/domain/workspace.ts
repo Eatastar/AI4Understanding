@@ -304,7 +304,7 @@ export function createSiblingAnnotation(conversation: Conversation, annotationId
   return { conversation: appendAnnotation(conversation, draft, source), id: draft.id };
 }
 
-function replaceAnnotation(conversation: Conversation, annotation: Annotation): Conversation {
+export function replaceAnnotation(conversation: Conversation, annotation: Annotation): Conversation {
   return { ...conversation, updatedAt: now(), annotations: conversation.annotations.map(item => item.id === annotation.id ? annotation : item) };
 }
 
@@ -526,6 +526,26 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
     return value;
   };
   const records = list(data.conversations, '对话', WORKSPACE_LIMITS.conversations);
+  const readReferenceTurns = (value: unknown) => list(value, '引用续问', WORKSPACE_LIMITS.messages).map(raw => {
+    const turn = obj(raw, ['question', 'answer'], '引用续问');
+    return { question: str(turn.question, '续问问题'), answer: str(turn.answer, '续问回答') };
+  });
+  const readFollowUps = (value: unknown, root: boolean) => list(value, '续问', WORKSPACE_LIMITS.messages).map(raw => {
+    const fields = ['id','question','answer','createdAt','updatedAt','contextReport','incomplete'];
+    if (root) fields.push('parentRevisionId');
+    const turn = obj(raw, fields, '续问');
+    const failure = turn.incomplete === undefined ? undefined : obj(turn.incomplete, ['error','partial'], '未完成续问');
+    if (failure && turn.answer) invalid('未完成的续问不能同时包含完整回答。');
+    const revision = root ? str(turn.parentRevisionId, '回答版本') : undefined;
+    if (revision !== undefined && !/^[0-9a-f]{64}$/.test(revision)) invalid('历史回答版本无效。');
+    return {
+      ...(revision ? { parentRevisionId: revision } : {}),
+      ...(failure ? { incomplete: { error: str(failure.error, '续问错误说明'), partial: str(failure.partial, '未完成的回答', true) } } : {}),
+      ...(turn.contextReport !== undefined ? { contextReport: readReaderReport(turn.contextReport) } : {}),
+      id: id(turn.id, '续问 ID'), question: str(turn.question, '续问问题'), answer: str(turn.answer, '续问回答', true),
+      createdAt: timestamp(turn.createdAt, '续问创建时间'), updatedAt: timestamp(turn.updatedAt, '续问修改时间'),
+    };
+  });
   // Older workspaces can own a shared document on a child record. Resolve link
   // identities across the project without moving those records on load.
   const memberFiles = new Map<string, string[]>();
@@ -645,13 +665,17 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
         if (m.role !== 'user') invalid('只有用户问题可以主动引用批注。');
         const referenced = new Set<string>();
         message.annotationReferences = list(m.annotationReferences, '手动引用批注', MAX_CHAT_REFERENCES).map(rawReference => {
-          const reference = obj(rawReference, ['annotationId', 'label', 'quote', 'mode', 'question', 'answer', 'note', 'subAnnotation'], '手动引用批注');
+          const reference = obj(rawReference, ['annotationId', 'label', 'quote', 'mode', 'question', 'answer', 'note', 'subAnnotation', 'followUps'], '手动引用批注');
           const annotationId = shortId(reference.annotationId, '引用批注 ID'), label = str(reference.label, '批注来源');
           if (label.length > 1000) invalid('批注来源过长。');
           if (reference.mode !== 'ask' && reference.mode !== 'note') invalid('引用批注类型不受支持。');
           const result: AnnotationReference = { annotationId, label, quote: str(reference.quote, '引用原文'), mode: reference.mode, question: str(reference.question, '引用问题', true), answer: str(reference.answer, '引用回答', true) };
           if (result.mode === 'note') result.note = str(reference.note, '引用笔记');
           else if (reference.note !== undefined) invalid('询问批注不能包含普通笔记内容。');
+          if (reference.followUps !== undefined) {
+            if (result.mode !== 'ask' || reference.subAnnotation !== undefined) invalid('引用批注类型不受支持。');
+            result.followUps = readReferenceTurns(reference.followUps);
+          }
           if (reference.subAnnotation !== undefined) {
             if (result.mode !== 'ask') invalid('只有问答可以引用子批注。');
             const child = obj(reference.subAnnotation, ['id', 'quotedText', 'question', 'answer', 'note', 'path', 'followUps'], '引用子批注');
@@ -663,10 +687,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
             };
             if (note !== undefined && (result.subAnnotation.question || result.subAnnotation.answer || child.followUps !== undefined)) invalid('普通批注不应包含 AI 问答或请求状态。');
             if (child.path !== undefined) result.subAnnotation.path = list(child.path, '子批注路径', WORKSPACE_LIMITS.annotations).map(part => str(part, '路径词'));
-            if (child.followUps !== undefined) result.subAnnotation.followUps = list(child.followUps, '引用续问', WORKSPACE_LIMITS.messages).map(raw => {
-              const turn = obj(raw, ['question', 'answer'], '引用续问');
-              return { question: str(turn.question, '续问问题'), answer: str(turn.answer, '续问回答') };
-            });
+            if (child.followUps !== undefined) result.subAnnotation.followUps = readReferenceTurns(child.followUps);
           }
           const referenceId = result.subAnnotation?.id ?? annotationId;
           if (referenced.has(referenceId)) invalid('手动引用批注重复。');
@@ -701,7 +722,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
     }));
     conversation.annotations = list(c.annotations, '批注', WORKSPACE_LIMITS.annotations).map(rawAnnotation => {
       const result = memo<Annotation>(rawAnnotation, 'annotation', () => {
-      const a = obj(rawAnnotation, ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'status', 'createdAt', 'updatedAt', 'context', 'requestPreference', 'documentContextMode', 'error', 'deletedAt', 'reask', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex', 'subAnnotations', 'contextReport','answerRevisions'], '批注');
+      const a = obj(rawAnnotation, ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'status', 'createdAt', 'updatedAt', 'context', 'requestPreference', 'documentContextMode', 'error', 'deletedAt', 'reask', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex', 'subAnnotations', 'contextReport','answerRevisions','followUps'], '批注');
       if (!ANNOTATION_STATUSES.has(a.status as AnnotationStatus)) invalid('批注状态不受支持。');
       if (a.mode !== undefined && a.mode !== 'ask' && a.mode !== 'note') invalid('批注类型不受支持。');
       if (typeof a.edited !== 'boolean') invalid('批注编辑状态无效。');
@@ -717,6 +738,10 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
       };
       if (a.contextReport!==undefined) annotation.contextReport=readReaderReport(a.contextReport);
       if (a.answerRevisions!==undefined) annotation.answerRevisions=readRevisions(a.answerRevisions);
+      if (a.followUps !== undefined) {
+        if (annotation.status !== 'answered' || a.mode === 'note') invalid('请先完成父批注的问答。');
+        annotation.followUps = readFollowUps(a.followUps, true);
+      }
       if (a.mode !== undefined) annotation.mode = a.mode;
       if (a.note !== undefined) annotation.note = str(a.note, '普通批注正文', true);
       if (a.anchorGroupId !== undefined) annotation.anchorGroupId = shortId(a.anchorGroupId, '批注组 ID');
@@ -746,17 +771,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
           if (typeof child.collapsed === 'boolean') result.collapsed = child.collapsed;
           if (child.parentSubId !== undefined) result.parentSubId = shortId(child.parentSubId, '上级子批注 ID');
           if (typeof child.turnIndex === 'number' && Number.isSafeInteger(child.turnIndex) && child.turnIndex >= 0) result.turnIndex = child.turnIndex;
-          if (child.followUps !== undefined) result.followUps = list(child.followUps, '子批注续问', WORKSPACE_LIMITS.messages).map(rawTurn => {
-            const turn = obj(rawTurn, ['id', 'question', 'answer', 'createdAt', 'updatedAt','contextReport','incomplete'], '续问');
-            const failure = turn.incomplete === undefined ? undefined : obj(turn.incomplete, ['error','partial'], '未完成续问');
-            if (failure && turn.answer) invalid('未完成的续问不能同时包含完整回答。');
-            return {
-              ...(failure ? { incomplete: { error: str(failure.error, '续问错误说明'), partial: str(failure.partial, '未完成的回答', true) } } : {}),
-              ...(turn.contextReport!==undefined?{contextReport:readReaderReport(turn.contextReport)}:{}),
-              id: id(turn.id, '续问 ID'), question: str(turn.question, '续问问题'), answer: str(turn.answer, '续问回答', true),
-              createdAt: timestamp(turn.createdAt, '续问创建时间'), updatedAt: timestamp(turn.updatedAt, '续问修改时间'),
-            };
-          });
+          if (child.followUps !== undefined) result.followUps = readFollowUps(child.followUps, false);
           if (child.request !== undefined) {
             const request = obj(child.request, ['question', 'status', 'error', 'partial'], '子批注请求');
             if (request.status !== 'generating' && request.status !== 'interrupted' && request.status !== 'error') invalid('子批注请求状态无效。');
@@ -855,6 +870,7 @@ export function mergeImportedWorkspace(current: Workspace, imported: Workspace, 
     for (const d of c.documents ?? []) { usedIds.add(d.id); for (const p of d.pages) { usedIds.add(p.messageId); usedIds.add(p.versionId); } }
     for (const a of c.annotations) {
       usedIds.add(a.id);
+      for (const turn of a.followUps ?? []) usedIds.add(turn.id);
       if (a.anchorGroupId) usedIds.add(a.anchorGroupId);
       for (const summary of a.summaries || []) usedIds.add(summary.id);
       for (const child of a.subAnnotations || []) {
@@ -880,6 +896,7 @@ export function mergeImportedWorkspace(current: Workspace, imported: Workspace, 
     for (const d of c.documents ?? []) { remap(d.id); for (const p of d.pages) { remap(p.messageId); remap(p.versionId); } }
     for (const a of c.annotations) {
       remap(a.id);
+      for (const turn of a.followUps ?? []) remap(turn.id);
       if (a.anchorGroupId) remap(a.anchorGroupId);
       for (const summary of a.summaries || []) remap(summary.id);
       for (const child of a.subAnnotations || []) {
@@ -905,6 +922,8 @@ export function mergeImportedWorkspace(current: Workspace, imported: Workspace, 
     return {contextReport:{...r,documentId:pair.copy.id,documentVersion:valid?readerIndex(pair.copy).version:r.documentVersion}};
   };
   const archiveFields=(r:Annotation['answerRevisions'])=>r?{answerRevisions:r.map(v=>({...v,...reportFields(v.contextReport)}))}:{};
+  const followUpFields = (turns: Annotation['followUps']) => turns
+    ? { followUps: turns.map(turn => ({ ...turn, ...reportFields(turn.contextReport), id: remap(turn.id) })) } : {};
   const added = cleanImport.conversations.map(c => ({
     ...c, id: remap(c.id), title: `${c.title}（导入）`,
     ...(c.projectId ? { projectId: remap(c.projectId) } : {}),
@@ -932,13 +951,13 @@ export function mergeImportedWorkspace(current: Workspace, imported: Workspace, 
     })),
     ...(c.documents !== undefined ? { documents: c.documents.map(d=>documents.get(d.id)!.copy) } : {}),
     annotations: c.annotations.map(a => ({
-      ...a, ...reportFields(a.contextReport),...archiveFields(a.answerRevisions), id: remap(a.id), conversationId: remap(a.conversationId), messageId: remap(a.messageId),
+      ...a, ...reportFields(a.contextReport),...archiveFields(a.answerRevisions), ...followUpFields(a.followUps), id: remap(a.id), conversationId: remap(a.conversationId), messageId: remap(a.messageId),
       versionId: remap(a.versionId), anchor: remapAnchorIds(a.anchor),
       ...(a.anchorGroupId ? { anchorGroupId: remap(a.anchorGroupId) } : {}),
       ...(a.subAnnotations ? { subAnnotations: a.subAnnotations.map(child => ({
         ...child, ...reportFields(child.contextReport),...archiveFields(child.answerRevisions), id: remap(child.id),
         ...(child.parentSubId ? { parentSubId: remap(child.parentSubId) } : {}),
-        ...(child.followUps ? { followUps: child.followUps.map(turn => ({ ...turn,...reportFields(turn.contextReport), id: remap(turn.id) })) } : {}),
+        ...followUpFields(child.followUps),
       })) } : {}),
       ...(a.figure ? { figure: { ...a.figure, documentId: remap(a.figure.documentId) } } : {}),
       ...(a.summaries ? { summaries: a.summaries.map(summary => ({ ...summary, id: remap(summary.id), conversationId: remappedIds.get(summary.conversationId) || summary.conversationId, turnIds: summary.turnIds.map(id => remappedIds.get(id) || id) })) } : {}),
