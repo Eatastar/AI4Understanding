@@ -15,9 +15,9 @@ import { entryCitations, sourceCitation } from './wiki-document';
 import { WIKI_REFERENCE_DRAG, wikiEditorExtensions, WikiNavigation, type FormulaEdit } from './wiki-editor';
 import { pasteWikiMarkdown, restoreClipboardMath } from './wiki-markdown';
 import { relationLabels, WikiFormulaForm, WikiLinkForm, WikiToolbar, type EntryLinkInput } from './WikiEditorForms';
-import type { ReferenceItem, ReferenceScope, SourceCitation, WikiDraft, WikiLink, WikiPage, WikiRecord, WikiRepository, WikiRevision } from './wiki-types';
+import type { ReferenceItem, WikiHandoff, ReferenceScope, SourceCitation, WikiDraft, WikiLink, WikiPage, WikiRecord, WikiRepository, WikiRevision } from './wiki-types';
 
-type EditorTool = {type:'ai'} | { type: 'link' } | { type: 'formula'; formula: FormulaEdit };
+type EditorTool = {type:'ai'; batch?:boolean} | { type: 'link' } | { type: 'formula'; formula: FormulaEdit };
 
 export function wikiError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
@@ -26,7 +26,7 @@ export function wikiError(error: unknown) {
 
 interface Props {
   entry?: WikiRecord;
-  incoming?: ReferenceItem;
+  incoming?: WikiHandoff;
   blockId?: string;
   records: readonly WikiRecord[];
   workspace: Workspace;
@@ -38,7 +38,8 @@ interface Props {
   onOpenEntry: (id: string, blockId?: string) => void;
   onOpenCitation: (citation: SourceCitation) => void;
 }
-export function WikiPageView({ entry, incoming: material, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
+export function WikiPageView({ entry, incoming: handoff, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
+  const material = handoff?.materials[0];
   const [page, setPage] = useState(entry?.page);
   const [editing, setEditing] = useState(!entry || !!material);
   const [title, setTitle] = useState(page?.title ?? '');
@@ -47,7 +48,7 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [tool, setTool] = useState<EditorTool | null>(null);
+  const [tool, setTool] = useState<EditorTool | null>(handoff?.batch ? {type:'ai',batch:true} : null);
   const [history, setHistory] = useState<WikiRevision[] | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [preview, setPreview] = useState<WikiPage>();
@@ -60,7 +61,7 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
   editingRef.current = editing;
   const [scope, setScope] = useState<ReferenceScope>('staged');
   const [citations, setCitations] = useState<SourceCitation[]>([]);
-  const [aiSources,setAiSources] = useState<ReferenceItem[]>([]);
+  const [aiSources,setAiSources] = useState<ReferenceItem[]>(handoff?.batch ? handoff.materials : []);
   const [editingCard,setEditingCard] = useState<KnowledgeCard>();
   const referencesRef = useRef<readonly ReferenceItem[]>([]);
   const indexed = useMemo(() => new Map(records.map(record => [record.page.id, record])), [records]);
@@ -98,7 +99,10 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
   }, []);
   useEffect(() => {
     if (!editor || !editing || scope !== 'entry') return;
-    const refresh = () => setCitations(entryCitations(editor.getJSON()));
+    const refresh = () => {
+      const next = entryCitations(editor.state.doc);
+      setCitations(previous => previous.length === next.length && previous.every((item, i) => item === next[i]) ? previous : next);
+    };
     refresh();
     editor.on('update', refresh);
     return () => { editor.off('update', refresh); };
@@ -107,8 +111,10 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
     if (!editing) return [];
     const items = scope === 'staged' ? cards.filter(card => card.staged !== false).map(cardReference)
       : scope === 'entry' ? referencesForEntry(workspace,cards,citations) : legacyReaderReferences(workspace,cards,records);
-    return material ? [material,...items.filter(item => item.id !== material.id)] : items;
-  }, [editing,scope,cards,workspace,citations,records,material]);
+    if (!handoff) return items;
+    const pinned = new Set(handoff.materials.map(item=>item.id));
+    return [...handoff.materials,...items.filter(item=>!pinned.has(item.id))];
+  }, [editing,scope,cards,workspace,citations,records,handoff]);
   referencesRef.current = references;
   async function moveOut(cardId: string) {
     const card = cards.find(c => c.id === cardId);
@@ -280,7 +286,7 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
     </header>}
     {editing && editor && <WikiToolbar editor={editor} onAI={()=>{setAiSources([]);setTool({type:'ai'});}} onLink={() => setTool({ type: 'link' })}
       onFormula={kind => setTool({ type: 'formula', formula: { kind, latex: '' } })} />}
-    {editing && editor && tool?.type==='ai' && <WikiAiEdit editor={editor} references={aiSources.map(item => {
+    {editing && editor && tool?.type==='ai' && <WikiAiEdit editor={editor} batch={tool.batch ? handoff?.batch : undefined} references={aiSources.map(item => {
       const card = item.cardId && cards.find(c => c.id === item.cardId);
       return card ? cardReference(card) : item;
     })} onClose={()=>setTool(null)}/>}
@@ -305,7 +311,7 @@ export function WikiPageView({ entry, incoming: material, blockId, records, work
       {!outgoing.length && !incoming.length && <p className="wiki-muted">{t('还没有条目链接。')}</p>}
     </details>
     {editing && <FloatingReferencePanel scope={scope} onScope={setScope} pinnedId={material?.id} items={references}
-      aiSources={tool?.type === 'ai' ? aiSources.map(item => item.id) : undefined}
+      aiSources={tool?.type === 'ai' && !tool.batch ? aiSources.map(item => item.id) : undefined}
       toggleAI={item => setAiSources(previous => previous.some(ref => ref.id === item.id) ? previous.filter(ref => ref.id !== item.id) : [...previous, item])}
       onInsert={insertCitation} onEdit={id => setEditingCard(cards.find(card => card.id === id))} onMoveOut={id => void moveOut(id)}
       hasSource={item => hasWikiSource(workspace,cards,sourceCitation(item))} onOpen={item => onOpenCitation(sourceCitation(item))} />}

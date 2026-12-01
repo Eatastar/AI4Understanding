@@ -60,7 +60,7 @@ function startupHarness(options: { writeFails?: boolean; existingSize?: number }
 }
 
 type CodeCacheState = { build?: string; clearCalls: number; fail?: boolean };
-type HarnessOptions = { smoke?: boolean; ownsLock?: boolean; listenAutomatically?: boolean; codeCache?: CodeCacheState };
+type HarnessOptions = { smoke?: boolean; savedConnection?: boolean; ownsLock?: boolean; listenAutomatically?: boolean; codeCache?: CodeCacheState };
 
 function mainHarness(options: HarnessOptions = {}) {
   const startup = startupHarness();
@@ -72,10 +72,11 @@ function mainHarness(options: HarnessOptions = {}) {
   const reports: string[] = [];
   const exitCodes: number[] = [];
   const switches = new Map<string, string>();
+  const paths = new Map<string, string>();
   const codeCache: CodeCacheState = options.codeCache ?? { clearCalls: 0 };
   let serverOptions: any;
   const fakeProcess = Object.assign(new EventEmitter(), {
-    argv: options.smoke ? ['MarginChat.exe', '--smoke-test'] : ['MarginChat.exe'],
+    argv: ['MarginChat.exe', ...(options.smoke ? ['--smoke-test'] : []), ...(options.savedConnection ? ['--interactive', '--use-saved-connection'] : [])],
     env: options.smoke ? { MARGIN_TEST_USER_DATA: 'C:/virtual/smoke', MARGIN_SMOKE_REPORT: 'C:/virtual/report.json' } : {},
     pid: 1234,
   });
@@ -83,7 +84,7 @@ function mainHarness(options: HarnessOptions = {}) {
     isPackaged: true,
     commandLine: { appendSwitch(name: string, value: string) { switches.set(name, value); } },
     setName() {},
-    setPath() {},
+    setPath(key: string, path: string) { paths.set(key, path); },
     getPath() { return 'C:/virtual/app-data'; },
     getVersion() { return '0.1.2'; },
     requestSingleInstanceLock() { return options.ownsLock !== false; },
@@ -136,13 +137,14 @@ function mainHarness(options: HarnessOptions = {}) {
     async forceReloadProxyConfig() { trace.push('session.proxy-reloaded'); },
     async fetch() { trace.push('session.model-fetch'); return new Response('model-response'); },
   };
+  const testSession = { ...defaultSession };
   const electron = {
     ipcMain: Object.assign(new EventEmitter(), { handle() {}, removeHandler() {} }),
     app,
     BrowserWindow: FakeWindow,
     Menu: { setApplicationMenu() {}, buildFromTemplate() { return { popup() {} }; } },
     dialog: { showErrorBox(title: string, message: string) { dialogs.push([title, message]); } },
-    session: { defaultSession },
+    session: { defaultSession, fromPath(path: string) { paths.set('testSession', path); return testSession; } },
     shell: { async openExternal() {} },
   };
   vm.runInNewContext(mainSource, {
@@ -151,7 +153,10 @@ function mainHarness(options: HarnessOptions = {}) {
       if (id === './server.cjs') return { createAppServer(value: unknown) { serverOptions = value; return server; } };
       if (id === './startup.cjs') return startup.helpers;
       if (id === './profile-store.cjs') return {
-        createProfileStore: () => ({ persistence: 'configuration', load: () => null, save() {} }),
+        createProfileStore: ({ filePath }: {filePath: string}) => {
+          paths.set('modelSettings', filePath);
+          return { persistence: 'configuration', load: () => null, save() { trace.push('modelSettings.save'); } };
+        },
         createWebSearchStore: () => ({ persistent: false, load: () => '', save() {} }),
       };
       if (id === './model-network.cjs') return require('../desktop/model-network.cjs');
@@ -161,6 +166,7 @@ function mainHarness(options: HarnessOptions = {}) {
       if (id === './wiki-store.cjs') return require('../desktop/wiki-store.cjs');
       if (id === './desktop-bridge.cjs') return require('../desktop/desktop-bridge.cjs');
       if (id === './package.json') return { buildId: 'test-build' };
+      if (id === 'node:fs') return { existsSync: () => false, readdirSync: () => [] };
       if (id === 'node:fs/promises') return {
         async mkdir() {},
         async readFile(path: string) {
@@ -188,7 +194,7 @@ function mainHarness(options: HarnessOptions = {}) {
   }, { filename: 'desktop/main.cjs' });
   return {
     ...startup, ready, page, trace, windows, dialogs, reports, exitCodes, switches,
-    app, server, process: fakeProcess,
+    app, server, paths, testSession, process: fakeProcess,
     get serverOptions() { return serverOptions; },
     logEntries() {
       return [...startup.files.values()].flatMap(value => value.trim().split('\n').map(line => JSON.parse(line)));
@@ -196,6 +202,19 @@ function mainHarness(options: HarnessOptions = {}) {
     async settle() { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); },
   };
 }
+
+test('the live model smoke window reads normal account settings but keeps the library and setting changes separate', async () => {
+  const h = mainHarness({ smoke: true, savedConnection: true });
+  h.ready.resolve();
+  await h.settle();
+  const normalized = (key: string) => h.paths.get(key)?.replace(/\\/g, '/');
+  assert.ok(normalized('sessionData')?.endsWith('/MarginChat/Session'));
+  assert.ok(normalized('modelSettings')?.endsWith('/MarginChat/model-profiles.json'));
+  assert.ok(normalized('testSession')?.endsWith('/smoke/Session'));
+  assert.equal(h.windows[0].options.webPreferences.session, h.testSession);
+  h.serverOptions.profileStore.save({});
+  assert.equal(h.trace.includes('modelSettings.save'), false);
+});
 
 test('compiled code is refreshed once per build and stays available for later starts', async () => {
   const codeCache = { build: '0.1.2/old-build', clearCalls: 0 };

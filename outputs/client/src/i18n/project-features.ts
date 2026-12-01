@@ -90,6 +90,8 @@ export const projectFeatureMessages = `
 打开子批注：{0}|Open follow-up: {0}|Abrir seguimiento: {0}|子注釈を開く：{0}|開啟子批註：{0}|Vertiefung öffnen: {0}|فتح التعليق الفرعي: {0}|Ouvrir la sous-annotation : {0}
 选择子批注|Choose a follow-up annotation|Elegir una anotación de seguimiento|子注釈を選ぶ|選擇子批註|Vertiefende Anmerkung auswählen|اختيار تعليق فرعي|Choisir une sous-annotation
 原选段位置无法确认|Original selection location could not be confirmed|No se pudo confirmar la ubicación de la selección original|元の選択箇所を確認できません|原選段位置無法確認|Die ursprüngliche Textstelle konnte nicht bestätigt werden|تعذّر تحديد موضع المقطع الأصلي|Impossible de confirmer l’emplacement du passage sélectionné
+查看上级选段|View parent passage|Ver el fragmento de la anotación superior|親の注釈の選択箇所を表示|檢視上層選段|Auswahl in der übergeordneten Anmerkung anzeigen|عرض المقطع المحدد من التعليق الأصلي|Voir le passage de l’annotation parente
+{0}级批注|Level {0} annotation|Anotación de nivel {0}|レベル{0}の注釈|{0}級批註|Anmerkung der Ebene {0}|تعليق من المستوى {0}|Annotation de niveau {0}
 定位上一级批注|Focus parent annotation|Enfocar la anotación superior|親の注釈を前面に表示|定位上一層批註|Übergeordnete Anmerkung fokussieren|الانتقال إلى التعليق الأصلي|Afficher l’annotation parente
 关闭子批注|Close follow-up annotation|Cerrar anotación de seguimiento|子注釈を閉じる|關閉子批註|Vertiefende Anmerkung schließen|إغلاق التعليق الفرعي|Fermer la sous-annotation
 删除子批注及其下级|Delete this follow-up and its descendants|Eliminar este seguimiento y sus descendientes|この子注釈と下位の注釈を削除|刪除子批註及其下層|Diese Vertiefung und ihre Unterpunkte löschen|حذف هذا التعليق والتعليقات التابعة له|Supprimer cette sous-annotation et ses descendants

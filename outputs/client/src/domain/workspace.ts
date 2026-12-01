@@ -322,7 +322,7 @@ export function prepareAnnotationRequest(conversation: Conversation, annotationI
     return plan ? {messages:plan.messages,plan} : {messages:freezeContext(buildAnnotationContext(conversation,ask,pref,{...options,mode})).slice()};
   }
   if (source.reask) {
-    if (source.status !== 'answered' || source.originalAnswer === undefined) throw new Error('重新提问需要一份已完成的问答。');
+    if (source.status !== 'answered' || (!source.qaRemoved && source.originalAnswer === undefined)) throw new Error('重新提问需要一份已完成的问答。');
     assertAnnotationSource(conversation, source);
     const requestPreference = source.reask.requestPreference ?? (source.reask.context !== undefined ? frozenPreference(source.reask.context) : systemPrompt);
     const documentContextMode = source.reask.documentContextMode ?? annotationDocumentMode(conversation, source, source.reask.context, options.mode ?? 'auto');
@@ -346,6 +346,7 @@ export function completeAnnotation(conversation: Conversation, annotationId: str
   if (!answer.trim()) throw new Error('AI 返回了空回答，请重试。');
   const originalQuestion = source.reask?.question ?? source.originalQuestion ?? source.question;
   const annotation: Annotation = { ...source, question: originalQuestion, answer, originalQuestion, originalAnswer: answer, edited: false, status: 'answered', updatedAt: now() };
+  delete annotation.qaRemoved;
   if (source.reask) annotation.answerRevisions = previousRevision(source,answer,originalQuestion);
   if (report) annotation.contextReport=report; else delete annotation.contextReport;
   if (source.figure && source.reask?.figureStrokes) annotation.figure = { ...source.figure, strokes: source.reask.figureStrokes };
@@ -400,6 +401,7 @@ export function updateAnnotationRequest(conversation: Conversation, annotationId
 export function updateAnnotationCopy(conversation: Conversation, annotationId: string, update: { question?: string; answer?: string; mode?: 'ask' | 'note'; note?: string }): Conversation {
   const source = conversation.annotations.find(item => item.id === annotationId);
   if (!source || source.deletedAt !== undefined) throw new Error('批注不存在或已删除。');
+  if (source.qaRemoved) return conversation;
   if (isAnnotationGenerating(source) || source.reask) throw new Error('请完成或取消重新提问后再编辑原问答。');
   if (update.mode !== undefined && update.mode !== 'ask' && update.mode !== 'note') throw new Error('批注类型不受支持。');
   const mode = update.mode ?? source.mode ?? 'ask';
@@ -532,17 +534,27 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
   });
   const readFollowUps = (value: unknown, root: boolean) => list(value, '续问', WORKSPACE_LIMITS.messages).map(raw => {
     const fields = ['id','question','answer','createdAt','updatedAt','contextReport','incomplete'];
-    if (root) fields.push('parentRevisionId');
+    fields.push('parentRevisionId','answerRevisions','priorTurn','priorRevision','removed');
     const turn = obj(raw, fields, '续问');
     const failure = turn.incomplete === undefined ? undefined : obj(turn.incomplete, ['error','partial'], '未完成续问');
     if (failure && turn.answer) invalid('未完成的续问不能同时包含完整回答。');
-    const revision = root ? str(turn.parentRevisionId, '回答版本') : undefined;
+    const revision = root || turn.parentRevisionId !== undefined ? str(turn.parentRevisionId, '回答版本') : undefined;
     if (revision !== undefined && !/^[0-9a-f]{64}$/.test(revision)) invalid('历史回答版本无效。');
+    if (turn.removed !== undefined && (turn.removed !== true || turn.answer || turn.question || failure)) invalid('已移除的续问无效。');
+    const prior = turn.priorTurn;
+    if (prior !== undefined && (typeof prior !== 'number' || !Number.isSafeInteger(prior) || prior < 0)) invalid('历史续问位置无效。');
+    if (turn.priorRevision !== undefined || prior) {
+      if (!prior || typeof turn.priorRevision !== 'string' || !/^[a-f0-9]{64}$/.test(turn.priorRevision)) invalid('历史续问版本无效。');
+    }
     return {
+      ...(turn.removed === true ? {removed: true as const} : {}),
+      ...(typeof prior === 'number' ? {priorTurn:prior} : {}),
+      ...(typeof turn.priorRevision === 'string' ? {priorRevision:turn.priorRevision} : {}),
+      ...(turn.answerRevisions !== undefined ? {answerRevisions:readRevisions(turn.answerRevisions)} : {}),
       ...(revision ? { parentRevisionId: revision } : {}),
       ...(failure ? { incomplete: { error: str(failure.error, '续问错误说明'), partial: str(failure.partial, '未完成的回答', true) } } : {}),
       ...(turn.contextReport !== undefined ? { contextReport: readReaderReport(turn.contextReport) } : {}),
-      id: id(turn.id, '续问 ID'), question: str(turn.question, '续问问题'), answer: str(turn.answer, '续问回答', true),
+      id: id(turn.id, '续问 ID'), question: str(turn.question, '续问问题', turn.removed === true), answer: str(turn.answer, '续问回答', true),
       createdAt: timestamp(turn.createdAt, '续问创建时间'), updatedAt: timestamp(turn.updatedAt, '续问修改时间'),
     };
   });
@@ -722,7 +734,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
     }));
     conversation.annotations = list(c.annotations, '批注', WORKSPACE_LIMITS.annotations).map(rawAnnotation => {
       const result = memo<Annotation>(rawAnnotation, 'annotation', () => {
-      const a = obj(rawAnnotation, ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'status', 'createdAt', 'updatedAt', 'context', 'requestPreference', 'documentContextMode', 'error', 'deletedAt', 'reask', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex', 'subAnnotations', 'contextReport','answerRevisions','followUps'], '批注');
+      const a = obj(rawAnnotation, ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'status', 'createdAt', 'updatedAt', 'context', 'requestPreference', 'documentContextMode', 'error', 'deletedAt', 'reask', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex', 'subAnnotations', 'contextReport','answerRevisions','followUps','qaRemoved'], '批注');
       if (!ANNOTATION_STATUSES.has(a.status as AnnotationStatus)) invalid('批注状态不受支持。');
       if (a.mode !== undefined && a.mode !== 'ask' && a.mode !== 'note') invalid('批注类型不受支持。');
       if (typeof a.edited !== 'boolean') invalid('批注编辑状态无效。');
@@ -736,6 +748,10 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
         edited: a.edited, status: a.status === 'generating' ? 'interrupted' : a.status as AnnotationStatus,
         createdAt: timestamp(a.createdAt, '批注创建时间'), updatedAt: timestamp(a.updatedAt, '批注修改时间'),
       };
+      if (a.qaRemoved !== undefined) {
+        if (a.qaRemoved !== true || annotation.status !== 'answered' || annotation.question || annotation.answer || annotation.edited || a.originalQuestion !== undefined || a.originalAnswer !== undefined) invalid('已移除的问答记录无效。');
+        annotation.qaRemoved = true;
+      }
       if (a.contextReport!==undefined) annotation.contextReport=readReaderReport(a.contextReport);
       if (a.answerRevisions!==undefined) annotation.answerRevisions=readRevisions(a.answerRevisions);
       if (a.followUps !== undefined) {
@@ -801,7 +817,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
         if (!['draft', 'noted'].includes(annotation.status) || annotation.question !== '' || annotation.answer !== '' || a.originalQuestion !== undefined || a.originalAnswer !== undefined || a.context !== undefined || a.requestPreference !== undefined || a.documentContextMode !== undefined || a.error !== undefined || annotation.edited) invalid('普通批注不应包含 AI 问答或请求状态。');
         if (annotation.status === 'noted' && !annotation.note?.trim()) invalid('已保存普通批注缺少正文。');
       } else if (annotation.note !== undefined || annotation.status === 'noted') invalid('询问批注不应包含普通批注正文或状态。');
-      if (annotation.status === 'answered') {
+      if (annotation.status === 'answered' && !annotation.qaRemoved) {
         if (annotation.originalQuestion === undefined || annotation.originalAnswer === undefined) invalid('已回答批注缺少原始问答。');
         const isEdited = annotation.question !== annotation.originalQuestion || annotation.answer !== annotation.originalAnswer;
         if (annotation.edited !== isEdited) invalid('批注编辑状态与原始问答不一致。');
@@ -923,7 +939,7 @@ export function mergeImportedWorkspace(current: Workspace, imported: Workspace, 
   };
   const archiveFields=(r:Annotation['answerRevisions'])=>r?{answerRevisions:r.map(v=>({...v,...reportFields(v.contextReport)}))}:{};
   const followUpFields = (turns: Annotation['followUps']) => turns
-    ? { followUps: turns.map(turn => ({ ...turn, ...reportFields(turn.contextReport), id: remap(turn.id) })) } : {};
+    ? { followUps: turns.map(turn => ({ ...turn, ...reportFields(turn.contextReport), ...archiveFields(turn.answerRevisions), id: remap(turn.id) })) } : {};
   const added = cleanImport.conversations.map(c => ({
     ...c, id: remap(c.id), title: `${c.title}（导入）`,
     ...(c.projectId ? { projectId: remap(c.projectId) } : {}),

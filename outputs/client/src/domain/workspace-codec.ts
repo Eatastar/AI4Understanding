@@ -18,7 +18,7 @@ const pick = (object: object, names: string[]): Record<string, unknown> => Objec
 const MESSAGE_FIELDS = ['id', 'role', 'activeVersionId', 'inquiryIntro', 'annotationReferences', 'textReference', 'documentReference', 'researchSourceIds', 'useCollectedHistory', 'contextReset', 'sectionTitle'];
 const VERSION_FIELDS = ['id', 'content', 'status', 'createdAt', 'modelLabel', 'error', 'research'];
 const CONVERSATION_FIELDS = ['id', 'title', 'createdAt', 'updatedAt', 'deletedAt', 'deletedWithProject', 'isProject', 'projectId', 'inquiry', 'pendingSection', 'customTitle'];
-const ANNOTATION_FIELDS = ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'createdAt', 'updatedAt', 'error', 'deletedAt', 'requestPreference', 'documentContextMode', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex','contextReport','answerRevisions','followUps'];
+const ANNOTATION_FIELDS = ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'createdAt', 'updatedAt', 'error', 'deletedAt', 'requestPreference', 'documentContextMode', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex','qaRemoved','contextReport','answerRevisions','followUps'];
 
 /** Known-field records and content-addressed immutable context. A graph walk visits
  * shared prefixes only once; unchanged records keep their encoded bytes in a cache. */

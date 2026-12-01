@@ -20,12 +20,13 @@ export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HT
   const [attachment, setAttachment] = useState<CompanionAttachment>();
   const [dragPosition, setDragPosition] = useState<PopupPosition>();
   const [viewport, setViewport] = useState(readPopupViewport);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const [marker, setMarker] = useState<MarkerGeometry>();
   const moveBounds = { width: viewport.width, height: viewport.height };
   const width = Math.max(1, Math.min(316, viewport.width - 2 * POPUP_MARGIN));
   const maxHeight = Math.max(1, viewport.height - 2 * POPUP_MARGIN);
-  const size = { width, height: Math.min(measuredHeight || 112, maxHeight) };
+  const size = { width: measuredWidth || width, height: Math.min(measuredHeight || 112, maxHeight) };
 
   useLayoutEffect(() => {
     const card = parentCard.current, element = popup.current;
@@ -51,6 +52,7 @@ export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HT
       frame = 0;
       const nextViewport = readPopupViewport();
       setViewport(previous => previous.width === nextViewport.width && previous.height === nextViewport.height && previous.top === nextViewport.top ? previous : nextViewport);
+      setMeasuredWidth(element.offsetWidth);
       setMeasuredHeight(element.offsetHeight);
       const next = readMarker();
       setMarker(previous => previous?.center === next?.center && previous?.visibleTop === next?.visibleTop && previous?.visibleBottom === next?.visibleBottom ? previous : next);

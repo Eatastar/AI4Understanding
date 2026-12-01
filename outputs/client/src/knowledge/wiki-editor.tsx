@@ -74,7 +74,7 @@ const SourceCiteNode = Node.create({
   name: 'sourceCite', group: 'inline', inline: true, atom: true,
   addAttributes() {
     return {
-      refId: identifier('refId'), sourceId: identifier('sourceId'), label: identifier('label', ''),
+      snapshot: {default:null, rendered:false}, refId: identifier('refId'), sourceId: identifier('sourceId'), label: identifier('label', ''),
       locator: {
         default: {},
         parseHTML: (element: HTMLElement) => {

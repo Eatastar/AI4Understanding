@@ -11,13 +11,14 @@ import type { Annotation, DocumentAttachment } from '../domain/types';
 import { canReferenceAnnotation } from '../domain/chat-references';
 import { AnnotationChatActions, AnnotationSummaries } from './AnnotationSummary';
 import { KnowledgeCardActions } from './KnowledgeBase';
-import { CitedAnswer, AnswerHistory } from './ReaderSources';
+import { CitedAnswer, AnswerHistory, AnnotationSelectionSource } from './ReaderSources';
+import { AnnotationWindowTitle } from './MovableAnnotationPopup';
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationAnswerBody } from './AnnotationAnswerBody';
-import { FollowUpComposer, FollowUpTurns, useAnnotationStream } from './AnnotationFollowUps';
+import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, useAnnotationStream } from './AnnotationFollowUps';
 import { followUpsForAnswer } from '../domain/answer-revisions';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
-import { canAddSubAnnotation } from '../domain/sub-annotations';
+import { boundParentTurn, canAddSubAnnotation } from '../domain/sub-annotations';
 import { useAnnotationMathOverflow } from '../hooks/useAnnotationMathOverflow';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 
@@ -43,6 +44,7 @@ interface AnnotationCardProps {
 
 export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, onReask, onDelete, onReferenceToChat, disabled, sourceContent, sourceDocument, requestControls, requestDisabled, headerActions, slots, onSwitchSlot, cardRef }: AnnotationCardProps) {
   useLocale();
+  const titleId = useId();
   const chatActions = useContext(AnnotationChatActions);
   const saveKnowledge = useContext(KnowledgeCardActions);
   const annotationActions = useContext(AnnotationActions);
@@ -75,7 +77,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const dispatchWindow = annotationActions?.dispatchWindow;
   const rootMarkers = useMemo(() => {
     const markers = new Map<number, SubAnnotationMarker[]>();
-    const saved = annotation.subAnnotations?.filter(child => !child.parentSubId) ?? [];
+    const saved = annotation.subAnnotations?.filter(child => !child.parentSubId && boundParentTurn(annotation,child).version === 'current') ?? [];
     const drafts = children?.flatMap(child => child.draft ? [{ ...child.draft, id: child.id }] : []) ?? [];
     for (const child of [...saved, ...drafts]) {
       const turn = child.turnIndex ?? 0;
@@ -83,7 +85,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
       if (list) list.push(child); else markers.set(turn, [child]);
     }
     return markers;
-  }, [annotation.subAnnotations, children]);
+  }, [annotation, children]);
   const openMarkers = useMemo(() => new Set(children?.map(child => child.id)), [children]);
   const plainAnswer = (selectable: boolean, text = annotation.answer, turnIndex = 0) => canAddSubAnnotation(annotation) || !!annotation.subAnnotations?.length
     ? <AnnotationAnswerBody answer={text} color={annotation.color} markers={rootMarkers.get(turnIndex)} openMarkers={openMarkers}
@@ -189,7 +191,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
       className={`annotation-card${annotation.figure ? ' figure-annotation-card' : ''}`}
       role="dialog"
       aria-modal="false"
-      aria-label={annotation.figure ? t('图片问答') : isNote ? t("普通批注") : t("批注问答")}
+      aria-labelledby={titleId}
       data-testid="annotation-card"
       data-annotation-id={annotation.id}
       onKeyDown={(event) => {
@@ -202,13 +204,13 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
           {sourceContent
             ? <span className="annotation-color-dot" style={{ background: annotation.color }} />
             : <HighlightColorPicker color={annotation.color} onChange={color => onUpdate({ color })} />}
-          <strong>{annotation.figure ? t("图片问答") : isDraft ? t("问 AI") : isNote ? t("批注") : reask ? t("重新提问") : t("批注问答")}</strong>
+          <AnnotationWindowTitle id={titleId} level={1} />
         </div>
         <div className="annotation-card-header-actions">
           {slots && slotCount > 1 && <div className="annotation-slot-list" role="group" aria-label={t('同位置批注')}>
             {slots.map((slot, index) => <button type="button" className="annotation-slot-button" key={slot.id}
               ref={slot.id === annotation.id ? selectedSlotRef : undefined}
-              aria-label={t('{0} 号批注', [index + 1])} aria-pressed={slot.id === annotation.id} title={slot.question || t('{0} 号批注', [index + 1])}
+              aria-label={t('{0} 号批注', [index + 1])} aria-pressed={slot.id === annotation.id} title={t('{0} 号批注', [index + 1])}
               onClick={() => { if (slot.id !== annotation.id) { flushRef.current(); onSwitchSlot?.(slot.id); } }}>{index + 1}</button>)}
           </div>}
           {slots && annotationActions && <button type="button" className="annotation-icon-button" disabled={disabled}
@@ -276,19 +278,19 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
           </div>
         ) : reask ? (
           <div className="annotation-reask">
-            <p className="annotation-footnote">{t("新回答成功后替换当前问答，原高亮继续保留。")}</p>
+            {!annotation.qaRemoved && <p className="annotation-footnote">{t("新回答成功后替换当前问答，原高亮继续保留。")}</p>}
             {reask.status === 'draft' ? <div className="annotation-draft">
               <label htmlFor={`annotation-reask-${annotation.id}`}>{t("关于这段原文，你想重新问什么？")}</label>
               <textarea ref={questionRef} id={`annotation-reask-${annotation.id}`} className="annotation-textarea" rows={4} value={reask.question} disabled={disabled} onChange={event => onUpdate({ reask: { ...reask, question: event.target.value } })} />
-              <div className="annotation-edit-actions"><button className="annotation-text-button" onClick={() => onReask('cancel')}>{t("取消重新提问")}</button><button className="annotation-primary-button" {...confirmShortcut} disabled={sendDisabled || !reask.question.trim()} onClick={onAsk}><Send size={14} />{t("发送并替换")}</button></div>
+              <div className="annotation-edit-actions"><button className="annotation-text-button" onClick={() => onReask('cancel')}>{t("取消重新提问")}</button><button className="annotation-primary-button" {...confirmShortcut} disabled={sendDisabled || !reask.question.trim()} onClick={onAsk}><Send size={14} />{t(annotation.qaRemoved ? "发送问题" : "发送并替换")}</button></div>
               <p className="annotation-footnote">{t('仅引用所属文档或原回答，不带聊天和其他批注。')}</p>
             </div> : <div className="annotation-response">
               <p className="annotation-question-text">{reask.question}</p>
               <div className="annotation-section-label annotation-answer-label">{isGenerating ? <><LoaderCircle size={13} className="annotation-spin" />{t("正在重新回答")}</> : t("新的回答未完成")}</div>
               {reask.answer ? <MathMarkdown streaming={isGenerating}>{reask.answer}</MathMarkdown> : isGenerating ? <p className="annotation-waiting">{t("正在结合原文思考…")}</p> : null}
-              {isGenerating ? <div className="annotation-response-actions"><span>{t("× 只收起，回答会继续")}</span><button className="annotation-text-button" onClick={onStop}><Square size={12} />{t("停止回答")}</button></div> : <div className="annotation-error" role="status"><p>{t(reask.error || "这次回答未完成。")}{t("旧问答仍保留。")}</p><div className="annotation-reask-actions"><button className="annotation-text-button" disabled={sendDisabled} onClick={onAsk}><RotateCcw size={13} />{t("重试原问题")}</button><button className="annotation-text-button" onClick={() => onReask('edit')}>{t("修改问题")}</button><button className="annotation-text-button" onClick={() => onReask('cancel')}>{t("返回原问答")}</button></div></div>}
+              {isGenerating ? <div className="annotation-response-actions"><span>{t("× 只收起，回答会继续")}</span><button className="annotation-text-button" onClick={onStop}><Square size={12} />{t("停止回答")}</button></div> : <div className="annotation-error" role="status"><p>{t(reask.error || "这次回答未完成。")}{!annotation.qaRemoved && t("旧问答仍保留。")}</p><div className="annotation-reask-actions"><button className="annotation-text-button" disabled={sendDisabled} onClick={onAsk}><RotateCcw size={13} />{t("重试原问题")}</button><button className="annotation-text-button" onClick={() => onReask('edit')}>{t("修改问题")}</button><button className="annotation-text-button" onClick={() => onReask('cancel')}>{t(annotation.qaRemoved ? "取消" : "返回原问答")}</button></div></div>}
             </div>}
-            <details className="annotation-kept-answer"><summary>{t("查看当前保留的问答")}</summary><p className="annotation-question-text">{annotation.question}</p>{answerBody(false)}</details>
+            {!annotation.qaRemoved && <details className="annotation-kept-answer"><summary>{t("查看当前保留的问答")}</summary><p className="annotation-question-text">{annotation.question}</p>{answerBody(false)}</details>}
           </div>
         ) : editing ? (
           <div className="annotation-edit-fields">
@@ -320,13 +322,16 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
               <FollowUpTurns annotation={annotation} turns={followUpsForAnswer(annotation, question, answer)}
                 renderAnswer={turn => plainAnswer(false, turn.answer, turnIndexes.get(turn.id))} />} />}
             {canRetry && <div className="annotation-error" role="status"><p>{t(annotation.error || "上次回答未完成，可以重试原问题。")}</p><button type="button" className="annotation-text-button" disabled={sendDisabled} onClick={onAsk}><RotateCcw size={13} />{t("重试原问题")}</button></div>}
-            {!isGenerating && !canRetry && <div className="annotation-response-actions"><span>{t(annotation.edited ? "已编辑" : "内容已自动保存")}</span><div className="annotation-reask-actions"><button type="button" className="annotation-text-button" disabled={conversationBusy} onClick={startEditing}><Pencil size={13} />{t("编辑")}</button><button type="button" className="annotation-text-button" disabled={disabled || conversationBusy} onClick={() => onReask('start')}><RotateCcw size={13} />{t("重新提问")}</button></div></div>}
+            {annotation.qaRemoved && <button type="button" className="annotation-text-button" onClick={() => onReask('start')}>{t("在此选区重新提问")}</button>}
+            {!annotation.qaRemoved && !isGenerating && !canRetry && <div className="annotation-response-actions"><span>{t(annotation.edited ? "已编辑" : "内容已自动保存")}</span><div className="annotation-reask-actions"><button type="button" className="annotation-text-button" disabled={conversationBusy} onClick={startEditing}><Pencil size={13} />{t("编辑")}</button>{annotationActions && <ExchangeControls disabled={sendDisabled || conversationBusy} onEdit={() => onReask('start')}
+              onRegenerate={() => { onReask('start'); onAsk(); }} onDelete={() => annotationActions.removeExchange(annotation)} />}</div></div>}
             <FollowUpTurns annotation={annotation} turns={turns} stream={followUpStream} disabled={disabled}
               renderAnswer={turn => plainAnswer(true, turn.answer, turnIndexes.get(turn.id))}
               onRetry={turn => askFollowUp(turn.question, turn.id)} />
             {isGenerating && <><div className="annotation-response-actions"><span>{t("关闭窗口后仍会继续回答")}</span><button type="button" className="annotation-text-button" onClick={onStop}><Square size={12} />{t("停止回答")}</button></div><p className="annotation-footnote">{t("停止后可以用原问题和首次上下文重试。")}</p></>}
           </div>
         )}
+        <PreviousBranchLinks annotation={annotation}/>
         {!!annotation.summaries?.length && <AnnotationSummaries annotation={annotation} openTurn={chatActions?.openTurn} />}
       </div>
       {annotationActions && canAddSubAnnotation(annotation) && !reask && !editing && <div className="annotation-follow-up">
@@ -346,25 +351,9 @@ function AnnotationQuote({ annotation, source }: { annotation: Annotation; sourc
   const { quote, color } = annotation;
   const page = source?.pages.find(p => p.messageId === annotation.messageId && p.versionId === annotation.versionId);
   const start = selectionSourceStart(annotation, page);
-  const [expanded, setExpanded] = useState(false);
-  const [overflowing, setOverflowing] = useState(false);
-  const id = useId();
-  const quoteRef = useRef<HTMLQuoteElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const element = quoteRef.current;
-    if (!element || expanded) return;
-    const measure = () => setOverflowing(element.scrollHeight > element.clientHeight + 1);
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    if (contentRef.current) observer.observe(contentRef.current);
-    measure();
-    return () => observer.disconnect();
-  }, [quote, expanded]);
-
-  return <div className="annotation-quote-block" style={{ borderColor: color }}>
-    <blockquote ref={quoteRef} id={id} className="annotation-quote" data-expanded={expanded}><div ref={contentRef}><SourceExcerpt text={quote} document={source} page={page} start={start}/></div></blockquote>
-    {(overflowing || expanded) && <button type="button" className="annotation-text-button" aria-controls={id} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{t(expanded ? '收起' : '展开')}</button>}
-  </div>;
+  return <AnnotationSelectionSource label={t('查看原文')}>
+    <div className="annotation-quote-block" style={{ borderColor: color }}>
+      <blockquote className="annotation-quote"><SourceExcerpt text={quote} document={source} page={page} start={start}/></blockquote>
+    </div>
+  </AnnotationSelectionSource>;
 }

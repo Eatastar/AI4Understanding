@@ -7,16 +7,16 @@ import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { WikiHome } from './WikiHome';
 import { WikiPageView, wikiError } from './WikiPageView';
-import type { ReferenceItem, SourceCitation, WikiRecord, WikiRepository } from './wiki-types';
+import type { WikiHandoff, SourceCitation, WikiRecord, WikiRepository } from './wiki-types';
 import './wiki.css';
 
-type Screen = { kind: 'home' } | { kind: 'page'; material?: ReferenceItem; id?: string; blockId?: string; key: number };
+type Screen = { kind: 'home' } | { kind: 'page'; material?: WikiHandoff; id?: string; blockId?: string; key: number };
 interface Props {
   workspace: Workspace;
   cards: readonly KnowledgeCard[];
   repository: WikiRepository;
   resumeId?: string;
-  incoming?: ReferenceItem;
+  incoming?: WikiHandoff;
   onRemember: (id?: string) => void;
   flushRef: RefObject<(() => Promise<void>) | null>;
   onExit: () => void;
@@ -53,7 +53,7 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
     catch (failure) { setError(wikiError(failure)); }
     finally { pending.current = false; setNavigating(false); }
   };
-  const openEntry = (id: string, blockId?: string, material?: ReferenceItem) => void transition(() => {
+  const openEntry = (id: string, blockId?: string, material?: WikiHandoff) => void transition(() => {
     if (!records?.some(record => record.page.id === id)) throw new Error('知识库条目已不存在。');
     onRemember(id);
     setScreen({ kind: 'page', id, blockId, material, key: ++serial.current });

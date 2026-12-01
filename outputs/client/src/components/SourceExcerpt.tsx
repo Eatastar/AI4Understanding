@@ -69,8 +69,9 @@ function PdfExcerpt({ reader, page, text, start, marks, color, children }: Omit<
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
   }, [request]);
   if (preview?.request !== request) return <>{children}</>;
+  const scaledWidth = (pixels: number) => `calc(var(--source-preview-em, 14px) * ${pixels / 14})`;
   return <>
-    <div className="source-pdf-scroll"><div className="source-pdf-fragment" style={{ width: preview.width * 4 / 3, maxWidth: preview.marks.length ? '100%' : 'max(100%, ' + preview.width + 'px)' }}>
+    <div className="source-pdf-scroll"><div className="source-pdf-fragment" style={{ width: scaledWidth(preview.width * 4 / 3), maxWidth: preview.marks.length ? '100%' : `max(100%, ${scaledWidth(preview.width)})` }}>
       <img alt={text} src={preview.url} draggable={false} />
       {preview.marks.length > 0 && <div aria-hidden="true" className="pdf-highlight-layer source-excerpt-highlight" style={{ color }}>
         {preview.marks.map((box, i) => <span className="pdf-highlight-box" key={i} style={{ left: box.x * 100 + '%', top: box.y * 100 + '%', width: box.width * 100 + '%', height: box.height * 100 + '%' }} />)}

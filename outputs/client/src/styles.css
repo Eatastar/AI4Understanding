@@ -434,7 +434,6 @@ html[dir=rtl] .document-reader-body,html[dir=rtl] .document-reader-viewport,html
 html[dir=rtl] .reader-navigation { direction: rtl; }
 .annotation-markdown,.annotation-quote,.annotation-question-text,.chat-question-text,.user-message>div,.composer-input,.annotation-textarea { unicode-bidi: plaintext; }
 .annotation-markdown pre,.annotation-markdown .katex { unicode-bidi: isolate; direction: ltr; }
-.annotation-card-heading { min-width: 0; }.annotation-card-heading>strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.annotation-card-header-actions { flex-shrink: 0; }
 .app-preferences { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 0 0 18px; font-size: 13px; color: var(--ls-text); }
 .app-preferences > span { min-width: 0; overflow-wrap: anywhere; }
 .app-preferences > .language-preference { margin-inline-start: auto; }

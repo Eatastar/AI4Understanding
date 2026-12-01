@@ -94,6 +94,11 @@ function cleanBody(raw, createIds) {
         if (attrs.toBlockId != null) known.toBlockId = text(attrs.toBlockId, 128);
         break;
       case 'sourceCite':
+        if (attrs.snapshot != null) {
+          known.snapshot = text(attrs.snapshot, MAX_TEXT);
+          chars += known.snapshot.length;
+          if (chars > MAX_TEXT) throw invalid();
+        }
         known.refId = text(attrs.refId, 2_000);
         known.sourceId = text(attrs.sourceId, 2_000);
         known.label = text(attrs.label, 512);

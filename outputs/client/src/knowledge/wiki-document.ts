@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { textPreview } from '../domain/text-preview';
 import type { ReferenceItem, SourceCitation, WikiRecord } from './wiki-types';
 
@@ -32,10 +33,10 @@ export function wikiHeadings(body: JSONContent) {
   return headings;
 }
 
-export function entryCitations(body: JSONContent): SourceCitation[] {
+export function entryCitations(doc: ProseMirrorNode): SourceCitation[] {
   const citations = new Map<string, SourceCitation>();
-  walkWikiDocument(body, node => {
-    if (node.type === 'sourceCite' && typeof node.attrs?.refId === 'string')
+  doc.descendants(node => {
+    if (node.type.name === 'sourceCite' && typeof node.attrs.refId === 'string')
       citations.set(node.attrs.refId, node.attrs as SourceCitation);
   });
   return [...citations.values()];

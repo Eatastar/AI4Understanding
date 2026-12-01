@@ -5,14 +5,14 @@ import { ANNOTATION_REFERENCE_HEADER, TEXT_REFERENCE_HEADER } from '../../shared
 
 export const MAX_CHAT_REFERENCES = 10;
 export function canReferenceAnnotation(annotation: Annotation): boolean {
-  return annotation.deletedAt === undefined && (annotation.mode === 'note' ? annotation.status === 'noted' && Boolean(annotation.note?.trim()) : annotation.status === 'answered');
+  return !annotation.qaRemoved && annotation.deletedAt === undefined && (annotation.mode === 'note' ? annotation.status === 'noted' && Boolean(annotation.note?.trim()) : annotation.status === 'answered');
 }
 export function canReferenceSubAnnotation(child: SubAnnotation): boolean {
   return child.note !== undefined ? Boolean(child.note.trim()) : Boolean(child.question.trim() && child.answer.trim());
 }
 
 export function latestAnsweredFollowUp(owner: Annotation | SubAnnotation) {
-  const turns = 'conversationId' in owner ? followUpsForAnswer(owner) : owner.followUps;
+  const turns = followUpsForAnswer(owner);
   return turns?.filter(turn => turn.answer.trim()).at(-1);
 }
 
@@ -25,8 +25,8 @@ interface AnnotationChoice {
 export function annotationReferenceChoices(annotations: readonly Annotation[]): AnnotationChoice[] {
   const choices: AnnotationChoice[] = [];
   for (const annotation of annotations) {
-    if (!canReferenceAnnotation(annotation)) continue;
-    choices.push({ id: annotation.id, annotation });
+    if (canReferenceAnnotation(annotation)) choices.push({id:annotation.id,annotation});
+    else if (!annotation.qaRemoved || annotation.deletedAt !== undefined) continue;
     for (const child of annotation.subAnnotations ?? []) {
       if (canReferenceSubAnnotation(child)) choices.push({ id: child.id, annotation, child });
     }
@@ -45,7 +45,8 @@ export function annotationReferenceBranches(choices: readonly AnnotationChoice[]
     if (!node.child) { roots.push(node); continue; }
     const parent = nodes.get(node.child.parentSubId ?? node.annotation.id);
     const owner = nodes.get(node.annotation.id);
-    (parent?.annotation.id === node.annotation.id ? parent : owner)?.children.push(node);
+    const upper = parent?.annotation.id === node.annotation.id ? parent : owner;
+    if (upper) upper.children.push(node); else roots.push(node);
   }
   return roots;
 }
@@ -85,7 +86,7 @@ export function captureAnnotationReferences(conversation: Conversation, annotati
     const choice = choices.find(item => item.id === id);
     if (!choice) throw new Error('引用的批注已删除或尚未保存，请重新选择。');
     const { annotation, child } = choice;
-    const followUps = (child ? child.followUps : followUpsForAnswer(annotation))?.filter(turn => turn.answer).map(({ question, answer }) => ({ question, answer }));
+    const followUps = followUpsForAnswer(child ?? annotation)?.filter(turn => turn.answer).map(({ question, answer }) => ({ question, answer }));
     return {
       annotationId: annotation.id, label: annotationSourceLabel(conversation, annotation), quote: annotation.quote,
       mode: annotation.mode === 'note' ? 'note' : 'ask', question: child ? '' : annotation.question, answer: child ? '' : annotation.answer,

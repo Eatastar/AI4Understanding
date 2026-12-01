@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { constrainPopup, firstPopupTop, POPUP_MARGIN, resizePopup } from './popup-position';
 import type { PopupPosition, PopupRect, PopupViewport, ResizeEdge } from './popup-position';
-import { t } from '../i18n/locale';
+import { t, translate } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 
 interface Props {
@@ -21,7 +21,30 @@ interface Props {
   className?: string;
 }
 
+import { annotationWindowSize, rememberAnnotationSize } from '../adapters/reader';
 const TOOLBARS = '.topbar, .reader-toolbar-region';
+
+const levelUnits = [[1e8, '亿', '億'], [1e4, '万', '萬'], [1000, '千', '千'], [100, '百', '百'], [10, '十', '十']] as const;
+
+function chineseLevel(level: number, traditional: boolean, leading = true): string {
+  for (const [unit, simplifiedName, traditionalName] of levelUnits) {
+    if (level < unit) continue;
+    const count = Math.floor(level / unit);
+    const rest = level % unit;
+    const prefix = leading && unit === 10 && count === 1 ? '' : chineseLevel(count, traditional, leading);
+    const name = traditional ? traditionalName : simplifiedName;
+    if (!rest) return prefix + name;
+    const zero = rest < unit / 10 ? '零' : '';
+    return prefix + name + zero + chineseLevel(rest, traditional, false);
+  }
+  return '零一二三四五六七八九'[level];
+}
+
+export function AnnotationWindowTitle({ id, level }: { id: string; level: number }) {
+  const locale = useLocale();
+  const number = locale.startsWith('zh') ? chineseLevel(level, locale === 'zh-TW') : level;
+  return <strong id={id} className="annotation-window-title">{translate('{0}级批注', locale, [number])}</strong>;
+}
 
 export function readPopupViewport(): PopupViewport {
   let top = POPUP_MARGIN;
@@ -39,8 +62,9 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
   const [viewport, setViewport] = useState(readPopupViewport);
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [remembered, setRemembered] = useState(annotationWindowSize);
   const [resized, setResized] = useState<PopupRect | null>(null), [resizing, setResizing] = useState<ResizeEdge | null>(null);
-  const resizeRef = useRef<{ edge: ResizeEdge; startX: number; startY: number; rect: PopupRect; announced: boolean } | null>(null);
+  const resizeRef = useRef<{ edge: ResizeEdge; startX: number; startY: number; rect: PopupRect; announced: boolean; last?: PopupRect } | null>(null);
   const positionRef = useRef<PopupPosition | null>(null);
   const dragRef = useRef<{ pointerId: number; offsetX: number; offsetY: number; startX: number; startY: number; announced: boolean; last?: PopupPosition } | null>(null);
   const moveBounds = keepBelowToolbar ? viewport : { width: viewport.width, height: viewport.height };
@@ -105,20 +129,27 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
 
-  const requestedWidth = resized?.width ?? style.width;
+  const fixed = resizable ? resized ?? remembered : null;
+  const resetSize = () => { rememberAnnotationSize(null); setRemembered(null); setResized(null); };
+  useLayoutEffect(() => {
+    const reset = () => { setRemembered(null); setResized(null); };
+    window.addEventListener('learn:reset-annotation-size',reset);
+    return () => window.removeEventListener('learn:reset-annotation-size',reset);
+  },[]);
+  const requestedWidth = fixed?.width ?? style.width;
   const width = Math.max(1, Math.min(requestedWidth, viewport.width - 2 * POPUP_MARGIN));
   // Opening clears the toolbar. Manual movement uses the window and keeps the opening height budget.
   const placementBounds = position || resized || onMove ? moveBounds : viewport;
-  const heightBounds = resized || onMove ? moveBounds : viewport;
-  const maxHeight = Math.max(1, Math.min(resized?.height ?? style.maxHeight, viewport.height - firstPopupTop(heightBounds) - POPUP_MARGIN));
-  const height = resized ? maxHeight : Math.min(measuredHeight, maxHeight);
-  const placed = constrainPopup(position ?? resized ?? style, { width, height }, placementBounds);
-  const popupStyle = { ...placed, width, maxHeight, height: resized ? height : undefined, zIndex: style.zIndex, '--annotation-top': `${placed.top}px` };
+  const heightBounds = fixed || onMove ? moveBounds : viewport;
+  const maxHeight = Math.max(1, Math.min(fixed?.height ?? style.maxHeight, viewport.height - firstPopupTop(heightBounds) - POPUP_MARGIN));
+  const height = fixed ? maxHeight : Math.min(measuredHeight, maxHeight);
+  const placed = constrainPopup(onMove ? style : position ?? resized ?? style, { width, height }, placementBounds);
+  const popupStyle = { ...placed, width, maxHeight, height: fixed ? height : undefined, zIndex: style.zIndex, '--annotation-top': `${placed.top}px` };
 
   return <><div
     ref={popupRef}
     id={id}
-    className={`annotation-popup ${className}${dragging ? ' annotation-popup-dragging' : ''}${resized ? ' annotation-popup-resized' : ''}${resizing ? ' annotation-popup-resizing resize-' + resizing : ''}`}
+    className={`annotation-popup ${className}${dragging ? ' annotation-popup-dragging' : ''}${fixed ? ' annotation-popup-resized' : ''}${resizing ? ' annotation-popup-resizing resize-' + resizing : ''}`}
     style={popupStyle}
     onPointerDownCapture={onActivate}
     onPointerDown={startDrag}
@@ -156,12 +187,14 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
     const start = resizeRef.current; if (!start || start.edge !== edge) return;
     if (!start.announced && Math.hypot(event.clientX - start.startX, event.clientY - start.startY) >= 3) { start.announced = true; onUserMoveOrResize?.(); }
     const next = resizePopup(start.rect, edge, { left: event.clientX - start.startX, top: event.clientY - start.startY }, moveBounds);
-    positionRef.current = { left: next.left, top: next.top }; setPosition(positionRef.current); setResized(next);
-  }} onPointerUp={event => { resizeRef.current = null; setResizing(null); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={() => { resizeRef.current = null; setResizing(null); }} onLostPointerCapture={() => { resizeRef.current = null; setResizing(null); }} onDoubleClick={event => { event.preventDefault(); setResized(null); }} onKeyDown={event => {
+    start.last = next;
+    positionRef.current = { left: next.left, top: next.top }; setPosition(positionRef.current); onMove?.(positionRef.current, 'drag'); setResized(next);
+  }} onPointerUp={event => { if (resizeRef.current?.announced && resizeRef.current.last) rememberAnnotationSize(resizeRef.current.last); resizeRef.current = null; setResizing(null); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={() => { resizeRef.current = null; setResizing(null); }} onLostPointerCapture={() => { resizeRef.current = null; setResizing(null); }} onDoubleClick={event => { event.preventDefault(); resetSize(); }} onKeyDown={event => {
     const delta = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[event.key];
+    if (event.key === 'Home' || event.key === 'Enter') { event.preventDefault(); resetSize(); return; }
     if (!delta) return; event.preventDefault(); event.stopPropagation(); const r = popupRef.current!.getBoundingClientRect(), step = event.shiftKey ? 30 : 10;
     onUserMoveOrResize?.();
     const next = resizePopup({ left: r.left, top: r.top, width: r.width, height: r.height }, edge, { left: delta[0] * step, top: delta[1] * step }, moveBounds);
-    positionRef.current = { left: next.left, top: next.top }; setPosition(positionRef.current); setResized(next);
+    positionRef.current = { left: next.left, top: next.top }; setPosition(positionRef.current); onMove?.(positionRef.current, 'drag'); setResized(next); rememberAnnotationSize(next);
   }} />)}</div>{renderAttached?.({ ...placed, width, height })}</>;
 }

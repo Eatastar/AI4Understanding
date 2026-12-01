@@ -1,5 +1,5 @@
 import { annotationReaderPlan, type ReaderBranch } from './reader-context';
-import { answerRevisionId, followUpsForAnswer, previousRevision } from './answer-revisions';
+import { answerRevisionId, bindFollowUps, currentFollowUpIndexes, followUpContext, previousRevision, revisionOf } from './answer-revisions';
 import type { ReaderPolicy, ReaderReport } from './reader-report';
 import { isParentAnswerGenerating } from './annotation-state';
 import { contentHash } from './context-pool';
@@ -12,7 +12,7 @@ export type SubAnnotationAnchor = Pick<SubAnnotation, 'quotedText' | 'blockIndex
 export type SubAnnotationDraft = SubAnnotationAnchor & { siblingOf?: string };
 export type SubAnnotationEdit = Partial<Pick<SubAnnotation, 'question' | 'answer'>> & { note?: never }
   | { note: string; question?: never; answer?: never };
-export interface SubAnnotationTarget { annotationId: string; childId?: string; followUpId?: string }
+export interface SubAnnotationTarget { annotationId: string; childId?: string; followUpId?: string; replacement?: {question:string; revision:string} }
 
 function findSubAnnotationParent(conversation: Conversation | undefined, id: string) {
   if (!conversation || conversation.deletedAt !== undefined) return;
@@ -101,6 +101,7 @@ export function editSubAnnotation(conversation: Conversation, parentId: string, 
     delete next.request;
   }
   if (child.answer && patch.answer===undefined && patch.question!==undefined && patch.question!==child.question) { next.answerRevisions=previousRevision(child,child.answer,patch.question); delete next.contextReport; }
+  if (child.followUps && (next.answer !== child.answer || next.question !== child.question)) next.followUps = bindFollowUps(child);
   return replaceChild(conversation, parent, next);
 }
 
@@ -112,7 +113,7 @@ export function deleteSubAnnotation(conversation: Conversation, parentId: string
   return replaceChildren(conversation, parent, children.filter(item => !removed.has(item.id)));
 }
 
-function sourceTurn(source: Annotation | SubAnnotation, turnIndex?: number): Pick<SubAnnotation, 'question' | 'answer' | 'note'> | undefined {
+function sourceTurn(source: Annotation | SubAnnotation, turnIndex?: number): Pick<SubAnnotation, 'question' | 'answer' | 'note' | 'answerRevisions'> | undefined {
   if (!turnIndex) return source;
   return source.followUps?.[turnIndex - 1];
 }
@@ -123,9 +124,9 @@ export function boundParentTurn(parent:Annotation, child:SubAnnotation) {
   const text=current?.note??current?.answer;
   const matches=(kind:'answer'|'note',question:string,answer:string)=>!child.parentRevisionId || child.parentRevisionId===answerRevisionId(kind,question,answer);
   if (current && text && child.parentAnswerHash===contentHash(text) && matches(current.note===undefined?'answer':'note',current.question,text)) return {question:current!.question,answer:text,kind:current!.note===undefined?'answer' as const:'note' as const, version:'current' as const,hash:child.parentAnswerHash};
-  const old=!child.turnIndex && source.answerRevisions?.find(r=>r.hash===child.parentAnswerHash && matches(r.kind,r.question,r.answer));
+  const old=current?.answerRevisions?.find(r=>r.hash===child.parentAnswerHash && matches(r.kind,r.question,r.answer));
   if (old) return {...old,version:'old' as const};
-  if (source===parent && parent.originalAnswer && contentHash(parent.originalAnswer)===child.parentAnswerHash && matches('answer',parent.originalQuestion??'',parent.originalAnswer))
+  if (!child.turnIndex && source===parent && parent.originalAnswer && contentHash(parent.originalAnswer)===child.parentAnswerHash && matches('answer',parent.originalQuestion??'',parent.originalAnswer))
     return {question:parent.originalQuestion??'',answer:parent.originalAnswer,kind:'answer' as const,version:'old' as const,hash:child.parentAnswerHash};
   return {question:'',answer:child.quotedText,kind:'selection' as const,version:'excerpt' as const,hash:contentHash(child.quotedText)};
 }
@@ -142,7 +143,7 @@ function branchFor(parent:Annotation,child:SubAnnotation,history?:readonly SubAn
     const disputed=node.feedback?.kind==='dispute' || node.feedback?.kind==='verified_correction';
     return {question,answer:disputed?node.quotedText:answer,kind:disputed?'selection' as const:kind,hash,excerpt:node.quotedText,mandatory:!!node.feedback};
   });
-  if (history) for (const turn of [child,...history]) records.push({question:turn.question,answer:turn.answer,kind:'answer',hash:contentHash(turn.answer)});
+  if (history) for (const turn of [child,...history]) if (turn.answer) records.push({question:turn.question,answer:turn.answer,kind:'answer',hash:contentHash(turn.answer)});
   return {rootQuestion:records[0]?.question||parent.originalQuestion||parent.question,selected:child.quotedText,records,feedback:nodes.flatMap((n,i)=>n.feedback?[{...n.feedback,revision:records[i].hash}]:[])};
 }
 function focusedBreadcrumb(parent: Annotation, child: SubAnnotation) {
@@ -167,7 +168,7 @@ export function buildSubAnnotationContext(conversation: Conversation, parent: An
     `当前划选片段：\n${child.quotedText}`,
   ];
   if (history) {
-    prompt.push(`当前子批注的初始问题：\n${child.question}\n\n初始回答：\n${child.answer}`);
+    if (child.answer) prompt.push(`当前子批注的初始问题：\n${child.question}\n\n初始回答：\n${child.answer}`);
     for (const [index, turn] of history.entries()) prompt.push(`第 ${index + 1} 轮续问：\n${turn.question}\n\n回答：\n${turn.answer}`);
   }
   prompt.push(`${history ? '本次续问' : '本次子批注问题'}：\n${question}`);
@@ -193,40 +194,45 @@ function replaceFollowUps(conversation: Conversation, parent: Annotation, child:
     : replaceAnnotation(conversation, { ...parent, followUps, updatedAt: Date.now() });
 }
 
-export function prepareSubAnnotationFollowUp(conversation: Conversation, parentId: string, childId: string | undefined, question: string, preference = '', followUpId?: string, policy?:ReaderPolicy, mode:'auto'|'full'|'relevant'='relevant') {
+export function prepareSubAnnotationFollowUp(conversation: Conversation, parentId: string, childId: string | undefined, question: string, preference = '', followUpId?: string, policy?:ReaderPolicy, mode:'auto'|'full'|'relevant'='relevant', replace = false) {
   const parent = requireParent(conversation, parentId);
   const child = childId === undefined ? undefined : requireChild(parent, childId);
   const owner = child ?? parent;
   if (child?.request?.status === 'generating' || isParentAnswerGenerating(parent)) throw new Error('请等这条批注当前的回答完成。');
   if (parent.reask) throw new Error('请完成或取消父批注的重新提问。');
-  if (!owner.answer.trim()) throw new Error('请先完成父批注的问答。');
-  if (!question.trim()) throw new Error('请输入批注问题。');
-  const turns = child ? child.followUps ?? [] : followUpsForAnswer(parent);
-  const index = followUpId ? turns.findIndex(turn => turn.id === followUpId && !turn.answer) : turns.length;
-  if (index < 0) throw new Error('这条续问已变化，请重新选择。');
+  const text = question.trim();
+  if (!text) throw new Error('请输入批注问题。');
+  const turns = bindFollowUps(owner);
+  const existing = followUpId ? turns.find(turn => turn.id === followUpId && !turn.removed) : undefined;
+  if (existing?.answer && !replace) throw new Error('这轮追问已完成。');
+  if (followUpId && !existing) throw new Error('这条续问已变化，请重新选择。');
+  if (!existing && !owner.answer.trim()) throw new Error('请先完成父批注的问答。');
+  const previous = [...currentFollowUpIndexes(owner, turns)].reverse().find(index => turns[index-1].answer);
   const timestamp = Date.now();
-  const turn = turns[index] ?? { id: makeId(), question: question.trim(), answer: '', createdAt: timestamp, updatedAt: timestamp,
-    ...(!child ? { parentRevisionId: answerRevisionId('answer', parent.question, parent.answer) } : {}) };
-  const history=turns.slice(0,index).filter(item=>item.answer);
-  const branch: ReaderBranch = child ? branchFor(parent, child, history) : {
-    rootQuestion: parent.question,
-    records: [parent, ...history].map(({ question, answer }) => ({ question, answer, kind: 'answer', hash: contentHash(answer) })),
+  const turn = existing ?? {id: makeId(), question:text, answer:'', createdAt:timestamp, updatedAt:timestamp,
+    parentRevisionId:revisionOf(owner), priorTurn:previous ?? 0, ...(previous ? {priorRevision:revisionOf(turns[previous-1])} : {})};
+  const {initial, history} = followUpContext(owner, turn, turns);
+  const originalChild = child && {...child, question:initial.question, answer:initial.answer};
+  const branch: ReaderBranch = originalChild ? branchFor(parent, originalChild, history) : {
+    rootQuestion: initial.question,
+    records: [initial, ...history].map(({ question, answer }) => ({ question, answer, kind: 'answer', hash: contentHash(answer) })),
   };
-  const plan=annotationReaderPlan(conversation,{...parent,question:turn.question},preference,mode,policy,branch);
-  const messages = plan?.messages ?? (child ? buildSubAnnotationContext(conversation, parent, child, turn.question, preference, history) : [
-    ...buildAnnotationContext(conversation, parent, preference, { mode }), { role: 'assistant' as const, content: parent.answer },
-    ...history.flatMap(item => [{ role: 'user' as const, content: item.question }, { role: 'assistant' as const, content: item.answer }]),
-    { role: 'user' as const, content: turn.question },
+  const plan = annotationReaderPlan(conversation,{...parent,question:text},preference,mode,policy,branch);
+  const messages = plan?.messages ?? (originalChild ? buildSubAnnotationContext(conversation, parent, originalChild, text, preference, history) : [
+    ...buildAnnotationContext(conversation, {...parent,question:initial.question}, preference, {mode}), {role:'assistant' as const,content:initial.answer},
+    ...history.flatMap(item => [{role:'user' as const,content:item.question},{role:'assistant' as const,content:item.answer}]),
+    {role:'user' as const,content:text},
   ]);
-  const next = turns[index] ? conversation : replaceFollowUps(conversation, parent, child, [...(owner.followUps ?? []), turn]);
-  return { conversation: next, quote: parent.quote, messages, plan, followUpId: turn.id };
+  const next = replaceFollowUps(conversation,parent,child,existing ? turns : [...turns,turn]);
+  return {conversation:next, quote:parent.quote, messages, plan, followUpId:turn.id,
+    ...(existing ? {replacement:{question:text,revision:revisionOf(existing)}} : {})};
 }
 
 export function isSubAnnotationReplyPending(conversation: Conversation | undefined, target: SubAnnotationTarget): boolean {
   const parent = findSubAnnotationParent(conversation, target.annotationId);
   const child = parent?.subAnnotations?.find(item => item.id === target.childId);
   return target.followUpId
-    ? Boolean((target.childId ? child : parent)?.followUps?.some(turn => turn.id === target.followUpId && !turn.answer))
+    ? Boolean((target.childId ? child : parent)?.followUps?.some(turn => turn.id === target.followUpId && !turn.removed && (target.replacement ? revisionOf(turn) === target.replacement.revision : !turn.answer)))
     : child?.request?.status === 'generating';
 }
 
@@ -239,6 +245,7 @@ export function finishSubAnnotationRequest(conversation: Conversation, parentId:
   }
   if (!result.answer.trim()) throw new Error('AI 返回了空回答，请重试。');
   const completed = { ...child, question: child.request.question, answer: result.answer, answerRevisions:previousRevision(child,result.answer,child.request.question), contextReport:result.report };
+  if (child.followUps) completed.followUps = bindFollowUps(child);
   if (!completed.answerRevisions) delete completed.answerRevisions;
   if (!completed.contextReport) delete completed.contextReport;
   delete completed.request;
@@ -249,14 +256,44 @@ export function finishSubAnnotationFollowUp(conversation: Conversation, target: 
   const parent = findSubAnnotationParent(conversation, target.annotationId);
   const child = parent?.subAnnotations?.find(item => item.id === target.childId);
   const turns = (target.childId ? child : parent)?.followUps;
-  if (!parent || !turns?.some(turn => turn.id === target.followUpId && !turn.answer)) return conversation;
+  if (!parent || !turns?.some(turn => turn.id === target.followUpId && !turn.removed && (target.replacement ? revisionOf(turn) === target.replacement.revision : !turn.answer))) return conversation;
   if (typeof answer === 'string' && !answer.trim()) throw new Error('AI 返回了空回答，请重试。');
   const updatedAt = Date.now();
   const followUps = turns.map(turn => {
     if (turn.id !== target.followUpId) return turn;
+    if (typeof answer !== 'string' && turn.answer) return turn;
     if (typeof answer !== 'string') return { ...turn, incomplete: answer, updatedAt };
-    const { incomplete, ...previous } = turn;
-    return { ...previous, answer, updatedAt, ...(report ? {contextReport:report} : {}) };
+    const { incomplete, contextReport, ...previous } = turn;
+    const question = target.replacement?.question ?? turn.question;
+    const revisions = previousRevision(turn, answer, question);
+    return { ...previous, question, answer, updatedAt, ...(revisions ? {answerRevisions:revisions} : {}), ...(report ? {contextReport:report} : {}) };
   });
   return replaceFollowUps(conversation, parent, child, followUps);
+}
+
+/** Removing one exchange keeps the anchor and stable branch positions. Only dependent answers need a snapshot. */
+export function removeAnnotationExchange(conversation: Conversation, target: SubAnnotationTarget): Conversation {
+  const parent = conversation.annotations.find(a => a.id === target.annotationId && a.deletedAt === undefined);
+  if (!parent || parent.mode === 'note' || isParentAnswerGenerating(parent)) return conversation;
+  const child = target.childId ? requireChild(parent, target.childId) : undefined;
+  const owner = child ?? parent;
+  if (child?.note !== undefined || child?.request?.status === 'generating') return conversation;
+  const turns = bindFollowUps(owner);
+  const index = target.followUpId ? turns.findIndex(t => t.id === target.followUpId) + 1 : 0;
+  if (target.followUpId && !index) return conversation;
+  const old = index ? turns[index-1] : owner;
+  const revision = revisionOf(old);
+  const needed = parent.subAnnotations?.some(node => node.parentSubId === target.childId && (node.turnIndex ?? 0) === index &&
+    (node.parentRevisionId ? node.parentRevisionId === revision : node.parentAnswerHash === contentHash(old.answer))) ||
+    turns.some(turn => index ? turn.priorTurn === index && turn.priorRevision === revision : turn.parentRevisionId === revision);
+  const revisions = needed ? previousRevision(old,'') : old.answerRevisions;
+  const cleared = {question:'',answer:'',contextReport:undefined,answerRevisions:revisions,updatedAt:Date.now()};
+  if (index) {
+    turns[index-1] = {...turns[index-1],...cleared,removed:true,incomplete:undefined};
+    return replaceFollowUps(conversation,parent,child,turns);
+  }
+  const followUps = owner.followUps ? turns : undefined;
+  if (child) return replaceChild(conversation,parent,{...child,...cleared,followUps,request:undefined});
+  return replaceAnnotation(conversation,{...parent,...cleared,followUps,qaRemoved:true,edited:false,
+    originalQuestion:undefined,originalAnswer:undefined,reask:undefined,modelLabel:undefined});
 }

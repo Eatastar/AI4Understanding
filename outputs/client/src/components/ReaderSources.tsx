@@ -1,8 +1,9 @@
 import { t } from '../i18n/locale';
-import { useContext, useMemo, useState, type ReactNode } from 'react';
+import { useContext, useMemo, useState, useLayoutEffect, useRef, type ReactNode } from 'react';
 import './reader-sources.css';
 import type { Annotation, SubAnnotation } from '../domain/types';
 import type { ReaderReport } from '../domain/reader-report';
+import { revisionOf } from '../domain/answer-revisions';
 import { boundParentTurn } from '../domain/sub-annotations';
 import { citedPassages } from '../domain/answer-citations';
 import { AnnotationActions } from './AnnotationActions';
@@ -10,6 +11,14 @@ import { MathMarkdown } from './MathMarkdown';
 import { ReaderCitations } from './reader-citations';
 
 const imageNote={sent:'已附选区原图',budget:'图片超出当前阅读预算，本次仅提供文字。',unsupported:'当前连接仅接收文字，公式排版请对照原页。',unavailable:'未能读取选区原图，本次仅提供文字。'};
+export function AnnotationSelectionSource({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <details className="reader-sources annotation-selection-source" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{label}</summary>
+    {open && children}
+  </details>;
+}
+
 export function CitedAnswer({ annotation, report, answer, children }: {
   annotation: Annotation; report?: ReaderReport; answer: string; children: ReactNode;
 }) {
@@ -31,11 +40,17 @@ export function CitedAnswer({ annotation, report, answer, children }: {
     </details>}
   </>;
 }
-export function AnswerHistory({annotation, renderFollowUps}:{annotation:Annotation; renderFollowUps?: (question: string, answer: string) => ReactNode}) {
+export function AnswerHistory({annotation, ownerId = annotation.id, revisions = annotation.answerRevisions, renderFollowUps}:{annotation:Annotation; ownerId?:string; revisions?: Annotation['answerRevisions']; renderFollowUps?: (question: string, answer: string) => ReactNode}) {
   const [show,setShow]=useState(false);
-  if (!annotation.answerRevisions?.length) return null;
-  return <details className="reader-sources" onToggle={event=>setShow(event.currentTarget.open)}><summary>{t('历史回答')} · {annotation.answerRevisions.length}</summary>
-    {show && annotation.answerRevisions.map((r,i)=><details key={i}><summary>{r.question||t('旧版回答')}</summary>
+  const root=useRef<HTMLDetailsElement>(null), focus=useContext(AnnotationActions)?.sourceTurn;
+  useLayoutEffect(()=>{
+    if (root.current && focus?.ownerId===ownerId && revisions?.some(r=>revisionOf(r)===focus.revision)) {
+      root.current.open=true;setShow(true);
+    }
+  },[focus,ownerId,revisions]);
+  if (!revisions?.length) return null;
+  return <details ref={root} className="reader-sources" onToggle={event=>setShow(event.currentTarget.open)}><summary>{t('历史回答')} · {revisions.length}</summary>
+    {show && revisions.map((r,i)=><details key={i}><summary>{r.question||t('旧版回答')}</summary>
       <CitedAnswer annotation={annotation} report={r.contextReport} answer={r.answer}><MathMarkdown>{r.answer}</MathMarkdown></CitedAnswer>
       {renderFollowUps?.(r.question, r.answer)}
     </details>)}

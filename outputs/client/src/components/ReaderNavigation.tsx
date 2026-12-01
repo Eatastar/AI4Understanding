@@ -1,11 +1,13 @@
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import type { Annotation, DocumentAttachment } from '../domain/types';
 import { buildDocumentSearch, documentNotes, filterDocumentNotes, searchDocumentAsync } from '../domain/reader-navigation';
 import type { OutlineEntry, SearchHit } from '../domain/reader-navigation';
 
+import { AnnotationActions } from './AnnotationActions';
+import { exchangeChoices, type ExchangeSelection } from '../knowledge/annotation-materials';
 type Tab = 'outline' | 'search' | 'notes';
 interface Props {
   onOutline?: (entry: OutlineEntry) => void;
@@ -18,6 +20,10 @@ interface Props {
 export function ReaderNavigation({ open, source, annotations, pageIndex, outline, outlineLoading, outlineError, outlineTruncated, onOutline, onClose, onPage, onSearch, onClearSearch, onAnnotation }: Props) {
   useLocale();
   const id = useId();
+  const batchToWiki = useContext(AnnotationActions)?.batchToWiki;
+  const [picking,setPicking] = useState(false);
+  const [picked,setPicked] = useState<Map<string,ExchangeSelection>>(new Map());
+  useEffect(()=>{setPicking(false);setPicked(new Map());},[source.id]);
   const ebook = ['epub', 'mobi', 'azw3'].includes(source.kind);
   const [tab, setTab] = useState<Tab>(source.kind !== 'text' ? 'outline' : 'search');
   const [query, setQuery] = useState(''), [settledQuery, setSettledQuery] = useState('');
@@ -77,6 +83,10 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
         {!searching && query.trim() && result.count === 0 && <p className="reader-navigation-empty">{t("没有找到匹配文字，试试较短的关键词。")}</p>}
       </>}
       {tab === 'notes' && <>
+        {batchToWiki && notes.length > 0 && <div className="wiki-form-actions">
+          <button type="button" className="document-tool-button" onClick={()=>{setPicking(!picking);setPicked(new Map());}}>{t(picking?'取消':'批量整理到 Wiki')}</button>
+          {picking && <button type="button" className="document-tool-button" disabled={!picked.size} onClick={()=>batchToWiki(source,[...picked.values()])}>{t('选择 Wiki 条目')} ({picked.size})</button>}
+        </div>}
         <div className="reader-note-filters">
           <label>{t('类型')}
             <NativeSelect wrapperClassName="reader-note-select" aria-label={t('批注类型筛选')} value={noteKind} onChange={event => setNoteKind(event.target.value as typeof noteKind)}>
@@ -95,7 +105,11 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
         <ol className="reader-note-results">{filteredNotes.slice(0, noteLimit).map(({ annotation: a, pageIndex: page, pageNumber }) => <li key={a.id}><button type="button" onClick={() => onAnnotation(a.id, page)} style={{ borderInlineStartColor: a.color }}>
           <small>{t(ebook ? '第 {0} 章 · {1}' : '第 {0} 页 · {1}', [pageNumber, a.mode === 'note' ? t("普通批注") : t("询问 AI")])}{a.status === 'generating' || a.reask?.status === 'generating' ? t(" · 回答中") : a.status === 'draft' ? t(" · 草稿") : ''}</small>
           <strong>{(a.mode === 'note' ? a.note : a.question)?.trim().slice(0, 100) || (a.mode === 'note' ? t("未完成的批注") : t("未完成的询问"))}</strong><span className="reader-note-quote">{a.quote.slice(0, 120)}</span>
-        </button></li>)}</ol>
+        </button>{picking && exchangeChoices(a).map(item=><label className="reader-exchange-choice" key={item.id}>
+          <input type="checkbox" checked={picked.has(item.id)} onChange={event=>{const next = new Map(picked);
+            if (event.target.checked) next.set(item.id,item.selection); else next.delete(item.id); setPicked(next);}}/>
+          <span>{item.selection.turnId ? t('追问') : item.selection.childId ? t('子批注') : t('一级批注')} · {item.label.slice(0,120)}</span>
+        </label>)}</li>)}</ol>
         {!filteredNotes.length && <p className="reader-navigation-empty">{notes.length ? t("没有符合筛选条件的批注。") : t("这份文件还没有批注。划选原文即可添加。")}</p>}
         {filteredNotes.length > noteLimit && <button type="button" className="document-tool-button" onClick={() => setNoteLimit(value => value + 100)}>{t("继续显示批注")}</button>}
       </>}

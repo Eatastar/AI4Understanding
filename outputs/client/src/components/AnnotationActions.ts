@@ -10,10 +10,13 @@ import type { OpenReaderPdf } from '../adapters/pdf-excerpt';
 
 export type AnnotationQuestion =
   | { childId: string; question: string; draft?: SubAnnotationDraft }
-  | { childId?: string; question: string; followUp: true; retryId?: string };
+  | { childId?: string; question: string; followUp: true; retryId?: string; replace?: boolean };
 
 interface AnnotationActionsValue {
+  sourceTurn?: {ownerId:string; turnId:string; revision?:string};
+  clearSourceTurn: () => void;
   stageSelection?: (ownerId: string, messageId: string, versionId: string, selection: {quote:string; start?:number}, annotation?: Annotation, childId?: string) => void;
+  batchToWiki?: (file: import('../domain/types').DocumentAttachment, selections: import('../knowledge/annotation-materials').ExchangeSelection[]) => void;
   toWiki?: (ownerId: string, messageId: string, versionId: string, selection?: {quote:string; start?:number}, annotation?: Annotation, childId?: string) => void;
   readerPdf?: OpenReaderPdf | null;
   openSource?:(a:Annotation,r:ReaderReport,id:string)=>void;
@@ -23,6 +26,7 @@ interface AnnotationActionsValue {
   editChild: (annotation: Annotation, id: string, patch: SubAnnotationEdit) => boolean;
   saveChildNote: (annotation: Annotation, id: string, draft: SubAnnotationDraft, note: string) => boolean;
   askInAnnotation: (annotation: Annotation, input: AnnotationQuestion) => boolean;
+  removeExchange: (annotation: Annotation, childId?: string, turnId?: string) => void;
   deleteChild: (annotation: Annotation, id: string) => void;
   anchors: AnnotationAnchors;
   childWindows: ReadonlyMap<string, readonly ChildAnnotationWindow[]>;

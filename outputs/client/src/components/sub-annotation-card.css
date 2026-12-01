@@ -25,17 +25,12 @@
 .sub-annotation-card-header > .annotation-color-dot { width: 8px; height: 8px; }
 .sub-annotation-card-header-actions { display: flex; flex: none; gap: 1px; }
 .sub-annotation-card-header-actions .annotation-icon-button { width: 23px; height: 24px; }
-.sub-annotation-heading { display: flex; align-items: center; gap: 3px; min-width: 0; flex: 1; color: var(--ls-muted); font-size: 11px; }
-.sub-annotation-heading > svg { flex: none; }
-.sub-annotation-current, .sub-annotation-parent-link {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.sub-annotation-heading { display: flex; align-items: center; gap: 3px; min-width: 0; flex: 1; color: var(--ls-muted); }
 .sub-annotation-parent-link {
-  max-width: 42%; padding: 3px; border: 0; border-radius: 4px; background: transparent;
+  flex: none; padding: 3px; border: 0; border-radius: 4px; background: transparent;
   color: inherit; font: inherit; cursor: pointer;
 }
 .sub-annotation-parent-link:hover { background: var(--ls-panel); }
-.sub-annotation-current { flex: 1; color: var(--ls-ink); font-weight: 650; }
 .sub-annotation-scroll { min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 10px 12px; }
 .sub-annotation-excerpt {
   margin: 0 0 9px; padding: 4px 7px; border-radius: 4px;

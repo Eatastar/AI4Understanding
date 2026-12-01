@@ -129,7 +129,7 @@ function SourceAnnotationWindow({ source, slots, actions }: {
     onUserMoveOrResize={() => { moved.current = true; }}
     onActivate={() => dispatchWindow({ type: 'raise', id })}
     renderAttached={rect => <SubAnnotationWindows annotation={annotation} parentCard={card} parentRect={rect}
-      parentId={id} parentQuote={annotation.quote} disabled={disabled || annotation.status === 'generating' || !!annotation.reask} onReferenceToChat={reference} />}>
+      parentId={id} level={2} disabled={disabled || annotation.status === 'generating' || !!annotation.reask} onReferenceToChat={reference} />}>
     <AnnotationCard key={id} cardRef={card} annotation={annotation} sourceDocument={source.document} slots={slots} onSwitchSlot={actions.onOpen}
       onClose={() => actions.onClose([id])} onUpdate={patch => actions.onUpdate(owner, id, patch)} onAsk={() => actions.onAsk(owner, id)}
       onStop={() => actions.onStop(id)} onReask={action => actions.onReask(owner, id, action)} onDelete={() => actions.onDelete(owner, id)}

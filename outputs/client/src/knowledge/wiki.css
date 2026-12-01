@@ -181,3 +181,6 @@
 .wiki-ai-edit .wiki-muted { overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
 .wiki-reference-card[data-current] { border-color: var(--wiki-focus); }
 @media (prefers-reduced-motion: reduce) { .wiki-reference-panel { transition: none; } }
+
+.wiki-source-pages { max-height:16rem; overflow:auto; border:1px solid var(--ls-border); border-radius:6px; }
+.wiki-source-pages details p { white-space:pre-wrap; }

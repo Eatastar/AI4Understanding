@@ -58,6 +58,7 @@ export interface AnnotationReference {
 }
 
 export interface Annotation {
+  qaRemoved?: true;
   contextReport?: ReaderReport;
   answerRevisions?: AnswerRevision[];
   figure?: FigureSelection;
@@ -118,6 +119,11 @@ export interface SubAnnotation {
 }
 
 export interface SubAnnotationFollowUp {
+  removed?: true;
+  answerRevisions?: AnswerRevision[];
+  /** One-based stable position of the preceding turn, or zero for the initial answer. */
+  priorTurn?: number;
+  priorRevision?: string;
   parentRevisionId?: string;
   incomplete?: { error: string; partial: string };
   contextReport?: ReaderReport;

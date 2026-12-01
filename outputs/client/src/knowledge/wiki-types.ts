@@ -55,7 +55,12 @@ export interface ReferenceItem {
   createdAt: number;
 }
 
+export interface WikiHandoff {
+  materials: ReferenceItem[];
+  batch?: {document: import('../domain/types').DocumentAttachment; ownerId: string; allowFull: boolean};
+}
 export interface SourceCitation {
+  snapshot?: string;
   refId: string;
   label: string;
   sourceId: string;

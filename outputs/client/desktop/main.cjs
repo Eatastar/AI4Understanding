@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, dialog, session, shell, safeStorage, ipcMain, 
 const { join, resolve } = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { once } = require('node:events');
+const { existsSync, readdirSync } = require('node:fs');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const { createStartupLog, errorCode, withStartupTimeout } = require('./startup.cjs');
 const { createModelFetch } = require('./model-network.cjs');
@@ -17,13 +18,22 @@ const windowIcon = join(__dirname, 'icon.png');
 const smoke = process.argv.includes('--smoke-test');
 const interactiveSmoke = smoke && process.argv.includes('--interactive');
 const hiddenSmoke = smoke && process.argv.includes('--hidden');
+const savedConnectionSmoke = interactiveSmoke && process.argv.includes('--use-saved-connection');
+const readerProfile = join(app.getPath('appData'), 'MarginChat');
 const profile = smoke
   ? process.env.MARGIN_TEST_USER_DATA ? resolve(process.env.MARGIN_TEST_USER_DATA) : join(app.getPath('temp'), `LearnSomethingSmoke-${process.pid}`)
-  : join(app.getPath('appData'), 'MarginChat');
+  : readerProfile;
+// A live model test keeps Windows credential handling in the reader's normal profile.
+// Its window, documents, Wiki, backups and logs all use the separate test library.
+const nativeProfile = savedConnectionSmoke ? readerProfile : profile;
+if (savedConnectionSmoke && (resolve(profile).toLowerCase() === resolve(readerProfile).toLowerCase() ||
+    (existsSync(profile) && readdirSync(profile).length > 0))) {
+  throw new Error('The saved-connection test requires an empty, separate reading library.');
+}
 // Keep the original Electron identity for profile and keychain compatibility.
 app.setName('AI-Embedded Paper PDF Reader');
-app.setPath('userData', profile);
-app.setPath('sessionData', join(profile, 'Session'));
+app.setPath('userData', nativeProfile);
+app.setPath('sessionData', join(nativeProfile, 'Session'));
 // Leave room for the bundled assets and let Chromium evict old HTTP cache entries.
 app.commandLine.appendSwitch('disk-cache-size', String(24 * 1024 * 1024));
 const startupLog = createStartupLog(profile);
@@ -138,7 +148,15 @@ if (!ownsLock) {
     app.dock?.setIcon(windowIcon);
     const { createAppServer } = require('./server.cjs');
     const { createProfileStore, createWebSearchStore } = require('./profile-store.cjs');
-    desktopSession = session.defaultSession;
+    desktopSession = savedConnectionSmoke ? session.fromPath(join(profile, 'Session')) : session.defaultSession;
+    const modelStore = createProfileStore({ filePath: join(nativeProfile, 'model-profiles.json'), safeStorage });
+    // Selecting a connection in the test window changes only this process's in-memory settings.
+    const profileStore = savedConnectionSmoke ? {
+      persistence: 'session',
+      load: () => modelStore.load(),
+      save() {},
+      get warning() { return modelStore.warning; },
+    } : modelStore;
     const desktopFetch = createModelFetch(desktopSession);
     const requestLog = createRequestLog(profile);
     const token = randomBytes(32).toString('hex');
@@ -146,7 +164,7 @@ if (!ownsLock) {
       env: { AI_BASE_URL: 'https://api.deepseek.com', AI_MODEL: 'deepseek-flash' },
       distDir: join(__dirname, 'dist'), accessToken: token, allowDevOrigins: false, timeoutMs: 300000,
       fetch: desktopFetch, transport: 'system-proxy', onRequestLog: record => requestLog.write(record),
-      profileStore: createProfileStore({ filePath: join(profile, 'model-profiles.json'), safeStorage }),
+      profileStore,
       webSearchStore: createWebSearchStore({ filePath: join(profile, 'web-search.enc'), safeStorage }),
       inquiryFetch: desktopFetch,
     });
@@ -170,7 +188,7 @@ if (!ownsLock) {
     window = new BrowserWindow({
       width: 1280, height: 860, minWidth: 760, minHeight: 600, title: productName,
       backgroundColor: '#ffffff', show: !smoke || (interactiveSmoke && !hiddenSmoke), autoHideMenuBar: true, icon: windowIcon,
-      webPreferences: { preload: join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, spellcheck: false, devTools: !packaged },
+      webPreferences: { session: desktopSession, preload: join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, spellcheck: false, devTools: !packaged },
     });
     const knowledgeStore = createKnowledgeStore({ directory: join(profile, 'kb') });
     const wikiStore = createWikiStore({ directory: join(profile, 'wiki_store') });

@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { loadReaderAppearance, saveReaderAppearance } from '../adapters/reader';
+import { annotationFontSize, applyAnnotationFont, loadReaderAppearance, saveReaderAppearance } from '../adapters/reader';
 import { desktop } from '../adapters/desktop';
 import { colorLuminance, readerTheme } from '../domain/reader';
 
 export function useReaderAppearance() {
   const [appearance, setAppearance] = useState(loadReaderAppearance);
   const [saved, setSaved] = useState(true);
+  useLayoutEffect(() => { applyAnnotationFont(annotationFontSize()); }, []);
   const latest = useRef(appearance);
   latest.current = appearance;
   const { paper, ink } = appearance;

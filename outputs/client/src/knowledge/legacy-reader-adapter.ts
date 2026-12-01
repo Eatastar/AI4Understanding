@@ -108,14 +108,14 @@ export function referencesForEntry(workspace: Workspace, cards: readonly Knowled
   }
   return citations.map(cite => {
     const item = resolved.get(cite.refId);
-    if (item) return item;
+    if (item) return cite.snapshot ? {...item,content:cite.snapshot,title:cite.label} : item;
     const { locator, label } = cite;
     const pageSuffix = locator.page ? ' · p. ' + locator.page : '';
     const sourceTitle = pageSuffix && label.endsWith(pageSuffix) ? label.slice(0, -pageSuffix.length) : label;
     return {
-      id: cite.refId, title: locator.quote?.slice(0, 180) || sourceTitle, sourceTitle, sourceId: cite.sourceId, locator,
+      id: cite.refId, title: cite.snapshot ? label : locator.quote?.slice(0, 180) || sourceTitle, sourceTitle, sourceId: cite.sourceId, locator,
       kind: locator.documentId ? 'pdf_excerpt' : locator.url ? 'web_summary' : 'annotation',
-      content: locator.quote || label, linkedPageIds: [], createdAt: 0,
+      content: cite.snapshot || locator.quote || label, linkedPageIds: [], createdAt: 0,
     };
   });
 }
@@ -171,7 +171,7 @@ export function legacyReaderReferences(workspace: Workspace, cards: readonly Kno
       }
     }
     for (const annotation of owner.annotations) {
-      if (!canReferenceAnnotation(annotation)) continue;
+      if (!canReferenceAnnotation(annotation) && !(annotation.qaRemoved && annotation.deletedAt === undefined)) continue;
       const entry = pageIndex.get(pageKey(annotation.messageId, annotation.versionId));
       const locator = annotationLocator(owner, annotation, entry);
       const sourceId = locator.documentId ?? owner.id;
@@ -193,7 +193,7 @@ export function legacyReaderReferences(workspace: Workspace, cards: readonly Kno
         title: turn.question, content: turn.answer, locator, createdAt: turn.createdAt,
       });
       for (const child of annotation.subAnnotations ?? []) {
-        if (!canReferenceSubAnnotation(child)) continue;
+        if (!canReferenceSubAnnotation(child) && !child.followUps?.length) continue;
         const childLocator = { ...locator, subAnnotationId: child.id };
         add({
           ...source, id: refId('child', child.id), kind: child.note === undefined ? 'ai_inquiry' : 'annotation',

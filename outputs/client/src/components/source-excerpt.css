@@ -11,4 +11,3 @@
 .source-extracted-text { margin-top: .25em; }
 .source-extracted-text > summary { cursor: pointer; width: fit-content; font-size: .9em; color: var(--ls-muted); }
 .reader-source-excerpt { max-height: 16em; overflow: auto; margin: .4em 0; }
-.annotation-quote[data-expanded="false"]:has(.source-pdf-scroll, .source-formula) { display: block; max-height: 12rem; }

@@ -58,22 +58,26 @@ export function bindPdfDetail(options: DetailOptions): () => void {
       renderTask = task = page.render({ canvas: raster, canvasContext: context, viewport, background: '#ffffff', transform: [plan.scale, 0, 0, plan.scale, -plan.left * plan.scale, -plan.top * plan.scale] });
       await renderTask.promise;
       if (disposed || id !== revision) return;
-      const original = context.getImageData(0, 0, raster.width, raster.height);
-      const source = { width: original.width, height: original.height, data: original.data, linkText: linkText.map(rect => ({ left: (rect.left - plan.left) * plan.scale, top: (rect.top - plan.top) * plan.scale, width: rect.width * plan.scale, height: rect.height * plan.scale })) };
-      raster.width = raster.height = 1;
-      processor ??= new PdfColorProcessor();
-      const frame = await processor.prepare(source, appearance);
-      if (!frame || disposed || id !== revision) return;
-      const display = new ImageData(new Uint8ClampedArray(frame.data.buffer as ArrayBuffer, frame.data.byteOffset, frame.data.length), frame.width, frame.height);
+      let display: ImageData | undefined;
+      if (appearance.preset !== 'original') {
+        const original = context.getImageData(0, 0, raster.width, raster.height);
+        const source = { width: original.width, height: original.height, data: original.data, linkText: linkText.map(rect => ({ left: (rect.left - plan.left) * plan.scale, top: (rect.top - plan.top) * plan.scale, width: rect.width * plan.scale, height: rect.height * plan.scale })) };
+        raster.width = raster.height = 1;
+        processor ??= new PdfColorProcessor();
+        const frame = await processor.prepare(source, appearance);
+        if (!frame || disposed || id !== revision) return;
+        display = new ImageData(new Uint8ClampedArray(frame.data.buffer as ArrayBuffer, frame.data.byteOffset, frame.data.length), frame.width, frame.height);
+      }
       const target = canvas.getContext('2d', { alpha: true, willReadFrequently: true });
       if (!target) throw Error('Canvas unavailable');
       // The white source stays detached. Geometry and colored pixels publish in
       // one synchronous step, underneath the existing selection/highlight layer.
-      canvas.width = frame.width; canvas.height = frame.height;
-      target.putImageData(display, 0, 0);
+      canvas.width = plan.pixelWidth; canvas.height = plan.pixelHeight;
+      if (display) target.putImageData(display, 0, 0);
+      else target.drawImage(raster, 0, 0);
       Object.assign(canvas.style, { left: `${plan.left}px`, top: `${plan.top}px`, width: `${plan.width}px`, height: `${plan.height}px`, visibility: 'visible' });
       published = plan; requested = null;
-      processor.release();
+      processor?.release();
       canvas.dataset.detailState = 'ready'; canvas.dataset.detailScale = String(plan.scale);
     } catch (error) {
       if (!disposed && id === revision && !(error instanceof Error && ['RenderingCancelledException', 'AbortError'].includes(error.name))) { requested = null; canvas.dataset.detailState = 'fallback'; }

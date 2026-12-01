@@ -23,10 +23,23 @@ interface AppearanceProps {
   kind?: DocumentKind;
 }
 
+import { annotationFontSize, saveAnnotationFont, rememberAnnotationSize } from '../adapters/reader';
+
+function AnnotationFontSetting() {
+  const [size, setSize] = useState(annotationFontSize);
+  return <><label className="annotation-font-setting">{t('批注字号')}
+    <input type="range" aria-label={t('批注字号')} min={12} max={28} step={1} value={size}
+      onChange={event => { const next = Number(event.target.value); setSize(next); saveAnnotationFont(next); }} />
+    <output>{size} px</output>
+  </label><button type="button" className="document-tool-button" onClick={()=>{
+    rememberAnnotationSize(null); window.dispatchEvent(new Event('learn:reset-annotation-size'));
+  }}>{t('恢复默认批注框尺寸')}</button></>;
+}
 export function ReaderAppearancePanel({ appearance, onChange, saved, kind }: AppearanceProps) {
   useLocale();
   const showColorPreservation = kind && !isEbookKind(kind);
   return <div className="reader-appearance" aria-label={t(kind ? '阅读配色设置' : '配色')}>
+    {kind && <AnnotationFontSetting />}
     <div className="reader-theme-presets" role="group" aria-label={t("页面配色预设")}>{READER_PRESETS.map(preset => <button key={preset.id} type="button" aria-pressed={appearance.preset === preset.id} onClick={() => onChange({ preset: preset.id, paper: preset.paper, ink: preset.ink, preserveColors: appearance.preserveColors })}><span style={{ background: preset.paper, color: preset.ink }}>Aa</span>{t(preset.label)}</button>)}</div>
     <div className="reader-color-fields"><ColorField label={t("纸张")} value={appearance.paper} onChange={paper => onChange({ ...appearance, preset: 'custom', paper })} /><ColorField label={t("文字")} value={appearance.ink} onChange={ink => onChange({ ...appearance, preset: 'custom', ink })} />{showColorPreservation && <label className="reader-preserve-colors"><input type="checkbox" checked={appearance.preserveColors} onChange={event => onChange({ ...appearance, preserveColors: event.target.checked })} />{t("保留彩色区域")}</label>}</div>
     <p className="reader-color-help">{t("配色应用到整个软件。")}<span role="status">{saved ? t("配色已记住") : t("设置仅在本次有效")}</span></p>

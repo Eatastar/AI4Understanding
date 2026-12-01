@@ -29,7 +29,7 @@ import { desktop } from './adapters/desktop';
 import { changeAnnotationReask, updateAnnotationRequest } from './domain/workspace';
 import { isAnnotationGenerating } from './domain/annotation-state';
 import { adjacentAnnotationSlot, annotationGroupId, appendAnnotation } from './domain/annotation-groups';
-import { setBranchFeedback, addSubAnnotation, deleteSubAnnotation, editSubAnnotation, finishSubAnnotationFollowUp, finishSubAnnotationRequest, prepareSubAnnotationFollowUp, prepareSubAnnotationRequest, type SubAnnotationDraft, type SubAnnotationEdit, type SubAnnotationTarget } from './domain/sub-annotations';
+import { setBranchFeedback, addSubAnnotation, deleteSubAnnotation, removeAnnotationExchange, editSubAnnotation, finishSubAnnotationFollowUp, finishSubAnnotationRequest, prepareSubAnnotationFollowUp, prepareSubAnnotationRequest, type SubAnnotationDraft, type SubAnnotationEdit, type SubAnnotationTarget } from './domain/sub-annotations';
 import { SubAnnotationStreams } from './domain/sub-annotation-streams';
 import { subAnnotationPath, subAnnotationSubtree } from './domain/sub-annotation-tree';
 import { annotationWindows, type ChildAnnotationWindow } from './domain/companion-view';
@@ -88,7 +88,10 @@ import { ResearchSourceCard, researchStepText } from './components/ResearchSourc
 import { ApiSetupPrompt, shouldRemindAboutApi, WebSearchDialog } from './components/InquirySettings';
 import { hasWikiSource, selectedWikiMaterial } from './knowledge/legacy-reader-adapter';
 import { buildDocumentSearch, searchDocument } from './domain/reader-navigation';
-import type { ReferenceItem, SourceCitation } from './knowledge/wiki-types';
+import { bindFollowUps } from './domain/answer-revisions';
+import { exchangeMaterial } from './knowledge/annotation-materials';
+import { usesRelevantContext } from './domain/document-context';
+import type { ReferenceItem, WikiHandoff, SourceCitation } from './knowledge/wiki-types';
 
 const WikiWorkspace = lazy(() => import('./knowledge/WikiWorkspace'));
 const DEFAULT_SETTINGS: ModelSettings = { mode: 'demo', baseURL: 'https://api.openai.com/v1', model: '', systemPrompt: DEFAULT_RESPONSE_PROMPT, hasApiKey: false, apiFormat: 'openai-chat', profiles: [], activeProfileId: null, persistence: 'session' };
@@ -122,7 +125,8 @@ export default function App() {
   useEffect(() => { invalidateCheckpoint(); }, [knowledge.cards, invalidateCheckpoint]);
   const wikiRepository = desktop()?.wiki;
   const [wikiOpen, setWikiOpen] = useState(false);
-  const [wikiMaterial,setWikiMaterial] = useState<ReferenceItem>();
+  const [sourceTurn,setSourceTurn] = useState<{ownerId:string; turnId:string; revision?:string}>();
+  const [wikiMaterial,setWikiMaterial] = useState<WikiHandoff>();
   const [wikiResume, setWikiResume] = useState<string>();
   const wikiFlush = useRef<(() => Promise<void>) | null>(null);
   const { appearance, setAppearance, saved: appearanceSaved } = useReaderAppearance();
@@ -410,13 +414,13 @@ export default function App() {
     setKnowledgeOpen(true);
   }
   function openWiki() { showWiki(); }
-  function showWiki(material?: ReferenceItem) {
+  function showWiki(material?: ReferenceItem | WikiHandoff) {
     if (!wikiRepository || fileOperation.current || closingRef.current) return;
     document.dispatchEvent(new Event('learn:save-edits'));
     // An open annotation can be on an earlier page than the saved reading position.
     if (readerFocused) setOpenAnnotationId(null);
     setSidebarOpen(false);
-    setWikiMaterial(material);
+    setWikiMaterial(material && ('materials' in material ? material : {materials:[material]}));
     setWikiOpen(true);
   }
   function openWikiSource(citation: SourceCitation) {
@@ -432,6 +436,12 @@ export default function App() {
     const openAnnotation = (note: Annotation | undefined) => {
       if (!note) return;
       setOpenAnnotationId(note.id);
+      let parts:unknown;
+      try { parts=JSON.parse(refId); } catch { /* Older references can carry a plain ID. */ }
+      const owner = locator.subAnnotationId ? note.subAnnotations?.find(c=>c.id===locator.subAnnotationId) : note;
+      const turn = owner && Array.isArray(parts) && parts[0]==='follow-up' && parts[1]===owner.id
+        ? bindFollowUps(owner).find(t=>t.id===parts[2] && !t.removed) : undefined;
+      setSourceTurn(turn && owner ? {ownerId:owner.id,turnId:turn.id,revision:turn.parentRevisionId} : undefined);
       if (!locator.subAnnotationId) return;
       let parentId = note.id;
       for (const child of subAnnotationPath(note.subAnnotations ?? [], locator.subAnnotationId)) {
@@ -1238,6 +1248,10 @@ export default function App() {
     try {
       const owner = current.current && findConversation(current.current, conversationId);
       const removed = owner?.annotations.find(annotation => annotation.id === id);
+      if (!removed) return;
+      const children = removed.subAnnotations ?? [];
+      const turns = [removed,...children].reduce((n, node) => n + (node.followUps?.filter(turn => !turn.removed).length ?? 0), 0);
+      if (!window.confirm(t('删除整条批注及其原文标记？同时移除 {0} 条子批注和 {1} 轮追问。', [children.length,turns]))) return;
       const neighbor = owner && removed && adjacentAnnotationSlot(owner.annotations, removed);
       mutateConversation(conversationId, c => deleteAnnotation(c, id));
       if (removed?.subAnnotations?.length) subAnnotationStreams.stopNodes(id, new Set(removed.subAnnotations.map(child => child.id)));
@@ -1369,11 +1383,19 @@ export default function App() {
     const child = children.find(item => item.id === childId);
     if (!owner || !child) return;
     const removed = subAnnotationSubtree(children, childId);
+    const turns = children.filter(node => removed.has(node.id)).reduce((n,node) => n + (node.followUps?.filter(turn => !turn.removed).length ?? 0),0);
+    if (!window.confirm(t('删除这条子批注及其标记？同时移除 {0} 条下级批注和 {1} 轮追问。', [removed.size-1,turns]))) return;
     try {
       mutateConversation(owner.id, c => deleteSubAnnotation(c, annotation.id, childId));
       subAnnotationStreams.stopNodes(annotation.id, removed);
       dispatchWindow({ type: 'close', ids: [childId] });
     } catch (error) { notify(errorText(error)); }
+  }
+  function removeExchange(annotation: Annotation, childId?: string, followUpId?: string) {
+    if (closingRef.current || fileOperation.current || annotationRequests.current.has(childId ?? annotation.id)) return;
+    if (!window.confirm(t('只删除这条问答？原文标记、子批注及其他追问都会保留。依赖此回答的内容仍绑定原版本。'))) return;
+    try { mutateConversation(annotation.conversationId, c => removeAnnotationExchange(c,{annotationId:annotation.id,childId,followUpId})); }
+    catch (error) { notify(errorText(error)); }
   }
   function askInAnnotation(annotation: Annotation, input: AnnotationQuestion): boolean {
     if (closingRef.current || annotationRequests.current.has(input.childId ?? annotation.id) || !input.question.trim()) return false;
@@ -1387,11 +1409,11 @@ export default function App() {
       const baseline = created?.conversation ?? conversation;
       const engine=readerPolicy(settings);
       const followUp = 'followUp' in input
-        ? prepareSubAnnotationFollowUp(baseline, annotation.id, input.childId, input.question, preference, input.retryId,engine,contextMode)
+        ? prepareSubAnnotationFollowUp(baseline, annotation.id, input.childId, input.question, preference, input.retryId,engine,contextMode,input.replace)
         : undefined;
       const prepared = followUp ?? prepareSubAnnotationRequest(baseline, annotation.id, nodeId, input.question, preference,engine,contextMode);
       const target: SubAnnotationTarget = {
-        annotationId: annotation.id, childId: created?.id ?? input.childId, followUpId: followUp?.followUpId,
+        annotationId: annotation.id, childId: created?.id ?? input.childId, followUpId: followUp?.followUpId, replacement:followUp?.replacement,
       };
       mutateConversation(conversation.id, () => prepared.conversation);
       const controller = new AbortController();
@@ -1416,6 +1438,7 @@ export default function App() {
           if (!stream) return;
           const interrupted = controller.signal.aborted;
           const message = interrupted ? '这次回答已停止。' : errorText(error);
+          if (target.replacement) notify(message);
           if (!target.followUpId) {
             mutateConversation(conversation.id, c => finishSubAnnotationRequest(c, annotation.id, nodeId, { interrupted, error: message, partial: stream.answer }));
           } else {
@@ -1713,7 +1736,21 @@ export default function App() {
     </div>
   </div> : null;
   return <AnnotationActions.Provider value={{
+    sourceTurn, clearSourceTurn:()=>setSourceTurn(undefined),
     stageSelection: knowledge.available ? stageSelection : undefined,
+    batchToWiki: wikiRepository ? (file,picks) => {
+      const owner = current.current?.conversations.find(c=>c.deletedAt === undefined && c.documents?.some(d=>d.id===file.id));
+      const doc = owner?.documents?.find(d=>d.id===file.id);
+      if (!owner || !doc || !picks.length) return;
+      try {
+        const materials = picks.map(pick => {
+          const root = owner.annotations.find(a=>a.id===pick.annotationId);
+          if (!root) throw new Error('所选批注的资料暂不可用。');
+          return exchangeMaterial(root,doc,pick);
+        });
+        showWiki({materials,batch:{document:doc,ownerId:owner.id,allowFull:!usesRelevantContext(doc,contextMode)}});
+      } catch (error) { notify(errorText(error)); }
+    } : undefined,
     toWiki: wikiRepository ? (ownerId,messageId,versionId,selection,note,childId) => {
       const owner=current.current && findConversation(current.current,ownerId);
       const material=owner && selectedWikiMaterial(owner,messageId,versionId,selection,note,childId);
@@ -1731,7 +1768,7 @@ export default function App() {
       try {mutateConversation(a.conversationId,c=>setBranchFeedback(c,a.id,id,feedback));} catch(error){notify(errorText(error));}
     },
     addSlot: addAnnotationSlot, lastOpenedSlot: id => lastOpenedSlots.current.get(id),
-    editChild: editAnnotationChild, saveChildNote: saveAnnotationChildNote, deleteChild: deleteAnnotationChild, askInAnnotation,
+    editChild: editAnnotationChild, saveChildNote: saveAnnotationChildNote, deleteChild: deleteAnnotationChild, removeExchange, askInAnnotation,
     anchors: annotationAnchors, childWindows, windowOrder, dispatchWindow, hoveredChild, setHoveredChild, streams: subAnnotationStreams,
   }}><KnowledgeCardActions.Provider value={knowledge.available ? saveAnnotationToKnowledge : null}><AnnotationChatActions.Provider value={{ openTurn: openSourceTurn, collect: readerProject || chatVisible && activeProject ? openCollection : undefined }}><ChatTextReferenceProvider value={{ enabled: shortcutsActive, quote: quoteText }}><TranslationProvider settings={settings} scope={`${active.id}:${openDocument?.id || 'chat'}:${view.kind}:${pane?.kind || ''}`} enabled={shortcutsActive} onSaveProfile={storeTranslationProfile} onDeleteProfile={removeProfile} onNotify={notify}><div className={'app-shell reader-primary' + (readerFocused ? ' reader-focused' : '')}>
     {drawerVisible && <button type="button" className="mobile-overlay" aria-hidden="true" tabIndex={-1} onClick={closeSidebar} />}

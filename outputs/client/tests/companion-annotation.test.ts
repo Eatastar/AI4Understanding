@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AnnotationWindowTitle } from '../src/components/MovableAnnotationPopup';
 import { companionArrowTop, companionAttachment, findCompanionOpening, placeCompanion, snapCompanion } from '../src/components/popup-position';
 import { annotationReferenceBranches, annotationReferenceChoices, captureAnnotationReferences, chatQuestionContent, searchAnnotationReferenceBranches } from '../src/domain/chat-references';
 import { annotationWindows, type AnnotationWindow } from '../src/domain/companion-view';
@@ -8,9 +11,9 @@ import { followUpsForAnswer } from '../src/domain/answer-revisions';
 import { knowledgeFromAnnotation } from '../src/domain/knowledge';
 import { SubAnnotationStreams } from '../src/domain/sub-annotation-streams';
 import { subAnnotationPath } from '../src/domain/sub-annotation-tree';
-import { addSubAnnotation, deleteSubAnnotation, editSubAnnotation, finishSubAnnotationFollowUp, finishSubAnnotationRequest, prepareSubAnnotationFollowUp, prepareSubAnnotationRequest } from '../src/domain/sub-annotations';
+import { addSubAnnotation, boundParentTurn, deleteSubAnnotation, removeAnnotationExchange, editSubAnnotation, finishSubAnnotationFollowUp, finishSubAnnotationRequest, prepareSubAnnotationFollowUp, prepareSubAnnotationRequest } from '../src/domain/sub-annotations';
 import type { Annotation, Conversation, Workspace } from '../src/domain/types';
-import { completeAnnotation, createAnnotation, createAssistantMessage, createConversation, createSiblingAnnotation, createUserMessage, mergeImportedWorkspace, prepareAnnotationRequest, updateAnnotationCopy, validateImport } from '../src/domain/workspace';
+import { changeAnnotationReask, completeAnnotation, createAnnotation, createAssistantMessage, createConversation, createSiblingAnnotation, createUserMessage, mergeImportedWorkspace, prepareAnnotationRequest, updateAnnotationCopy, validateImport } from '../src/domain/workspace';
 import { unpackWorkspace, WorkspaceCodec } from '../src/domain/workspace-codec';
 
 const snapshot = (conversation: Conversation): Workspace => ({ schemaVersion: 1, conversations: [conversation], activeConversationId: conversation.id });
@@ -256,6 +259,15 @@ test('deleting a streaming subtree aborts stale fragments and completion cannot 
   assert.deepEqual(removed.annotations[0].subAnnotations?.map(node => node.id), [sibling.id]);
 });
 
+test('window titles spell out the nesting level across tens, hundreds and larger depths', () => {
+  const labels = [[1, '一'], [2, '二'], [3, '三'], [10, '十'], [11, '十一'], [20, '二十'],
+    [101, '一百零一'], [110, '一百一十'], [10010, '一万零一十']] as const;
+  for (const [level, number] of labels) {
+    const title = renderToStaticMarkup(createElement(AnnotationWindowTitle, { id: 'title', level }));
+    assert.ok(title.endsWith(`>${number}级批注</strong>`), title);
+  }
+});
+
 test('annotation windows keep siblings, independent anchors and deep branches open together', () => {
   let windows: readonly AnnotationWindow[] = [];
   windows = annotationWindows(windows, { type: 'open-parent', id: 'slot-one', groupId: 'group-one' });
@@ -371,4 +383,42 @@ test('both branch targets stay valid as the displayed stack changes and a broken
   const repairedNodes = repaired.annotations[0].subAnnotations!;
   assert.equal(repairedNodes.length, 2);
   for (const node of repairedNodes) assert.equal(subAnnotationPath(repairedNodes, node.id)[0].parentSubId, undefined);
+});
+
+test('replacing and removing a middle turn preserves downstream versions through backup and retry', () => {
+  const {conversation,parent} = fixture();
+  const node = createNode(conversation,parent,'Parent card answer','Local question','Local answer');
+  const first = addTurn(node.conversation,parent,node.id,'Original follow-up','Original turn answer');
+  const second = addTurn(first.conversation,parent,node.id,'Downstream turn','Second turn answer');
+  const selection = createNode(second.conversation,parent,'Original turn','Nested question','Nested answer',node.id,1);
+  const edited = prepareSubAnnotationFollowUp(selection.conversation,parent.id,node.id,'Changed follow-up','',first.target.followUpId,undefined,'relevant',true);
+  const target = {...first.target,replacement:edited.replacement};
+  const failed = finishSubAnnotationFollowUp(edited.conversation,target,{error:'cancelled',partial:'partial'});
+  assert.equal(failed.annotations[0].subAnnotations![0].followUps![0].answer,'Original turn answer');
+  const updated = finishSubAnnotationFollowUp(edited.conversation,target,'Changed turn answer');
+  const restored = roundTrip(removeAnnotationExchange(updated,first.target));
+  const root = restored.annotations[0], owner = root.subAnnotations![0];
+  assert.equal(owner.followUps![0].removed,true);
+  assert.equal(owner.followUps![1].id,second.target.followUpId);
+  assert.equal(boundParentTurn(root,root.subAnnotations![1]).answer,'Original turn answer');
+  const retry = prepareSubAnnotationFollowUp(restored,parent.id,node.id,'Test old branch','',second.target.followUpId,undefined,'relevant',true);
+  assert.match(JSON.stringify(retry.messages),/Original turn answer/);
+  assert.doesNotMatch(JSON.stringify(retry.messages),/Changed turn answer/);
+  const fresh = prepareSubAnnotationFollowUp(restored,parent.id,node.id,'New branch');
+  assert.doesNotMatch(JSON.stringify(fresh.messages),/Second turn answer|Original turn answer|Changed turn answer/);
+});
+
+test('an emptied root selection can be asked again after restore while earlier children keep their source', () => {
+  const { conversation, parent } = fixture();
+  const child = createNode(conversation, parent, 'Parent card answer', 'Child question', 'Child answer');
+  const empty = roundTrip(removeAnnotationExchange(child.conversation, { annotationId: parent.id }));
+  const draft = changeAnnotationReask(empty, parent.id, 'start');
+  const edited = roundTrip(changeAnnotationReask(draft, parent.id, 'edit', 'A different question at the same selection'));
+  const prepared = prepareAnnotationRequest(edited, parent.id);
+  const done = roundTrip(completeAnnotation(prepared.conversation, parent.id, 'A different answer'));
+  const root = done.annotations[0];
+  assert.equal(root.qaRemoved, undefined);
+  assert.equal(root.quote, parent.quote);
+  assert.equal(root.answer, 'A different answer');
+  assert.equal(boundParentTurn(root, root.subAnnotations![0]).answer, parent.answer);
 });
