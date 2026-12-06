@@ -26,8 +26,8 @@
 !/docs/images/reference-annotations.png
 !/docs/images/side-by-side-discussion.png
 !/docs/images/quick-translation.png
-!/docs/images/ai4u-reader94.png
-!/docs/images/ai4u-wiki94.png
+!/docs/images/ai4u-reader94-en.png
+!/docs/images/ai4u-wiki94-en.png
 /tools/*
 !/tools/source-audit.mjs
 /outputs/*

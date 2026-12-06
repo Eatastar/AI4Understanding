@@ -52,7 +52,7 @@ Discuss ideas freely, or bring selected annotations and answers into a conversat
 
 Open a local PDF or ebook to ask questions, translate passages and add notes beside the text. Follow up on answers and star important exchanges for later.
 
-![示例：在原文旁提问并继续追问 / Example: ask and follow up beside the passage](docs/images/ai4u-reader94.png)
+![示例：在原文旁提问并继续追问 / Example: ask and follow up beside the passage](docs/images/ai4u-reader94-en.png)
 
 截图来自 .94 客户端，使用虚构文档和演示内容。
 
@@ -64,7 +64,7 @@ Screenshot from the .94 client using a fictional document and demonstration cont
 
 Bring passages, answers and annotations into the wiki. Select materials in the floating reference panel, work with AI on your notes, and edit them in your own words. Entries support equations and links to other knowledge, and source links take you back to the text.
 
-![示例：在 Wiki 编辑器中整理资料 / Example: organize references in the wiki editor](docs/images/ai4u-wiki94.png)
+![示例：在 Wiki 编辑器中整理资料 / Example: organize references in the wiki editor](docs/images/ai4u-wiki94-en.png)
 
 [更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MIT License](LICENSE)
 
