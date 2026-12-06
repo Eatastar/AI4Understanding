@@ -112,9 +112,13 @@ pnpm build:desktop
 
 ### Linux 和 macOS 试用包 / Linux and macOS preview builds
 
-打包机需有 Python 3.9 或更新版本。下列命令可在 Windows 上运行，生成 Linux x64 的 `.tar.gz)，以及 Apple 芯片和 Intel Mac 各自的便携试用 ZIP。完整解压后，Linux 运行 `ai-embedded-paper-pdf-reader`，Mac 打开 `Start Reader.command`。
+公开试用版的下载和启动方法见[仓库主页](../../README.md)。发布时手动运行 [Build and test native previews](../../.github/workflows/native-previews.yml)。工作流从已发布的 Windows ZIP 取出经过 SHA-256 核对的 `app.asar`，配上对应架构的官方 Electron，在两种 Mac 和两种 Ubuntu 架构上分别制作并启动最终的应用包。通过测试的文件留作工作流附件，供发布者核对后上传。
 
-Python 3.9 or newer is required on the build machine. This command also runs on Windows and produces a Linux x64 tarball and portable preview ZIPs for Apple silicon and Intel Macs. Fully extract the archive and run `ai-embedded-paper-pdf-reader` on Linux or open `Start Reader.command` on macOS.
+See the [project homepage](../../README.md) to download and launch a public preview. For a release, dispatch [Build and test native previews](../../.github/workflows/native-previews.yml). The workflow takes the verified `app.asar` from the published Windows ZIP and pairs it with the official Electron runtime for each target. It builds and launches the delivery on both Mac architectures and both Ubuntu architectures, then retains the tested files for review and publication.
+
+开发者也可以用 Python 3.9 或更新版本在本地制作便携测试包。下列命令支持 Windows 打包机。解压后，Linux 运行 `./ai4understanding`，Mac 打开 `Start AI4Understanding.command`。
+
+Developers can also build portable test archives locally with Python 3.9 or later. The command below works on Windows build hosts. After extraction, run `./ai4understanding` on Linux or open `Start AI4Understanding.command` on macOS.
 
 ```sh
 pnpm run build:desktop --target linux-x64 --target macos-arm64 --target macos-x64

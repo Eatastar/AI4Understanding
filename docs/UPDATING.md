@@ -1,5 +1,17 @@
 # 升级并删除旧版：一步一步操作 / Update and remove the old app
 
+## macOS 和 Linux 试用版 / macOS and Linux previews
+
+先在「备份与恢复」导出一份完整备份，再正常退出。Mac 用户下载适合芯片的 ZIP，解压后替换「应用程序」里的 `AI4Understanding.app`。Ubuntu 用户安装同架构的新版 `.deb`。重新打开并确认资料无误后，再清理旧的下载文件。换电脑或操作系统时，请使用完整备份迁移，并在新环境中重新配置模型连接。
+
+Export a full backup from **Backup & restore**, then quit the app. On Mac, unzip the build for your chip and replace `AI4Understanding.app` in Applications. On Ubuntu, install the newer `.deb` for the same architecture. Reopen the app and check your library before removing old downloads. When moving to another computer or operating system, restore the full backup and configure your model connection again.
+
+如果 Ubuntu 没有图形安装程序，在下载目录打开终端，运行 `sudo apt install ./文件名.deb`，将文件名换成实际下载的名称。
+
+If Ubuntu has no graphical installer, open a terminal in the download folder and run `sudo apt install ./filename.deb`, replacing `filename.deb` with the name of your download.
+
+## Windows 试用版 / Windows preview
+
 发行包内的中英双语 TXT 名称：`READ-ME-FIRST-Update-and-Data-Migration.txt`。
 
 适用于在同一台电脑、同一个 Windows 账户中更新桌面版。AI4Understanding（AI4U）沿用原 AI-Embedded Paper PDF Reader 的本机资料。

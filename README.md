@@ -8,17 +8,25 @@ AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader
 
 ## 下载试用版 / Download the preview
 
-| Windows x64 | macOS | Linux |
+| Windows | macOS | Linux（Ubuntu） |
 | --- | --- | --- |
-| [下载 ZIP（.94）][windows-zip] | 后续开发 / Planned | 后续开发 / Planned |
+| [x64 · ZIP][windows-zip] | [Apple 芯片 / Apple silicon · ZIP][mac-arm64] · [Intel · ZIP][mac-x64] | [x64 / amd64 · DEB][linux-x64] · [ARM64 · DEB][linux-arm64] |
 
-右键点击 ZIP，选择「全部解压」，打开解压后的文件夹，双击 **`AI4Understanding.exe`**。请保留解压出来的文件在同一文件夹中。
+**Windows**　右键点击 ZIP，选择「全部解压」，打开解压后的文件夹，双击 **`AI4Understanding.exe`**。请保留解压出来的文件在同一文件夹中。
 
-Right-click the ZIP, choose **Extract All**, then open the extracted folder and double-click **`AI4Understanding.exe`**. Keep the extracted files together.
+**Windows**　Right-click the ZIP, choose **Extract All**, then open the extracted folder and double-click **`AI4Understanding.exe`**. Keep the extracted files together.
 
-首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。当前仅提供 Windows 试用版，macOS 和 Linux 版本留待后续开发。[发布说明与校验文件][release]
+**macOS**　在苹果菜单的「关于本机」查看芯片型号。下载对应的 ZIP，解压后将 **`AI4Understanding.app`** 拖入「应用程序」并打开。本试用版未经 Apple 公证。如果系统阻止打开，请先核对下载来源，并参阅 [Apple 的安全说明][mac-help]。
 
-Try the local demo or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. The preview is currently available for Windows. macOS and Linux versions are planned for future development. [Release notes and checksum][release]
+**macOS**　Check your chip in **Apple menu → About This Mac**. Download the matching ZIP, unzip it, and move **`AI4Understanding.app`** to Applications before opening it. This preview has not been notarized by Apple. If macOS blocks it, verify the download source and consult [Apple’s safety guidance][mac-help].
+
+**Linux**　在 Ubuntu 上下载对应架构的 `.deb`，用软件安装程序打开，安装后从应用菜单启动 **AI4Understanding**。不确定架构时，可在终端运行 `dpkg --print-architecture`。两个包均已在 Ubuntu 24.04 上验证。
+
+**Linux**　On Ubuntu, open the `.deb` for your architecture with the software installer, then launch **AI4Understanding** from the applications menu. If you’re unsure which package to choose, run `dpkg --print-architecture`. Both packages were tested on Ubuntu 24.04.
+
+三个平台提供同一版 **0.1.46-preview.94**。首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。[发布说明与 SHA-256 校验文件][release]
+
+All three platforms run **0.1.46-preview.94**. Try the local demo, or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. [Release notes and SHA-256 checksums][release]
 
 ## 为什么做这款软件 / Why this project exists
 
@@ -69,4 +77,9 @@ Bring passages, answers and annotations into the wiki. Select materials in the f
 [更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MIT License](LICENSE)
 
 [windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Windows-x64.zip
+[mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-macOS-arm64.zip
+[mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-macOS-x64.zip
+[linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Linux-x64.deb
+[linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Linux-arm64.deb
+[mac-help]: https://support.apple.com/102445
 [release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.94
