@@ -16,9 +16,13 @@ AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader
 
 **Windows**　Right-click the ZIP, choose **Extract All**, then open the extracted folder and double-click **`AI4Understanding.exe`**. Keep the extracted files together.
 
-**macOS**　在苹果菜单的「关于本机」查看芯片型号。下载对应的 ZIP，解压后将 **`AI4Understanding.app`** 拖入「应用程序」并打开。本试用版未经 Apple 公证。如果系统阻止打开，请先核对下载来源，并参阅 [Apple 的安全说明][mac-help]。
+**macOS**　在苹果菜单的「关于本机」查看芯片型号。Apple 芯片选 arm64 ZIP，Intel 芯片选 x64 ZIP。解压后，将 `AI4Understanding.app` 拖入「应用程序」，再双击打开。本试用版未经 Apple 公证。
 
-**macOS**　Check your chip in **Apple menu → About This Mac**. Download the matching ZIP, unzip it, and move **`AI4Understanding.app`** to Applications before opening it. This preview has not been notarized by Apple. If macOS blocks it, verify the download source and consult [Apple’s safety guidance][mac-help].
+**macOS**　Check **Apple menu → About This Mac**. Choose the arm64 ZIP for Apple silicon or the x64 ZIP for Intel. Unzip it, drag `AI4Understanding.app` into **Applications**, then double-click it. This preview has not been notarized by Apple.
+
+**首次打开受阻时**　如果 macOS 提示无法验证开发者或无法检查应用是否含有恶意软件，先关闭提示。确认 ZIP 来自本项目的 GitHub Release 后，打开 **苹果菜单 → 系统设置 → 隐私与安全性**，向下滚动到「安全性」，找到 AI4Understanding，点 **「仍要打开」**，再点「打开」确认。如果系统提示应用已损坏或会损坏电脑，请停止打开。[Apple 的安全说明](https://support.apple.com/zh-cn/102445)
+
+**If macOS blocks the first launch**　If macOS says it can’t verify the developer or check the app for malware, dismiss the alert. Once you’ve confirmed the ZIP came from this project’s GitHub release, go to **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security**, find AI4Understanding, click **Open Anyway**, then click **Open** to confirm. If macOS says the app is damaged or will harm your computer, don’t open it. [Apple’s safety guidance](https://support.apple.com/en-us/102445)
 
 **Linux**　在 Ubuntu 上下载对应架构的 `.deb`，用软件安装程序打开，安装后从应用菜单启动 **AI4Understanding**。不确定架构时，可在终端运行 `dpkg --print-architecture`。两个包均已在 Ubuntu 24.04 上验证。
 
@@ -81,5 +85,4 @@ Bring passages, answers and annotations into the wiki. Select materials in the f
 [mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-macOS-x64.zip
 [linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Linux-x64.deb
 [linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Linux-arm64.deb
-[mac-help]: https://support.apple.com/102445
 [release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.94
