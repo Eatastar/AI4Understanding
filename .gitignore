@@ -5,6 +5,11 @@
 !/README.md
 !/AGENTS.md
 !/LICENSE
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/native-previews.yml
 !/docs/
 !/tools/
 !/outputs/
@@ -30,6 +35,7 @@
 !/docs/images/ai4u-wiki94-en.png
 /tools/*
 !/tools/source-audit.mjs
+!/tools/native-preview.py
 /outputs/*
 !/outputs/client/
 !/outputs/windows/

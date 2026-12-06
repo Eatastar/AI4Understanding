@@ -1,0 +1,40 @@
+name: Build and test native previews
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: macOS-arm64, runner: macos-15 }
+          - { target: macOS-x64, runner: macos-15-intel }
+          - { target: Linux-x64, runner: ubuntu-24.04 }
+          - { target: Linux-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build from the published application and a verified native runtime
+        run: python3 tools/native-preview.py build ${{ matrix.target }} "$RUNNER_TEMP/delivery"
+      - name: Install Linux preview and graphical test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth desktop-file-utils "$RUNNER_TEMP"/delivery/*.deb
+      - name: Open the delivered app and check the renderer, demo and save on exit
+        run: python3 tools/native-preview.py test ${{ matrix.target }} "$RUNNER_TEMP/delivery"
+      - name: Retain tested packages and checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ runner.temp }}/delivery/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

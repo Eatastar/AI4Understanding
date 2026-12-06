@@ -17,6 +17,7 @@ const demoImageHashes = new Map([
 const demoImages = new Set(demoImageHashes.keys());
 const staticFiles = [
   '.gitignore', '.gitattributes', 'README.md', 'AGENTS.md', 'LICENSE', 'tools/source-audit.mjs',
+  '.github/workflows/native-previews.yml', 'tools/native-preview.py',
   'docs/PROJECT.md', 'docs/ROADMAP.md', 'docs/REPOSITORY_POLICY.md', 'docs/CHANGELOG.md',
   'docs/PRIVACY.md', 'docs/RELEASE_NOTES.md', 'docs/THIRD_PARTY.md', 'docs/OPEN_SOURCE_RELEASE.md', 'docs/ATTRIBUTION.md',
   'docs/UPDATING.md', 'docs/PERFORMANCE.md',
