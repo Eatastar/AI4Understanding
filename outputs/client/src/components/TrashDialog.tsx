@@ -6,18 +6,23 @@ import { RotateCcw, Trash2, X } from 'lucide-react';
 import type { Conversation, Workspace } from '../domain/types';
 import { recycleBin, type TrashTarget } from '../domain/trash';
 
-export function TrashDialog({ workspace, busy, onClose, onRestore, onPurge }: {
-  workspace: Workspace; busy: boolean; onClose: () => void;
-  onRestore: (target: Exclude<TrashTarget, { kind: 'all' }>) => Promise<void>;
-  onPurge: (target: TrashTarget) => Promise<void>;
+import type { TrashedWiki, WikiTrashKey } from '../knowledge/wiki-types';
+
+export type BinTarget = Exclude<TrashTarget,{kind:'all'}> | ({kind:'wiki'} & WikiTrashKey) | {kind:'all';wiki:WikiTrashKey[]};
+
+export function TrashDialog({ workspace, wiki, wikiError, busy, onClose, onRestore, onPurge }: {
+  workspace: Workspace; wiki:TrashedWiki[]; wikiError:string; busy: boolean; onClose: () => void;
+  onRestore: (target: Exclude<BinTarget, { kind: 'all' }>) => Promise<void>;
+  onPurge: (target: BinTarget) => Promise<void>;
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [pending, setPending] = useState<{ target: TrashTarget; label: string }>();
+  const [pending, setPending] = useState<{ target: BinTarget; label: string }>();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const disabled = busy || working;
-  const { projects, conversations, annotations, count } = recycleBin(workspace);
+  const { projects, conversations, annotations, count:workspaceCount } = recycleBin(workspace);
+  const count=workspaceCount+wiki.length;
   useEffect(() => { dialog.current?.showModal(); }, []);
   const run = async (action: () => Promise<void>) => {
     setWorking(true); setError('');
@@ -48,14 +53,24 @@ export function TrashDialog({ workspace, busy, onClose, onRestore, onPurge }: {
     {pending ? <div className="trash-confirmation">
       <h3>{t(pending.target.kind === 'all' ? '清空回收站？' : pending.target.kind === 'project' ? '永久删除这个项目？' : '永久删除这条记录？')}</h3>
       <p className="trash-confirm-label">{pending.label}</p>
-      <p>{t(pending.target.kind === 'project'
+      <p>{t(pending.target.kind === 'wiki' ? '条目及其版本历史将永久移除。其他条目和原始资料会保留。' : pending.target.kind === 'project'
         ? '项目及其对话、批注和应用内附件副本将被清理。硬盘上的原文件仍保存在原处。'
         : '这些记录将从回收站永久移除，相关的应用内附件副本也会清理。')}</p>
       <p className="trash-backup-note">{t("以前的自动备份和导出备份仍可能保留这些内容。")}</p>
       <div className="trash-confirm-actions"><button className="secondary-button" disabled={disabled} onClick={() => { setPending(undefined); setError(''); }}>{t("取消")}</button><button className="danger-button" {...confirmShortcut} disabled={disabled} onClick={() => void run(() => onPurge(pending.target))}><Trash2 size={14} />{working ? t("正在删除…") : pending.target.kind === 'all' ? t("确认清空") : t("确认永久删除")}</button></div>
     </div> : <>
-      <div className="trash-toolbar"><p>{count ? t("{0} 条已删除记录，可恢复或永久删除。", [count]) : t("回收站是空的。")}</p><button className="trash-delete-button" disabled={disabled || !count} onClick={() => setPending({ target: { kind: 'all' }, label: `共 ${count} 条记录` })}><Trash2 size={14} />{t("清空回收站")}</button></div>
+      <div className="trash-toolbar"><p>{count ? t("{0} 条已删除记录，可恢复或永久删除。", [count]) : t("回收站是空的。")}</p><button className="trash-delete-button" disabled={disabled || !count || !!wikiError} onClick={() => setPending({ target: { kind: 'all', wiki:wiki.map(({id,deletedAt})=>({id,deletedAt})) }, label: `共 ${count} 条记录` })}><Trash2 size={14} />{t("清空回收站")}</button></div>
       <div className="trash-list">
+        {wikiError && <p role="alert" className="recovery-message">{t(wikiError)}</p>}
+        {!!wiki.length && <h3>{t('Wiki 条目')}</h3>}
+        {wiki.map(page=>{
+          const target={kind:'wiki' as const,id:page.id,deletedAt:page.deletedAt};
+          return <article key={page.id} className="trash-entry"><div className="trash-entry-text"><strong>{page.title}</strong></div>
+            <div className="trash-entry-actions">
+              <button className="secondary-button" disabled={disabled} aria-label={t('恢复条目「{0}」',[page.title])} onClick={()=>void run(()=>onRestore(target))}><RotateCcw size={13}/>{t('恢复')}</button>
+              <button className="trash-delete-button" disabled={disabled} aria-label={t('永久删除条目「{0}」',[page.title])} onClick={()=>setPending({target,label:page.title})}><Trash2 size={13}/>{t('永久删除')}</button>
+            </div></article>;
+        })}
         {projects.length > 0 && <h3>{t('项目')}</h3>}
         {projects.map(entry)}
         {conversations.length > 0 && <h3>{t("对话")}</h3>}

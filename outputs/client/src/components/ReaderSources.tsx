@@ -3,7 +3,7 @@ import { useContext, useMemo, useState, useLayoutEffect, useRef, type ReactNode 
 import './reader-sources.css';
 import type { Annotation, SubAnnotation } from '../domain/types';
 import type { ReaderReport } from '../domain/reader-report';
-import { revisionOf } from '../domain/answer-revisions';
+import { answerRevisionId } from '../domain/answer-revisions';
 import { boundParentTurn } from '../domain/sub-annotations';
 import { citedPassages } from '../domain/answer-citations';
 import { AnnotationActions } from './AnnotationActions';
@@ -42,15 +42,22 @@ export function CitedAnswer({ annotation, report, answer, children }: {
 }
 export function AnswerHistory({annotation, ownerId = annotation.id, revisions = annotation.answerRevisions, renderFollowUps}:{annotation:Annotation; ownerId?:string; revisions?: Annotation['answerRevisions']; renderFollowUps?: (question: string, answer: string) => ReactNode}) {
   const [show,setShow]=useState(false);
-  const root=useRef<HTMLDetailsElement>(null), focus=useContext(AnnotationActions)?.sourceTurn;
+  const actions=useContext(AnnotationActions), focus=actions?.sourceTurn;
+  const root=useRef<HTMLDetailsElement>(null);
   useLayoutEffect(()=>{
-    if (root.current && focus?.ownerId===ownerId && revisions?.some(r=>revisionOf(r)===focus.revision)) {
-      root.current.open=true;setShow(true);
+    if (!root.current || focus?.ownerId!==ownerId || !revisions?.some(r=>answerRevisionId(r.kind,r.question,r.answer)===focus.revision)) return;
+    root.current.open=true;setShow(true);
+    const hit=root.current.querySelector<HTMLDetailsElement>('[data-answer-revision="'+focus.revision+'"]');
+    if (hit) {
+      hit.open=true;
+      if (!focus.turnId) {
+        hit.scrollIntoView({block:'nearest'});hit.querySelector('summary')?.focus({preventScroll:true});actions?.clearSourceTurn();
+      }
     }
-  },[focus,ownerId,revisions]);
+  },[focus,ownerId,revisions,show,actions]);
   if (!revisions?.length) return null;
   return <details ref={root} className="reader-sources" onToggle={event=>setShow(event.currentTarget.open)}><summary>{t('历史回答')} · {revisions.length}</summary>
-    {show && revisions.map((r,i)=><details key={i}><summary>{r.question||t('旧版回答')}</summary>
+    {show && revisions.map((r,i)=><details key={i} data-answer-revision={answerRevisionId(r.kind,r.question,r.answer)}><summary>{r.question||t('旧版回答')}</summary>
       <CitedAnswer annotation={annotation} report={r.contextReport} answer={r.answer}><MathMarkdown>{r.answer}</MathMarkdown></CitedAnswer>
       {renderFollowUps?.(r.question, r.answer)}
     </details>)}

@@ -7,6 +7,7 @@ import { MathMarkdown } from '../src/components/MathMarkdown';
 import { adjacentAnnotationSlot, appendAnnotation, groupAnnotations, preferredAnnotationSlot } from '../src/domain/annotation-groups';
 import { isAnnotationGenerating } from '../src/domain/annotation-state';
 import { annotationReferenceBranches, annotationReferenceChoices, captureAnnotationReferences, chatQuestionContent, searchAnnotationReferenceBranches } from '../src/domain/chat-references';
+import { answerRevisionId } from '../src/domain/answer-revisions';
 import { contentHash } from '../src/domain/context-pool';
 import { changeAnnotationColor } from '../src/domain/highlight-colors';
 import { knowledgeFromAnnotation } from '../src/domain/knowledge';
@@ -82,7 +83,8 @@ test('deleting a numbered slot selects a neighbor, keeps one anchor and preserve
   const slots = group(third.conversation, parent.id);
   assert.equal(adjacentAnnotationSlot(third.conversation.annotations, slots[1])?.id, third.id);
   const colored = changeAnnotationColor(third.conversation, third.id, '#b7ddba');
-  assert.ok(group(colored, parent.id).every(annotation => annotation.color === '#b7ddba'));
+  assert.deepEqual(group(colored, parent.id).map(slot => slot.color), [parent.color, parent.color, '#b7ddba']);
+  assert.deepEqual(group(roundTrip(colored), parent.id).map(slot => slot.color), [parent.color, parent.color, '#b7ddba']);
   let next = deleteAnnotation(colored, second.id);
   assert.deepEqual(group(next, parent.id).map(annotation => annotation.id), [parent.id, third.id]);
   assert.equal(adjacentAnnotationSlot(next.annotations, group(next, parent.id)[1])?.id, parent.id);
@@ -208,7 +210,9 @@ test('reference choices nest descendants and search keeps the matching ancestry'
   const annotation = { ...parent, subAnnotations: [leaf, child, pending, saved] };
   const roots = annotationReferenceBranches(annotationReferenceChoices([annotation]));
   assert.deepEqual(roots.map(node => node.id), [parent.id]);
-  assert.deepEqual(roots[0].children.map(node => node.id), ['child', 'saved']);
+  assert.deepEqual(roots[0].children.map(node => node.id), ['child', 'unfinished']);
+  assert(roots[0].children[1].unavailable);
+  assert.equal(roots[0].children[1].children[0].id,'saved');
   assert.deepEqual(roots[0].children[0].children.map(node => node.id), ['leaf']);
 
   const found = searchAnnotationReferenceBranches(roots, '  BOUND IT  ');
@@ -220,4 +224,49 @@ test('reference choices nest descendants and search keeps the matching ancestry'
   const references = captureAnnotationReferences({ ...conversation, annotations: [annotation] }, ['leaf']);
   assert.equal(references.length, 1);
   assert.equal(references[0].subAnnotation?.id, 'leaf');
+});
+
+test('a selected turn keeps its parent revision and PDF identity in draft and sent snapshots',()=>{
+  const {conversation,parent}=fixture(),old='previous child answer',question='old question';
+  const note:Annotation={id:parent.id,conversationId:parent.conversationId,messageId:parent.messageId,versionId:parent.versionId,
+    quote:parent.quote,anchor:parent.anchor,color:parent.color,createdAt:1,updatedAt:2,mode:'note',status:'noted',note:'parent-only',question:'',answer:'',edited:false};
+  const rev=answerRevisionId('answer',question,old);
+  const child:SubAnnotation={id:'leaf',quotedText:'parent',question:'new question',answer:'new answer',createdAt:2,updatedAt:3,
+    parentRevisionId:answerRevisionId('note','',note.note!),answerRevisions:[{kind:'answer',question,answer:old,hash:contentHash(old)}],
+    followUps:[{id:'old-turn',parentRevisionId:rev,priorTurn:0,question:'a later question',answer:'turn-only',createdAt:3,updatedAt:4}]};
+  note.subAnnotations=[child];
+  const source={...conversation,annotations:[note]},refs=captureAnnotationReferences(source,['old-turn']);
+  const user=createUserMessage('use only this turn');user.annotationReferences=refs;
+  const saved={...source,messages:[user],pendingAnnotationReferences:refs};
+  assert.deepEqual(roundTrip(saved),saved);
+  assert.equal(refs[0].source?.documentId,conversation.documents![0].id);
+  assert.equal(refs[0].parentRevisionId,rev);
+  assert.match(chatQuestionContent(user,'Q'),/turn-only/);
+  assert.doesNotMatch(chatQuestionContent(user,'Q'),/new answer|parent-only|previous child answer/);
+  const imported=mergeImportedWorkspace(workspace(source),workspace(saved)).conversations.at(-1)!;
+  const [ref]=imported.pendingAnnotationReferences!;
+  assert.deepEqual(ref,imported.messages[0].annotationReferences![0]);
+  assert.equal(ref.source?.conversationId,imported.id);
+  assert.equal(ref.source?.documentId,imported.documents![0].id);
+  assert.equal(ref.turnId,imported.annotations[0].subAnnotations![0].followUps![0].id);
+  assert.equal(ref.subAnnotation?.parentRevisionId,child.parentRevisionId);
+});
+
+test('picker order follows original pages and offsets, then answer anchors and follow-up sequence', () => {
+  const {conversation, parent} = fixture();
+  const firstPage=conversation.documents![0].pages[0];
+  const laterPage={...firstPage,messageId:'page-two',versionId:'page-two-v1',pageNumber:2};
+  conversation.documents![0].pages.push(laterPage);
+  const early:Annotation={...parent,id:'early',anchor:{sourceStart:0},createdAt:90};
+  const late={...parent,id:'late',anchor:{selectors:[{start:28}]},createdAt:10};
+  const other={...early,id:'next-page',messageId:laterPage.messageId,versionId:laterPage.versionId,createdAt:1};
+  const child:SubAnnotation={id:'end',quotedText:'last',quoteOffset:35,question:'Later?',answer:'Later.',
+    createdAt:2,updatedAt:3,parentRevisionId:answerRevisionId('answer', early.question,early.answer)};
+  early.subAnnotations=[child,{...child,id:'begin',quoteOffset:0,createdAt:90}];
+  early.followUps=['first','second'].map((id,i)=>({id,question:id,answer:id,createdAt:5-i,updatedAt:5-i}));
+  const region=(id:string, y:number, createdAt:number):Annotation=>({...parent,id,quote:'Selected figure',anchor:{type:'pdf-region'},createdAt,
+    figure:{documentId:'doc-id',pageNumber:1,rect:{x:0.1,y,width:0.2,height:0.2},strokes:[]}});
+  const roots=annotationReferenceBranches(annotationReferenceChoices([other,region('bottom',0.7,1),late,region('top',0.1,9),early]),[conversation]);
+  assert.deepEqual(roots.map(r=>r.id),['early','late','top','bottom','next-page']);
+  assert.deepEqual(roots[0].children.map(c=>c.id),['begin','end','first','second']);
 });

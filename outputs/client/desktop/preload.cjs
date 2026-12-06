@@ -11,6 +11,10 @@ contextBridge.exposeInMainWorld('learnSomething', {
     importCards: raw => ipcRenderer.invoke('learn:knowledge-importCards', raw),
   },
   wiki: {
+    listTrash: () => ipcRenderer.invoke('learn:wiki-listTrash'),
+    trash: key => ipcRenderer.invoke('learn:wiki-trash',key),
+    recoverTrash: key => ipcRenderer.invoke('learn:wiki-recoverTrash',key),
+    purgeTrash: keys => ipcRenderer.invoke('learn:wiki-purgeTrash',keys),
     snapshotWithCards: () => ipcRenderer.invoke('learn:wiki-exportHistory', { includeCards: true }),
     list: () => ipcRenderer.invoke('learn:wiki-list'),
     save: draft => ipcRenderer.invoke('learn:wiki-save', draft),

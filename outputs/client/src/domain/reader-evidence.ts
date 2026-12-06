@@ -41,7 +41,7 @@ function lineLabel(line: string): string {
   return '';
 }
 
-function pageBlocks(page: DocumentPage): SourceBlock[] {
+export function pageBlocks(page: DocumentPage): SourceBlock[] {
   const { text, pageNumber, versionId } = page;
   const list: SourceBlock[] = [], labels = new Set<string>();
   let start = -1, end = 0, label = '';
@@ -139,7 +139,10 @@ export function evidenceSearchHit(document:DocumentAttachment, report:ReaderRepo
 }
 
 export function selectedBlocks(index: ReaderIndex, page: number, quote: string, offset?: number) {
-  const list = index.pages.get(page) ?? [];
+  return selectedPageBlocks(index.pages.get(page) ?? [],quote,offset);
+}
+
+export function selectedPageBlocks(list: readonly SourceBlock[], quote: string, offset?: number) {
   const term = foldSearchText(quote);
   if (!term) return [];
   if (offset !== undefined) {

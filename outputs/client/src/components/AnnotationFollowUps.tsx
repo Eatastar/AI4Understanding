@@ -1,3 +1,4 @@
+import { AnnotationStar } from './AnnotationStar';
 import { useCallback, useContext, useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { LoaderCircle, RotateCcw, Send, Square } from 'lucide-react';
 import type { Annotation, SubAnnotationFollowUp } from '../domain/types';
@@ -5,7 +6,7 @@ import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { t } from '../i18n/locale';
 import { AnnotationActions } from './AnnotationActions';
 import { boundParentTurn } from '../domain/sub-annotations';
-import { bindFollowUps, currentFollowUpIndexes } from '../domain/answer-revisions';
+import { answerRevisionId, bindFollowUps, currentFollowUpIndexes } from '../domain/answer-revisions';
 import { MathMarkdown } from './MathMarkdown';
 import { CitedAnswer } from './ReaderSources';
 
@@ -43,11 +44,12 @@ export function FollowUpTurns({ annotation, childId, turns, stream, renderAnswer
   const owner = childId ? annotation.subAnnotations?.find(node => node.id === childId) : annotation;
   const focus = actions?.sourceTurn;
   useLayoutEffect(() => {
-    if (!focus || focus.ownerId !== owner?.id || !turns?.some(turn=>turn.id===focus.turnId)) return;
+    if (!focus?.turnId || focus.ownerId !== owner?.id || !turns?.some(turn=>turn.id===focus.turnId)) return;
     const row = document.querySelector<HTMLElement>('[data-follow-up-id="'+CSS.escape(focus.turnId)+'"]');
     if (!row) return;
-    for (let parent=row.parentElement;parent;parent=parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open=true;
-    row.scrollIntoView({block:'nearest'}); row.focus({preventScroll:true}); actions?.clearSourceTurn();
+    const hit=focus.answerRevisionId && row.querySelector<HTMLElement>('[data-turn-revision="'+CSS.escape(focus.answerRevisionId)+'"]') || row;
+    for (let parent=hit.parentElement;parent;parent=parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open=true;
+    hit.scrollIntoView({block:'nearest'}); hit.focus({preventScroll:true}); actions?.clearSourceTurn();
   },[focus,owner?.id,turns,actions]);
   const currentIds = useMemo(() => {
     if (!owner) return new Set<string>();
@@ -59,7 +61,7 @@ export function FollowUpTurns({ annotation, childId, turns, stream, renderAnswer
   }
   return turns?.map((turn, index) => !turn.removed && <div className="sub-annotation-turn" key={turn.id} data-follow-up-id={turn.id} tabIndex={-1}>
     {!currentIds.has(turn.id) && <small>{t('依赖旧版回答')}</small>}
-    <p className="sub-annotation-question">{turn.question}</p>
+    <p className="sub-annotation-question">{turn.question} {actions?.toggleStar && <AnnotationStar active={turn.starred} onToggle={()=>actions.toggleStar?.(annotation,childId,turn.id)}/>}</p>
     {turn.answer ? <CitedAnswer annotation={annotation} report={turn.contextReport} answer={turn.answer}>
       {renderAnswer ? renderAnswer(turn, index) : <MathMarkdown>{turn.answer}</MathMarkdown>}
     </CitedAnswer> : stream?.target.followUpId === turn.id ? <StreamingAnswer answer={stream.answer} /> : <div className="sub-annotation-retry">
@@ -74,7 +76,9 @@ export function FollowUpTurns({ annotation, childId, turns, stream, renderAnswer
       <button type="button" onClick={()=>setEdit(undefined)}>{t('取消')}</button><button type="submit" disabled={disabled || !!stream || !edit.question.trim()}>{t('发送并替换')}</button>
     </form> : <ExchangeControls disabled={disabled || !!stream} onEdit={()=>setEdit({id:turn.id,question:turn.question})}
       onRegenerate={()=>send(turn,turn.question)} onDelete={()=>actions.removeExchange(annotation,childId,turn.id)}/>)}
-    {!!turn.answerRevisions?.length && <details className="reader-sources"><summary>{t('历史回答')}</summary>{turn.answerRevisions.map(r=><div key={r.hash+r.question}><strong>{r.question}</strong><MathMarkdown>{r.answer}</MathMarkdown></div>)}</details>}
+    {turn.answer && actions?.toWiki && <button type="button" className="annotation-text-button" disabled={disabled}
+      onClick={()=>actions.toWiki?.(annotation.conversationId,annotation.messageId,annotation.versionId,undefined,annotation,childId,turn.id)}>{t('整理到 Wiki')}</button>}
+    {!!turn.answerRevisions?.length && <details className="reader-sources"><summary>{t('历史回答')}</summary>{turn.answerRevisions.map(r=><div key={r.hash+r.question} data-turn-revision={answerRevisionId(r.kind,r.question,r.answer)} tabIndex={-1}><strong>{r.question}</strong><MathMarkdown>{r.answer}</MathMarkdown></div>)}</details>}
   </div>);
 }
 

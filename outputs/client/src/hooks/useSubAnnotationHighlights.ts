@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { overlappingAnnotationRanges } from '../adapters/annotation-overlap';
 import {
   answerScopeSelector, indexAnnotationAnswer, resolveSubAnnotationPassages, type SubAnnotationPassage, type SubAnnotationQuote,
 } from '../adapters/sub-annotation-selection';
@@ -87,6 +88,17 @@ export function useSubAnnotationHighlights(root: RefObject<HTMLDivElement | null
     }
     const registry = view.CSS.highlights;
     let frame = 0;
+    const overlapName = 'sub-annotation-overlap';
+    let overlapRanges: Range[] = [];
+    const sharedFormulas = new Set<Element>();
+    const clearOverlap = () => {
+      const highlight = registry.get(overlapName);
+      for (const range of overlapRanges) highlight?.delete(range);
+      if (highlight?.size === 0) registry.delete(overlapName);
+      for (const formula of sharedFormulas) formula.removeAttribute('data-sub-annotation-overlap');
+      overlapRanges = [];
+      sharedFormulas.clear();
+    };
     let groups = new Map<Highlight, Range[]>();
     let formulas = new Map<Element, number>();
     const clearPaint = () => {
@@ -129,6 +141,27 @@ export function useSubAnnotationHighlights(root: RefObject<HTMLDivElement | null
           else byPassage.set(passage, [marker.id]);
         }
       }
+      clearOverlap();
+      if (byMarker.size > 1) {
+        const ranges = new Map<string, { ranges: Range[] }>();
+        const firstOwner = new Map<Element, string>();
+        for (const [id, passages] of byMarker) {
+          ranges.set(id, { ranges: passages.flatMap(passage => passage.ranges) });
+          for (const passage of passages) for (const formula of passage.formulas) {
+            const first = firstOwner.get(formula);
+            if (first && first !== id) sharedFormulas.add(formula);
+            else firstOwner.set(formula, id);
+          }
+        }
+        for (const formula of sharedFormulas) formula.setAttribute('data-sub-annotation-overlap', '');
+        overlapRanges = overlappingAnnotationRanges(ranges).map(item => item.range);
+        if (overlapRanges.length) {
+          const highlight = registry.get(overlapName) ?? new view.Highlight();
+          highlight.priority = 3;
+          for (const range of overlapRanges) highlight.add(range);
+          registry.set(overlapName, highlight);
+        }
+      }
       for (const [id, start] of preferred.current) {
         if (!byMarker.get(id)?.some(passage => passage.start === start)) preferred.current.delete(id);
       }
@@ -142,7 +175,7 @@ export function useSubAnnotationHighlights(root: RefObject<HTMLDivElement | null
     observer.observe(answer, { childList: true, subtree: true, characterData: true });
     resolve();
     return () => {
-      cancelAnimationFrame(frame); observer.disconnect(); clearPaint();
+      cancelAnimationFrame(frame); observer.disconnect(); clearOverlap(); clearPaint();
       recolor.current = () => {};
       passagesByAnswer.delete(answer);
       answer.removeAttribute('data-sub-annotation-hit');

@@ -1,5 +1,6 @@
 import type { PDFPageProxy, RenderTask, TextLayer } from 'pdfjs-dist';
 import type { ReaderAppearance, PdfColorRegion } from '../domain/reader';
+import { setPdfHighlightImages } from './pdf-selection';
 import { recolorPagePixels } from '../domain/reader';
 
 type Viewport = ReturnType<PDFPageProxy['getViewport']>;
@@ -52,8 +53,9 @@ export function startPdfFrame(page: PDFPageProxy, library: PdfLibrary, viewport:
     return { ...text, bounds: content.items.length ? pdfTextBounds(content, viewport) : [], scale: viewport.scale };
   };
   const promise = (async (): Promise<PdfFrame> => {
-    task = page.render({ canvas, canvasContext: context, viewport, transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0], background: '#ffffff' });
+    task = page.render({ canvas, canvasContext: context, viewport, recordImages: true, transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0], background: '#ffffff' });
     const [text] = await Promise.all([retainedText ?? prepareText(), task.promise]); check();
+    setPdfHighlightImages(text.element, page.imageCoordinates);
     const ratio = viewport.scale / text.scale;
     const textBounds = ratio === 1 ? text.bounds : text.bounds.map(rect => ({
       left: rect.left * ratio, top: rect.top * ratio, width: rect.width * ratio, height: rect.height * ratio,

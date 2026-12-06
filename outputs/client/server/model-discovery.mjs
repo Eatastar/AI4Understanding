@@ -54,7 +54,11 @@ export async function discoverModels(config, { fetch: fetcher = globalThis.fetch
       if (!body || !Array.isArray(body.data)) throw failure(502, '服务未返回有效的模型列表。');
       for (const item of body.data) {
         if (typeof item?.id !== 'string' || !item.id.trim() || item.id.length > 200 || /[\x00-\x1f\x7f]/.test(item.id)) continue;
-        if (!models.has(item.id)) models.set(item.id, { id: item.id, ...(typeof item.display_name === 'string' && item.display_name.length <= 200 ? { label: item.display_name } : {}) });
+        const positive=n=>Number.isSafeInteger(n) && n>0;
+        const context=[item.context_length,item.context_window,item.top_provider?.context_length].find(positive);
+        const input=[item.max_input_tokens].find(positive);
+        const output=[item.max_output_tokens,item.max_completion_tokens,item.top_provider?.max_completion_tokens].find(positive);
+        if (!models.has(item.id)) models.set(item.id, { id: item.id,...(context?{contextWindow:context}:{}),...(input?{maxInput:input}:{}),...(output?{maxOutput:output}:{}), ...(typeof item.display_name === 'string' && item.display_name.length <= 200 ? { label: item.display_name } : {}) });
         if (models.size > MAX_MODELS) throw failure(502, '模型列表过大。');
       }
       if (!anthropic || !body.has_more) {

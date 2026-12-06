@@ -96,6 +96,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   const menuReturnFocusRef = useRef<HTMLElement | null>(null);
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
   const [annotationChoice, setAnnotationChoice] = useState<AnnotationChoice | null>(null);
+  const [previewGroupId, setPreviewGroupId] = useState<string>();
   const [answerMenu, setAnswerMenu] = useState<AnswerMenu | null>(null);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const [manualCopy, setManualCopy] = useState<string | null>(null);
@@ -117,19 +118,21 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   const choices = annotationChoice ? visibleAnnotations.filter((annotation) => annotationChoice.ids.includes(annotation.id)) : [];
   const menuAnnotations = answerMenu ? visibleAnnotations.filter((annotation) => answerMenu.ids.includes(annotation.id)) : [];
   const menuAnnotation = menuAnnotations.find((annotation) => annotation.id === answerMenu?.targetId);
-  const surfaceState = useRef({ groups, openGroupId });
-  surfaceState.current = { groups, openGroupId };
+  const paintedGroupId = (annotationChoice && previewGroupId) || openGroupId;
+  const surfaceState = useRef({ groups, paintedGroupId });
+  surfaceState.current = { groups, paintedGroupId };
   // Store changes to question/answer do not recreate native text ranges.
-  const anchorSignature = useMemo(() => JSON.stringify([...groups].map(([id, slots]) => ({ id, anchor: slots[0].anchor, color: slots[0].color, count: slots.length }))), [groups]);
+  const anchorSignature = useMemo(() => JSON.stringify([...groups].map(([id, slots]) => ({ id, anchor: slots[0].anchor, colors: slots.map(slot => slot.color) }))), [groups]);
 
   useLayoutEffect(() => {
     const element = proseRef.current;
     if (!element || !isComplete) return;
     const color = (id: string) => surfaceState.current.groups.get(id)?.[0].color || COLORS[0];
+    const colors = (id: string) => surfaceState.current.groups.get(id)?.map(slot => slot.color || COLORS[0]) ?? [];
     const count = (id: string) => surfaceState.current.groups.get(id)?.length ?? 0;
     const pdfStage = element.ownerDocument === document ? element.querySelector<HTMLElement>('.document-page-stage') : null;
-    const annotator = pdfStage ? createPdfAnnotationSurface(element, pdfStage, color, count)
-      : createNativeAnnotationSurface(element, color, count) ?? createTextAnnotator<TextAnnotation, TextAnnotation>(element, {
+    const annotator = pdfStage ? createPdfAnnotationSurface(element, pdfStage, colors)
+      : createNativeAnnotationSurface(element, color, count, element.closest('.document-page-text') ? colors : undefined) ?? createTextAnnotator<TextAnnotation, TextAnnotation>(element, {
         annotatingEnabled: false,
         renderer: 'SPANS',
         selectorReviveFn: reviveQuoteSelector,
@@ -150,14 +153,14 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   useLayoutEffect(() => {
     const annotator = annotatorRef.current;
     if (!annotator) { setUnlocatedAnnotationIds([]); return; }
-    const { groups, openGroupId } = surfaceState.current;
+    const { groups, paintedGroupId } = surfaceState.current;
     const saved = [...groups.values()].map(slots => toTextAnnotation(slots[0])).filter((annotation): annotation is TextAnnotation => annotation !== null);
     annotator.setAnnotations(saved, true);
     setUnlocatedAnnotationIds([...groups].filter(([id, slots]) => {
       const selectorCount = readAnchor(slots[0].anchor)?.selectors.length;
       return !selectorCount || annotator.state.store.getAnnotation(id)?.target.selector.length !== selectorCount;
     }).map(([id]) => id));
-    annotator.setSelected(openGroupId);
+    annotator.setSelected(paintedGroupId);
     anchors?.changed(sourceKey);
   }, [anchorSignature, version.id, isComplete, version.content, contentReadyKey, anchors, sourceKey]);
 
@@ -172,8 +175,8 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   useEffect(() => {
     const annotator = annotatorRef.current;
     if (!annotator) return;
-    annotator.setSelected(openGroupId);
-  }, [openGroupId]);
+    annotator.setSelected(paintedGroupId);
+  }, [paintedGroupId]);
   useEffect(() => {
     annotatorRef.current?.setEmphasized?.(companionHovered);
   }, [companionHovered, version.id, version.content, isComplete, contentReadyKey]);
@@ -251,7 +254,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   }, [answerMenu]);
 
   useEffect(() => {
-    if (!annotationChoice) return;
+    if (!annotationChoice) { setPreviewGroupId(undefined); return; }
     chooserRef.current?.querySelector<HTMLButtonElement>('.annotation-choice-button')?.focus({ preventScroll: true });
     const dismiss = (event: Event) => {
       if (event.target instanceof Node && chooserRef.current?.contains(event.target)) return;
@@ -501,7 +504,9 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
           }}
         >
           <div className="annotation-choice-header"><strong>{t("这里有")}{choices.length}{t("条批注")}</strong><button type="button" className="annotation-icon-button" aria-label={t("关闭批注选择")} onClick={() => setAnnotationChoice(null)}><X size={15} /></button></div>
-          <div className="annotation-choice-list">
+          <div className="annotation-choice-list" onPointerLeave={() => setPreviewGroupId(undefined)} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setPreviewGroupId(undefined);
+          }}>
             {choices.map((annotation) => {
               const ordinal = visibleAnnotations.findIndex((entry) => entry.id === annotation.id) + 1;
               const label = (annotation.mode === 'note' ? annotation.note?.trim() : annotation.question.trim()) || annotation.quote;
@@ -511,6 +516,8 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
                 className="annotation-choice-button"
                 aria-label={t("打开批注 {0}：{1}", [ordinal, label])}
                 title={label}
+                onPointerEnter={() => setPreviewGroupId(annotationGroupId(annotation))}
+                onFocus={() => setPreviewGroupId(annotationGroupId(annotation))}
                 onClick={() => { setAnnotationChoice(null); onOpen(annotation.id); }}
               ><span className="annotation-color-dot" style={{ background: annotation.color }} /><span className="annotation-choice-copy"><span className="annotation-choice-ordinal">{t("批注")}{ordinal}{annotation.status === 'draft' ? t(" · 草稿") : ''}</span><span className="annotation-choice-preview">{label}</span></span></button>;
             })}

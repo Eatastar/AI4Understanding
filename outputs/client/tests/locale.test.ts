@@ -31,6 +31,16 @@ test('all eight languages persist with native names and Arabic has RTL direction
   assert.ok(!isLocale('xx'));
 });
 
+test('home and Wiki reference controls have native labels in every interface language', () => {
+  const controls=['从一个问题开始','输入想探索的问题，或拖入 PDF / 电子书…','同步检索文献','打开本地 PDF / 电子书',
+    '个人知识库','参考资料','参考资料（{0}）','添加资料','移出参考框','相关资料','暂存资料','当前条目','全部资料','搜索参考资料','仅看重点','向前展开','向后展开'];
+  for (const {code} of LANGUAGES) {
+    if (code==='zh-CN') continue;
+    for (const label of controls) assert.ok(Object.hasOwn(catalogs[code]!,label),code+' '+label);
+  }
+  assert.equal(translate('从一个问题开始','es'),'Empieza con una pregunta');
+});
+
 test('new locale catalogs preserve every placeholder and leave user text unconverted', () => {
   const tokens = (text: string) => [...text.matchAll(/\{\d+\}/g)].map(match => match[0]).sort();
   for (const [locale, catalog] of Object.entries(catalogs)) {

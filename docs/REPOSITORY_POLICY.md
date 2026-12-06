@@ -8,7 +8,7 @@
 - 依赖清单与锁文件、编译配置和通用启动脚本。
 - 单元测试与测试代码内明确的虚构数据。
 - 产品的 AI4U 图标与启动品牌资源。
-- 首页四张经过审阅的客户端功能截图：在独立演示资料中运行客户端，使用虚构 PDF 和本地模拟回复；限定为 `docs/images/` 中白名单列出的四个 PNG，逐图检查并记录 SHA-256。个人论文、聊天、API 配置和个人阅读截图仍保留在本机。
+- 首页经过审阅的客户端功能截图：在独立演示资料中运行客户端，使用虚构 PDF 和本地模拟回复；限定为 `docs/images/` 中白名单列出的 PNG，逐图检查并记录 SHA-256。个人论文、聊天、API 配置和个人阅读截图仍保留在本机。
 - 项目总纲、待办、使用说明及发布说明。
 - 项目许可证、第三方组件说明、隐私说明与公开检查范围。
 - 密钥字段为空的 `.env.example` 模板。
@@ -35,10 +35,10 @@
 
 忽略规则只控制文件范围，不能代替内容检查。后续新增源码文件也需执行同样的检查。
 
-公开截图必须先人工查看，确认只包含虚构演示资料；图片改动后需重新查看并更新白名单中的审阅哈希。源码检查同时核对 PNG 格式、尺寸、允许的数据块和审阅哈希，拒绝附加文本、EXIF 等元数据。演示 PDF、运行资料、完整未裁切截图、制作草稿和检查日志保留在本机 `work/`，不进入仓库。格式和哈希检查不能替代画面内容审阅。
+公开截图必须先人工查看，确认只包含虚构演示资料；图片改动后需重新查看并更新白名单中的审阅哈希。源码检查同时核对 PNG 格式、尺寸、允许的数据块和审阅哈希，拒绝附加文本、EXIF 等元数据。演示 PDF、运行资料、未采用的截图、制作草稿和检查日志保留在本机 `work/`，不进入仓库。格式和哈希检查不能替代画面内容审阅。
 
 ## English summary
 
 Publish only reviewed source, tests, manifests, generic branding and documentation. Exclude personal conversations, API keys/configuration, runtime databases, logs, backups, PDFs and personal reading screenshots. Use the explicit source-audit manifest and review changes before publication. Never package an existing personal profile. The collaboration repository is [Eatastar/AI4Understanding](https://github.com/Eatastar/AI4Understanding). Preserve MIT and third-party notices, document GPT implementation credits accurately, and request upstream links from derivatives without adding license restrictions.
 
-The four explicitly allowlisted PNG screenshots in `docs/images/` are reviewed public documentation assets captured from the running client in an isolated demonstration profile, using a fictional PDF and local mock responses. Visually inspect every image and pin its reviewed SHA-256; changes require another visual review. The source audit checks format, dimensions, allowed PNG chunks and the reviewed hash, rejecting textual or EXIF metadata. These checks do not replace visual content review. Keep the demo PDF, runtime profile, uncropped captures, draft artwork and logs local in `work/`. Personal papers, conversations, API configuration and personal reading screenshots remain excluded.
+The explicitly allowlisted PNG screenshots in `docs/images/` are reviewed public documentation assets captured from the running client in an isolated demonstration profile, using a fictional PDF and demonstration responses. Visually inspect every image and pin its reviewed SHA-256; changes require another visual review. The source audit checks format, dimensions, allowed PNG chunks and the reviewed hash, rejecting textual or EXIF metadata. These checks do not replace visual content review. Keep the demo PDF, runtime profile, unused captures, draft artwork and logs local in `work/`. Personal papers, conversations, API configuration and personal reading screenshots remain excluded.

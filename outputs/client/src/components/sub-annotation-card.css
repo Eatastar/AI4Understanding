@@ -77,6 +77,8 @@
 .parent-annotation-answer ::highlight(sub-annotation-quote) { background-color: var(--sub-annotation-highlight); }
 .parent-annotation-answer ::highlight(sub-annotation-quote-open) { background-color: var(--sub-annotation-highlight-open); }
 .parent-annotation-answer ::highlight(sub-annotation-quote-focused) { background-color: var(--sub-annotation-highlight-focused); }
+.parent-annotation-answer ::highlight(sub-annotation-overlap) { text-decoration: underline dotted currentColor; }
+.parent-annotation-answer .katex[data-sub-annotation-overlap] { outline: 1px dotted currentColor; outline-offset: -1px; }
 .parent-annotation-answer .katex[data-sub-annotation-formula] { background-color: var(--sub-annotation-highlight); border-radius: 3px; }
 .parent-annotation-answer .katex[data-sub-annotation-formula="1"] { background-color: var(--sub-annotation-highlight-open); }
 .parent-annotation-answer .katex[data-sub-annotation-formula="2"] { background-color: var(--sub-annotation-highlight-focused); }

@@ -11,7 +11,7 @@ import { repairSubAnnotationLinks } from './sub-annotation-tree';
 import { freezeContext, internMessage } from './context-pool';
 import { buildDocumentMessages, type DocumentContextOptions } from './document-context';
 import { documentByteLimit, documentTextLimit, MAX_DOCUMENT_PAGES } from './document-limits';
-import { chatQuestionContent, MAX_CHAT_REFERENCES } from './chat-references';
+import { annotationSnapshotKey, chatQuestionContent } from './chat-references';
 import { chatTurnSelection } from './chat-turns';
 import { parseChatTextReference } from './chat-text-reference';
 import { readFigure, readFigureStrokes, type FigureSelection, type FigureStroke } from './figure';
@@ -455,6 +455,10 @@ export function restoreAnnotation(conversation: Conversation, annotationId: stri
 const GENERATION_STATUSES = new Set<GenerationStatus>(['complete', 'streaming', 'error', 'interrupted']);
 const ANNOTATION_STATUSES = new Set<AnnotationStatus>(['draft', 'generating', 'answered', 'error', 'interrupted', 'noted']);
 type Obj = Record<string, unknown>;
+function readStar(value:unknown):{starred?:true} {
+  if(value!==undefined && typeof value!=='boolean') invalid('重点标记无效。');
+  return value===true?{starred:true}:{};
+}
 function invalid(message: string): never { throw new Error(`备份格式无效：${message}`); }
 function obj(value: unknown, keys: string[], label: string): Obj {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) invalid(`${label}应为普通对象。`);
@@ -532,9 +536,67 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
     const turn = obj(raw, ['question', 'answer'], '引用续问');
     return { question: str(turn.question, '续问问题'), answer: str(turn.answer, '续问回答') };
   });
+  function readAnnotationReferences(value:unknown):AnnotationReference[] {
+    const referenced = new Set<string>();
+    return list(value, '手动引用批注', WORKSPACE_LIMITS.text).map(rawReference => {
+      const reference = obj(rawReference, ['annotationId', 'label', 'quote', 'mode', 'question', 'answer', 'note', 'subAnnotation', 'followUps', 'source', 'turnId', 'answerRevisionId', 'parentRevisionId', 'historical'], '手动引用批注');
+      const annotationId = shortId(reference.annotationId, '引用批注 ID'), label = str(reference.label, '批注来源');
+      if (label.length > 1000) invalid('批注来源过长。');
+      if (reference.mode !== 'ask' && reference.mode !== 'note') invalid('引用批注类型不受支持。');
+      const result: AnnotationReference = { annotationId, label, quote: str(reference.quote, '引用原文'), mode: reference.mode, question: str(reference.question, '引用问题', true), answer: str(reference.answer, '引用回答', true) };
+      if (reference.source !== undefined) {
+        const source=obj(reference.source,['conversationId','messageId','versionId','documentId','page'],'批注来源位置');
+        result.source={conversationId:shortId(source.conversationId,'资料所属记录'),messageId:shortId(source.messageId,'来源消息'),versionId:shortId(source.versionId,'来源版本')};
+        if (source.documentId!==undefined) result.source.documentId=shortId(source.documentId,'来源文档');
+        if (source.page!==undefined) {
+          if (typeof source.page!=='number' || !Number.isSafeInteger(source.page) || source.page<1) invalid('引用页码无效。');
+          result.source.page=source.page as number;
+        }
+      }
+      if (reference.turnId!==undefined) result.turnId=shortId(reference.turnId,'引用追问');
+      for (const field of ['answerRevisionId','parentRevisionId'] as const) {
+        const value=reference[field];
+        if (value===undefined) continue;
+        if (typeof value!=='string' || !/^[a-f0-9]{64}$/u.test(value)) invalid('引用回答版本无效。');
+        result[field]=value as string;
+      }
+      if (reference.historical!==undefined) {
+        if (reference.historical!==true || !result.answerRevisionId) invalid('引用回答版本无效。');
+        result.historical=true;
+      }
+      if (result.mode === 'note' && (reference.note!==undefined || reference.subAnnotation===undefined && !result.turnId)) result.note = str(reference.note, '引用笔记');
+      else if (reference.note !== undefined) invalid('询问批注不能包含普通笔记内容。');
+      if (reference.followUps !== undefined) {
+        if (result.mode !== 'ask' || reference.subAnnotation !== undefined) invalid('引用批注类型不受支持。');
+        result.followUps = readReferenceTurns(reference.followUps);
+      }
+      if (reference.subAnnotation !== undefined) {
+        const child = obj(reference.subAnnotation, ['id', 'quotedText', 'question', 'answer', 'note', 'path', 'followUps','parentSubId','parentRevisionId','turnIndex'], '引用子批注');
+        const note = child.note === undefined ? undefined : str(child.note, '引用笔记');
+        result.subAnnotation = {
+          id: shortId(child.id, '子批注 ID'), quotedText: str(child.quotedText, '子批注选区'),
+          question: str(child.question, '子批注问题', note !== undefined), answer: str(child.answer, '子批注回答', note !== undefined),
+          ...(note !== undefined ? { note } : {}),
+        };
+        if (note !== undefined && (result.subAnnotation.question || result.subAnnotation.answer || child.followUps !== undefined)) invalid('普通批注不应包含 AI 问答或请求状态。');
+        if (child.parentSubId!==undefined) result.subAnnotation.parentSubId=shortId(child.parentSubId,'上级子批注');
+        if (child.parentRevisionId!==undefined) {
+          if (typeof child.parentRevisionId!=='string' || !/^[a-f0-9]{64}$/u.test(child.parentRevisionId)) invalid('引用的上级版本无效。');
+          result.subAnnotation.parentRevisionId=child.parentRevisionId as string;
+        }
+        if (child.turnIndex!==undefined) result.subAnnotation.turnIndex=timestamp(child.turnIndex,'引用追问位置');
+        if (child.path !== undefined) result.subAnnotation.path = list(child.path, '子批注路径', WORKSPACE_LIMITS.annotations).map(part => str(part, '路径词'));
+        if (child.followUps !== undefined) result.subAnnotation.followUps = readReferenceTurns(child.followUps);
+      }
+      const referenceId = annotationSnapshotKey(result);
+      if (referenced.has(referenceId)) invalid('手动引用批注重复。');
+      referenced.add(referenceId);
+      return result;
+    });
+  }
   const readFollowUps = (value: unknown, root: boolean) => list(value, '续问', WORKSPACE_LIMITS.messages).map(raw => {
     const fields = ['id','question','answer','createdAt','updatedAt','contextReport','incomplete'];
-    fields.push('parentRevisionId','answerRevisions','priorTurn','priorRevision','removed');
+    fields.push('parentRevisionId','answerRevisions','priorTurn','priorRevision','removed','starred');
     const turn = obj(raw, fields, '续问');
     const failure = turn.incomplete === undefined ? undefined : obj(turn.incomplete, ['error','partial'], '未完成续问');
     if (failure && turn.answer) invalid('未完成的续问不能同时包含完整回答。');
@@ -547,6 +609,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
       if (!prior || typeof turn.priorRevision !== 'string' || !/^[a-f0-9]{64}$/.test(turn.priorRevision)) invalid('历史续问版本无效。');
     }
     return {
+      ...readStar(turn.starred),
       ...(turn.removed === true ? {removed: true as const} : {}),
       ...(typeof prior === 'number' ? {priorTurn:prior} : {}),
       ...(typeof turn.priorRevision === 'string' ? {priorRevision:turn.priorRevision} : {}),
@@ -570,7 +633,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
     memberFiles.set(projectId, files);
   }
   const conversations = records.map(raw => memo<Conversation>(raw, 'conversation', () => {
-    const c = obj(raw, ['id', 'title', 'createdAt', 'updatedAt', 'messages', 'annotations', 'documents', 'deletedAt', 'deletedWithProject', 'isProject', 'projectId', 'collectedHistory', 'inquiry', 'pendingSection', 'customTitle'], '对话');
+    const c = obj(raw, ['id', 'title', 'createdAt', 'updatedAt', 'messages', 'annotations', 'documents', 'deletedAt', 'deletedWithProject', 'isProject', 'projectId', 'collectedHistory', 'inquiry', 'pendingSection', 'pendingAnnotationReferences', 'customTitle'], '对话');
     const conversation: Conversation = {
       id: id(c.id, '对话 ID'), title: str(c.title, '对话标题'), createdAt: timestamp(c.createdAt, '创建时间'),
       updatedAt: timestamp(c.updatedAt, '修改时间'), messages: [], annotations: [],
@@ -588,6 +651,10 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
     if (c.deletedWithProject !== undefined) {
       if (c.deletedWithProject !== true || !conversation.projectId || conversation.deletedAt === undefined) invalid('项目回收记录无效。');
       conversation.deletedWithProject = true;
+    }
+    if (c.pendingAnnotationReferences!==undefined) {
+      if (conversation.isProject) invalid('项目不能保存待发送的批注引用。');
+      conversation.pendingAnnotationReferences=readAnnotationReferences(c.pendingAnnotationReferences);
     }
     if (c.pendingSection !== undefined) {
       if (!conversation.projectId || typeof c.pendingSection !== 'string' || c.pendingSection.length > SECTION_TITLE_LIMIT) invalid('段落名称无效。');
@@ -675,37 +742,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
       }
       if (m.annotationReferences !== undefined) {
         if (m.role !== 'user') invalid('只有用户问题可以主动引用批注。');
-        const referenced = new Set<string>();
-        message.annotationReferences = list(m.annotationReferences, '手动引用批注', MAX_CHAT_REFERENCES).map(rawReference => {
-          const reference = obj(rawReference, ['annotationId', 'label', 'quote', 'mode', 'question', 'answer', 'note', 'subAnnotation', 'followUps'], '手动引用批注');
-          const annotationId = shortId(reference.annotationId, '引用批注 ID'), label = str(reference.label, '批注来源');
-          if (label.length > 1000) invalid('批注来源过长。');
-          if (reference.mode !== 'ask' && reference.mode !== 'note') invalid('引用批注类型不受支持。');
-          const result: AnnotationReference = { annotationId, label, quote: str(reference.quote, '引用原文'), mode: reference.mode, question: str(reference.question, '引用问题', true), answer: str(reference.answer, '引用回答', true) };
-          if (result.mode === 'note') result.note = str(reference.note, '引用笔记');
-          else if (reference.note !== undefined) invalid('询问批注不能包含普通笔记内容。');
-          if (reference.followUps !== undefined) {
-            if (result.mode !== 'ask' || reference.subAnnotation !== undefined) invalid('引用批注类型不受支持。');
-            result.followUps = readReferenceTurns(reference.followUps);
-          }
-          if (reference.subAnnotation !== undefined) {
-            if (result.mode !== 'ask') invalid('只有问答可以引用子批注。');
-            const child = obj(reference.subAnnotation, ['id', 'quotedText', 'question', 'answer', 'note', 'path', 'followUps'], '引用子批注');
-            const note = child.note === undefined ? undefined : str(child.note, '引用笔记');
-            result.subAnnotation = {
-              id: shortId(child.id, '子批注 ID'), quotedText: str(child.quotedText, '子批注选区'),
-              question: str(child.question, '子批注问题', note !== undefined), answer: str(child.answer, '子批注回答', note !== undefined),
-              ...(note !== undefined ? { note } : {}),
-            };
-            if (note !== undefined && (result.subAnnotation.question || result.subAnnotation.answer || child.followUps !== undefined)) invalid('普通批注不应包含 AI 问答或请求状态。');
-            if (child.path !== undefined) result.subAnnotation.path = list(child.path, '子批注路径', WORKSPACE_LIMITS.annotations).map(part => str(part, '路径词'));
-            if (child.followUps !== undefined) result.subAnnotation.followUps = readReferenceTurns(child.followUps);
-          }
-          const referenceId = result.subAnnotation?.id ?? annotationId;
-          if (referenced.has(referenceId)) invalid('手动引用批注重复。');
-          referenced.add(referenceId);
-          return result;
-        });
+        message.annotationReferences = readAnnotationReferences(m.annotationReferences);
       }
       return message;
     }));
@@ -734,14 +771,14 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
     }));
     conversation.annotations = list(c.annotations, '批注', WORKSPACE_LIMITS.annotations).map(rawAnnotation => {
       const result = memo<Annotation>(rawAnnotation, 'annotation', () => {
-      const a = obj(rawAnnotation, ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'status', 'createdAt', 'updatedAt', 'context', 'requestPreference', 'documentContextMode', 'error', 'deletedAt', 'reask', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex', 'subAnnotations', 'contextReport','answerRevisions','followUps','qaRemoved'], '批注');
+      const a = obj(rawAnnotation, ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'status', 'createdAt', 'updatedAt', 'context', 'requestPreference', 'documentContextMode', 'error', 'deletedAt', 'reask', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex', 'subAnnotations', 'contextReport','answerRevisions','followUps','qaRemoved','starred'], '批注');
       if (!ANNOTATION_STATUSES.has(a.status as AnnotationStatus)) invalid('批注状态不受支持。');
       if (a.mode !== undefined && a.mode !== 'ask' && a.mode !== 'note') invalid('批注类型不受支持。');
       if (typeof a.edited !== 'boolean') invalid('批注编辑状态无效。');
       const color = str(a.color, '高亮颜色');
       if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(color)) invalid('高亮颜色应为十六进制颜色。');
       const annotation: Annotation = {
-        id: id(a.id, '批注 ID'), conversationId: str(a.conversationId, '关联对话 ID'),
+        ...readStar(a.starred),id: id(a.id, '批注 ID'), conversationId: str(a.conversationId, '关联对话 ID'),
         messageId: str(a.messageId, '关联消息 ID'), versionId: str(a.versionId, '关联版本 ID'),
         quote: str(a.quote, '原文选区'), anchor: memo(a.anchor, 'anchor', () => jsonSafe(a.anchor)), color,
         question: str(a.question, '批注问题', true), answer: str(a.answer, '批注回答', true),
@@ -767,8 +804,9 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
       }
       if (a.subAnnotations !== undefined) {
         annotation.subAnnotations = repairSubAnnotationLinks(list(a.subAnnotations, '子批注', WORKSPACE_LIMITS.annotations).map(raw => {
-          const child = obj(raw, ['id', 'quotedText', 'blockIndex', 'quoteOffset', 'parentAnswerHash', 'question', 'answer', 'note', 'collapsed', 'createdAt', 'updatedAt', 'request', 'parentSubId', 'turnIndex', 'followUps','parentRevisionId','answerRevisions','contextReport','feedback'], '子批注');
+          const child = obj(raw, ['id', 'quotedText', 'blockIndex', 'quoteOffset', 'parentAnswerHash', 'question', 'answer', 'note', 'collapsed', 'createdAt', 'updatedAt', 'request', 'parentSubId', 'turnIndex', 'followUps','parentRevisionId','answerRevisions','contextReport','feedback','starred'], '子批注');
           const result: SubAnnotation = {
+            ...readStar(child.starred),
             id: id(child.id, '子批注 ID'), quotedText: str(child.quotedText, '子批注选区'),
             question: str(child.question, '子批注问题', true), answer: str(child.answer, '子批注回答', true),
             createdAt: timestamp(child.createdAt, '子批注创建时间'), updatedAt: timestamp(child.updatedAt, '子批注修改时间'),
@@ -928,6 +966,15 @@ export function mergeImportedWorkspace(current: Workspace, imported: Workspace, 
     ]));
     return value;
   };
+  const remapReference=(reference:AnnotationReference):AnnotationReference=>({
+        ...reference, annotationId: remappedIds.get(reference.annotationId) || reference.annotationId,
+        ...(reference.turnId ? {turnId:remappedIds.get(reference.turnId) ?? reference.turnId}:{}),
+        ...(reference.source ? {source:{...reference.source,
+          conversationId:remappedIds.get(reference.source.conversationId) ?? reference.source.conversationId,
+          messageId:remappedIds.get(reference.source.messageId) ?? reference.source.messageId,versionId:remappedIds.get(reference.source.versionId) ?? reference.source.versionId,
+          ...(reference.source.documentId ? {documentId:remappedIds.get(reference.source.documentId) ?? reference.source.documentId}:{})}}:{}),
+        ...(reference.subAnnotation ? { subAnnotation: { ...reference.subAnnotation, ...(reference.subAnnotation.parentSubId?{parentSubId:remappedIds.get(reference.subAnnotation.parentSubId) ?? reference.subAnnotation.parentSubId}:{}), id: remappedIds.get(reference.subAnnotation.id) || reference.subAnnotation.id } } : {}),
+      });
   const documents=new Map<string,{original:DocumentAttachment;copy:DocumentAttachment}>();
   for (const c of cleanImport.conversations) for (const d of c.documents??[]) documents.set(d.id,{original:d,copy:{...d,id:remap(d.id),pages:d.pages.map(p=>({...p,messageId:remap(p.messageId),versionId:remap(p.versionId)}))}});
   const reportFields=(r:ReaderReport|undefined)=>{
@@ -955,13 +1002,11 @@ export function mergeImportedWorkspace(current: Workspace, imported: Workspace, 
         ...(turn.turnId ? { turnId: remappedIds.get(turn.turnId) || turn.turnId } : {}),
       })),
     } } : {}),
+    ...(c.pendingAnnotationReferences?{pendingAnnotationReferences:c.pendingAnnotationReferences.map(remapReference)}:{}),
     messages: c.messages.map(m => ({
       ...m, id: remap(m.id), activeVersionId: remap(m.activeVersionId),
       versions: m.versions.map(v => ({ ...v, id: remap(v.id) })),
-      ...(m.annotationReferences ? { annotationReferences: m.annotationReferences.map(reference => ({
-        ...reference, annotationId: remappedIds.get(reference.annotationId) || reference.annotationId,
-        ...(reference.subAnnotation ? { subAnnotation: { ...reference.subAnnotation, id: remappedIds.get(reference.subAnnotation.id) || reference.subAnnotation.id } } : {}),
-      })) } : {}),
+      ...(m.annotationReferences ? { annotationReferences: m.annotationReferences.map(remapReference) } : {}),
       ...(m.documentReference ? { documentReference: { ...m.documentReference, ids: m.documentReference.ids.map(id => remappedIds.get(id) || id) } } : {}),
       ...(m.textReference ? { textReference: { ...m.textReference, conversationId: remap(c.id), messageId: remappedIds.get(m.textReference.messageId) || m.textReference.messageId, versionId: remappedIds.get(m.textReference.versionId) || m.textReference.versionId } } : {}),
     })),

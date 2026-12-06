@@ -69,6 +69,7 @@ export function sourceCitation(item: ReferenceItem): SourceCitation {
   const title = textPreview(item.sourceTitle || item.title, 62);
   return {
     refId: item.id, sourceId: item.sourceId,
+    ...(item.exchange ? {snapshot:item.content} : {}),
     label: title + (item.locator?.page ? ' · p. ' + item.locator.page : ''),
     locator: item.locator ?? {},
   };

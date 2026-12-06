@@ -61,7 +61,7 @@ export function AnnotationWindows(props: Props) {
   const closeTop = useRef<(event: KeyboardEvent) => void>(() => {});
   closeTop.current = event => {
     if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented || !active.length
-      || document.querySelector('dialog[open], .translation-result, .reader-settings, .annotation-context-menu, .annotation-choice-popup, .chat-text-selection, .figure-selection-hint')) return;
+      || document.querySelector('dialog[open], .annotation-star-options:popover-open, .translation-result, .reader-settings, .annotation-context-menu, .annotation-choice-popup, .chat-text-selection, .figure-selection-hint')) return;
     const section = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-sub-annotation], [data-annotation-id]') : null;
     const focused = windows.find(window => window.id === (section?.dataset.subAnnotation ?? section?.dataset.annotationId));
     const family = focused?.kind === 'child' ? focused.ownerId : focused?.id;
@@ -125,7 +125,7 @@ function SourceAnnotationWindow({ source, slots, actions }: {
   }, [anchors, sourceKey, groupId]);
   const { id, conversationId: owner } = annotation;
   const reference = (childId?: string) => actions.onReference(id, source.document?.id, childId);
-  return <MovableAnnotationPopup popupRef={popup} id={`annotation-window-${id}`} style={{ ...position, zIndex: windowOrder.get(id) }}
+  return <MovableAnnotationPopup fitContent popupRef={popup} id={`annotation-window-${id}`} style={{ ...position, zIndex: windowOrder.get(id) }}
     onUserMoveOrResize={() => { moved.current = true; }}
     onActivate={() => dispatchWindow({ type: 'raise', id })}
     renderAttached={rect => <SubAnnotationWindows annotation={annotation} parentCard={card} parentRect={rect}

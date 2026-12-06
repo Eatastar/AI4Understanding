@@ -8,6 +8,7 @@ import { timingSafeEqual, randomUUID } from 'node:crypto';
 import { createProfileManager, ProfileError } from './profiles.mjs';
 import { discoverModels } from './model-discovery.mjs';
 import { streamProtocolReply } from './protocols.mjs';
+import { checkAnnotationInput, MAX_INPUT_CAP } from '../shared/reader-budget.mjs';
 import { prepareReadingChat } from './reading-prompt.mjs';
 import { errorDetails, safeRequestRecord } from './diagnostics.mjs';
 import { translationRequest, TranslationError } from './translation.mjs';
@@ -60,7 +61,8 @@ function validateChat(body) {
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw new RequestError(400, '请先输入问题。');
   if (body.messages.some(message => !message || !['system', 'user', 'assistant'].includes(message.role) || typeof message.content !== 'string' || !message.content.trim())) throw new RequestError(400, '聊天消息格式不正确，消息不能为空。');
   if (!body.messages.some(message => message.role === 'user')) throw new RequestError(400, '聊天请求缺少用户问题。');
-  if (body.kind === 'annotation' && (typeof body.quote !== 'string' || !body.quote.trim())) throw new RequestError(400, '批注请求缺少选中的原文。');
+  if (body.kind === 'annotation' && body.reader?.purpose!=='wiki' && (typeof body.quote !== 'string' || !body.quote.trim())) throw new RequestError(400, '批注请求缺少选中的原文。');
+  if (body.referenceInputCap!==undefined && (body.kind!=='main' || !Number.isInteger(body.referenceInputCap) || body.referenceInputCap<256 || body.referenceInputCap>MAX_INPUT_CAP)) throw new RequestError(400,'批注引用输入预算无效。');
   if (body.variant !== undefined && (!Number.isInteger(body.variant) || body.variant < 0)) throw new RequestError(400, '回答版本格式不正确。');
   if (body.profileId !== undefined && body.profileId !== null && typeof body.profileId !== 'string') throw new RequestError(400, '模型配置标识不正确。');
   if (body.image !== undefined) { if (body.kind !== 'annotation') throw new RequestError(400, '图片只随主动发起的图片批注发送。'); validateImageInput(body.image); }
@@ -90,6 +92,7 @@ export function friendlyModelError(error, timedOut = false) {
   if (parameter && ['unsupported_parameter', 'unsupported_value', 'invalid_value', 'invalid_request_error', 'missing_required_parameter'].includes(code))
     return '模型服务拒绝了请求字段 ' + parameter + '。请核对模型与接口格式。';
   if (error?.code === 'output_limit') return '模型达到输出长度限制，回答尚未完成。可以缩小问题范围，分段提问。';
+  if (error?.code === 'stream_read_failed') return '模型服务已响应，但接收回复时中断。请稍后重试。';
   if (error?.code === 'stream_incomplete' || error?.code === 'missing_stream') return '模型连接提前结束，回答尚未完成。请检查网络或接口格式后重试原问题。';
   if (error?.code === 'model_incomplete' || error?.code === 'empty_response') return '模型没有正常完成文字回答，请检查所选模型和接口格式后重试原问题。';
   const status = error?.statusCode ?? error?.cause?.statusCode;
@@ -98,6 +101,7 @@ export function friendlyModelError(error, timedOut = false) {
   if (status === 401 || status === 403) return '模型服务拒绝了认证。请检查 API Key、接口权限和余额。';
   if (status === 429) return '模型服务暂时限制请求，或额度不足。请稍后重试并检查账户额度。';
   if (status === 404) return '未找到模型或 API 接口。请检查 API 地址是否包含 /v1，以及模型名称是否正确。';
+  if (code === 'server_error' || error?.code === 'upstream_stream_error') return '模型服务在生成过程中返回了错误，本次回复未完成。请稍后重试。';
   if (status >= 500) return '模型服务暂时不可用。请稍后重试。';
   if (error?.name === 'AbortError') return '回答已停止。';
   return '无法完成模型请求。请检查服务地址、模型名称、网络及 API Key。';
@@ -268,7 +272,12 @@ export function createAppServer({ env = process.env, distDir = resolve('dist'), 
         let upstreamRequestId;
         let outcome = 'aborted';
         let failureCode = 'ABORTED';
+        let referenceBudgetError;
         const requestFetch = async (url, options) => {
+          if (body.referenceInputCap!==undefined) {
+            try { checkAnnotationInput(JSON.parse(options.body),body.referenceInputCap); }
+            catch (error) { referenceBudgetError=error;throw error; }
+          }
           const response = await (customFetch || globalThis.fetch)(url, options);
           observedStatus = response.status;
           upstreamRequestId = response.headers.get('x-request-id');
@@ -291,7 +300,20 @@ export function createAppServer({ env = process.env, distDir = resolve('dist'), 
           failureCode = details.code;
           rejectedParameter = details.parameter;
           if (observedStatus === undefined) observedStatus = details.httpStatus;
-          const friendly = body.image && error instanceof RequestError ? error.message : friendlyModelError(error, timedOut);
+          let wikiReason;
+          if (body.reader?.purpose==='wiki') {
+            const evidence=String(error?.responseBody ?? '');
+            if (error?.code==='output_limit') wikiReason='服务商在输出上限 '+body.reader.outputCap+' token 处停止，草稿未完成。可调整 Wiki 输出预算后重试。';
+            else if (failureCode==='REQUEST_FAILED' && observedStatus>=200 && observedStatus<300) {
+              failureCode='response_processing_failed';
+              wikiReason='模型服务已响应（HTTP '+observedStatus+'），但未能处理完整回复。可以重新生成草稿。';
+            }
+            else if (error?.statusCode===413 || /context[_ -]*(length|window)|maximum context|too many tokens/i.test(evidence)) {
+              const limit=/maximum context length(?: is| of)?[^\d]{0,10}([\d,]+)/i.exec(evidence)?.[1];
+              wikiReason='服务商拒绝了本次上下文大小'+(limit?'，报告的窗口为 '+limit+' token':'，未报告可核实的数字上限')+'。请减少资料、调整预留输出或更换模型。';
+            }
+          }
+          const friendly = wikiReason ?? referenceBudgetError?.message ?? (body.image && error instanceof RequestError ? error.message : friendlyModelError(error, timedOut));
           send({ type: 'error', message: `${body.image && !timedOut && !(error instanceof RequestError) ? friendlyImageError(error, friendly) : friendly}\n诊断编号：${requestId}`, requestId });
         };
         try {

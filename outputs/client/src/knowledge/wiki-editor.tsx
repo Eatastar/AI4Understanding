@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
 import { ReactNodeViewRenderer, NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -30,21 +30,33 @@ function WikiLinkView({ node }: ReactNodeViewProps<HTMLElement>) {
   return <NodeViewWrapper as="span" className="wiki-inline-node" contentEditable={false}>
     <button type="button" className="wiki-entry-link" disabled={!target}
       onClick={() => navigation?.openEntry(node.attrs.pageId, node.attrs.toBlockId || undefined)} title={summary || title}>
-      <span>{title}</span><ArrowUpRight size={12} aria-hidden="true" />
+      <span>{title}</span>{target ? <ArrowUpRight size={12} aria-hidden="true" /> : <small>{t('条目暂不可用')}</small>}
     </button>
   </NodeViewWrapper>;
 }
 
-function CitationView({ node }: ReactNodeViewProps<HTMLElement>) {
+function CitationButton({ citation }: { citation: SourceCitation }) {
   const navigation = useContext(WikiNavigation);
-  const citation = node.attrs as SourceCitation;
   const available = navigation?.hasSource(citation) ?? true;
+  return <button type="button" className="wiki-source-cite" title={citation.label}
+    aria-label={t('打开引用出处 {0}', [citation.label])} onClick={() => navigation?.openCitation(citation)}>
+    <FileText size={12} aria-hidden="true" /><span>{citation.label}</span>{!available && <small>{t('来源暂不可用')}</small>}
+  </button>;
+}
+
+function CitationView({ node }: ReactNodeViewProps<HTMLElement>) {
   return <NodeViewWrapper as="span" className="wiki-inline-node" contentEditable={false}>
-    <button type="button" className="wiki-source-cite" title={citation.label}
-      aria-label={t('打开引用出处 {0}', [citation.label])} onClick={() => navigation?.openCitation(citation)}>
-      <FileText size={12} aria-hidden="true" /><span>{citation.label}</span>{!available && <small>{t('来源暂不可用')}</small>}
-    </button>
+    <CitationButton citation={node.attrs as SourceCitation} />
   </NodeViewWrapper>;
+}
+
+export function WikiCitationSection({ citations }: { citations: readonly SourceCitation[] }) {
+  const [open, setOpen] = useState(false);
+  return <details className="wiki-article-section wiki-citation-section" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{t('参考资料（{0}）', [citations.length])}</summary>
+    {open && <ul>{citations.map((citation, index) =>
+      <li key={index}><CitationButton citation={citation} /></li>)}</ul>}
+  </details>;
 }
 
 function identifier(name: string, fallback: string | null = null) {

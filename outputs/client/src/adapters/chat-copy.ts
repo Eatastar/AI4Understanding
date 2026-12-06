@@ -1,6 +1,6 @@
 import type { ChatMessage } from '../domain/types';
 import { activeVersion } from '../domain/workspace';
-import { annotationReferenceText } from '../domain/chat-references';
+import { formatAnnotationReference } from '../domain/chat-references';
 
 /** Copy the displayed versions and explicit references, never hidden retries,
  * system instructions, model credentials or unrelated document context. */
@@ -8,7 +8,7 @@ export function chatTranscript(messages: readonly ChatMessage[], userLabel = 'Yo
   return messages.map(message => {
     const version = activeVersion(message), references = [
       ...(message.textReference ? [`[${message.textReference.label}]\n${message.textReference.text}`] : []),
-      ...(message.annotationReferences || []).map(reference => `[${reference.label}]\n${reference.quote}\n${reference.subAnnotation ? annotationReferenceText(reference) : reference.mode === 'note' ? reference.note || '' : reference.question + '\n' + reference.answer}`),
+      ...(message.annotationReferences || []).map(formatAnnotationReference),
     ];
     return `${message.role === 'user' ? userLabel : 'AI'}:\n${[version.content, ...references].join('\n\n')}`;
   }).join('\n\n');

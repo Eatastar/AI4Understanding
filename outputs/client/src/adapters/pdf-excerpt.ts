@@ -3,7 +3,7 @@ import type { FigureRect } from '../domain/figure';
 import type { Annotation, DocumentPage } from '../domain/types';
 import type { CitationRange } from '../domain/answer-citations';
 import type { PdfTextBox } from '../domain/pdf-selection';
-import { measurePdfRanges } from './pdf-selection';
+import { measurePdfRanges, setPdfHighlightImages } from './pdf-selection';
 import { reviveQuoteSelector } from './anchors';
 import { hasSelectionBar, selectionLayout } from './pdf-selection-layout';
 import { loadPdfJs } from './documents';
@@ -130,7 +130,7 @@ function selectQuoteBoxes(stage: HTMLElement, pageText: string, excerpt: string,
   return measurePdfRanges(stage, ranges);
 }
 
-async function selectionBoxes(reader: OpenReaderPdf, page: DocumentPage, content: Content, viewport: Viewport,
+async function selectionBoxes(reader: OpenReaderPdf, page: DocumentPage, content: Content, viewport: Viewport, images: ArrayLike<number> | null,
   excerpt: string, offset: number, marks: readonly CitationRange[], signal: AbortSignal) {
   const live = reader.pageStage(page.pageNumber);
   if (live) {
@@ -154,6 +154,7 @@ async function selectionBoxes(reader: OpenReaderPdf, page: DocumentPage, content
   signal.addEventListener('abort', cancel, { once: true });
   try {
     await layer.render();
+    setPdfHighlightImages(element, images);
     signal.throwIfAborted();
     return selectQuoteBoxes(stage, page.text, excerpt, offset, marks);
   } finally {
@@ -204,7 +205,7 @@ export async function readPdfExcerpt(reader: OpenReaderPdf, page: DocumentPage, 
     }
     const image = await getFigureBase(reader.pdf, { documentId: reader.documentId, pageNumber: page.pageNumber, rect: geometry.rect, strokes: [] }, signal);
     const boxes = purpose === 'preview' && marks?.length
-      ? await selectionBoxes(reader, page, content, viewport, text, geometry.offset, marks, signal) : [];
+      ? await selectionBoxes(reader, page, content, viewport, lease.page.imageCoordinates, text, geometry.offset, marks, signal) : [];
     return { image, width: geometry.width, marks: projectPdfSelection(boxes, geometry.rect, viewport, image) };
   } finally { lease.release(); }
 }

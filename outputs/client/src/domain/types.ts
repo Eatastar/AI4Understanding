@@ -43,6 +43,11 @@ export interface ChatTextReference {
 
 /** A user-selected copy of an annotation, attached to one chat question. */
 export interface AnnotationReference {
+  source?: { conversationId:string; messageId:string; versionId:string; documentId?:string; page?:number };
+  turnId?: string;
+  answerRevisionId?: string;
+  parentRevisionId?: string;
+  historical?: true;
   followUps?: Pick<SubAnnotationFollowUp, 'question' | 'answer'>[];
   annotationId: string;
   label: string;
@@ -51,13 +56,14 @@ export interface AnnotationReference {
   question: string;
   answer: string;
   note?: string;
-  subAnnotation?: Pick<SubAnnotation, 'id' | 'quotedText' | 'question' | 'answer' | 'note'> & {
+  subAnnotation?: Pick<SubAnnotation, 'id' | 'quotedText' | 'question' | 'answer' | 'note' | 'parentSubId' | 'parentRevisionId' | 'turnIndex'> & {
     path?: string[];
     followUps?: Pick<SubAnnotationFollowUp, 'question' | 'answer'>[];
   };
 }
 
 export interface Annotation {
+  starred?:true;
   qaRemoved?: true;
   contextReport?: ReaderReport;
   answerRevisions?: AnswerRevision[];
@@ -94,6 +100,7 @@ export interface Annotation {
 }
 
 export interface SubAnnotation {
+  starred?:true;
   contextReport?: ReaderReport;
   answerRevisions?: AnswerRevision[];
   feedback?: {kind: 'dispute' | 'intent_correction' | 'verified_correction' | 'preference'; text:string};
@@ -119,6 +126,7 @@ export interface SubAnnotation {
 }
 
 export interface SubAnnotationFollowUp {
+  starred?:true;
   removed?: true;
   answerRevisions?: AnswerRevision[];
   /** One-based stable position of the preceding turn, or zero for the initial answer. */
@@ -193,6 +201,7 @@ export interface Conversation {
   inquiry?: Inquiry;
   /** Empty text means a new section has been opened without a title. */
   pendingSection?: string;
+  pendingAnnotationReferences?: AnnotationReference[];
   customTitle?: true;
   collectedHistory?: { annotationId: string; turns: CollectedTurn[] };
 }

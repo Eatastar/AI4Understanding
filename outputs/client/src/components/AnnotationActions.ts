@@ -12,12 +12,16 @@ export type AnnotationQuestion =
   | { childId: string; question: string; draft?: SubAnnotationDraft }
   | { childId?: string; question: string; followUp: true; retryId?: string; replace?: boolean };
 
+export interface AnnotationSourceFocus { ownerId:string; turnId?:string; revision?:string; answerRevisionId?:string }
+
 interface AnnotationActionsValue {
-  sourceTurn?: {ownerId:string; turnId:string; revision?:string};
+  sourceTurn?: AnnotationSourceFocus;
   clearSourceTurn: () => void;
+  toggleStar?:(a:Annotation,childId?:string,turnId?:string)=>void;
+  setStars?:(a:Annotation,childId:string | undefined,descendants:boolean,starred:boolean)=>void;
   stageSelection?: (ownerId: string, messageId: string, versionId: string, selection: {quote:string; start?:number}, annotation?: Annotation, childId?: string) => void;
   batchToWiki?: (file: import('../domain/types').DocumentAttachment, selections: import('../knowledge/annotation-materials').ExchangeSelection[]) => void;
-  toWiki?: (ownerId: string, messageId: string, versionId: string, selection?: {quote:string; start?:number}, annotation?: Annotation, childId?: string) => void;
+  toWiki?: (ownerId: string, messageId: string, versionId: string, selection?: {quote:string; start?:number}, annotation?: Annotation, childId?: string, turnId?: string) => void;
   readerPdf?: OpenReaderPdf | null;
   openSource?:(a:Annotation,r:ReaderReport,id:string)=>void;
   feedback?:(a:Annotation,id:string,feedback:SubAnnotation['feedback'])=>void;

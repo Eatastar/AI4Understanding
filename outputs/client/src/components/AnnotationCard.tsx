@@ -1,3 +1,4 @@
+import { AnnotationStar, AnnotationStarScope } from './AnnotationStar';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -19,7 +20,7 @@ import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns,
 import { followUpsForAnswer } from '../domain/answer-revisions';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
 import { boundParentTurn, canAddSubAnnotation } from '../domain/sub-annotations';
-import { useAnnotationMathOverflow } from '../hooks/useAnnotationMathOverflow';
+import { useInlineMathOverflow } from '../hooks/useInlineMathOverflow';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 
 interface AnnotationCardProps {
@@ -58,7 +59,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const turns = useMemo(() => followUpsForAnswer(annotation), [annotation.followUps, annotation.question, annotation.answer]);
   const turnIndexes = useMemo(() => new Map(annotation.followUps?.map((turn, i) => [turn.id, i + 1])), [annotation.followUps]);
   const scrollRef = useRef<HTMLDivElement>(null);
-  useAnnotationMathOverflow(scrollRef);
+  useInlineMathOverflow(scrollRef, '.annotation-markdown .katex');
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const selectedSlotRef = useRef<HTMLButtonElement>(null);
   const isDraft = annotation.status === 'draft';
@@ -68,6 +69,9 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const conversationBusy = childGenerating || !!followUpStream;
   const canRetry = annotation.status === 'error' || annotation.status === 'interrupted';
   const isNote = annotation.mode === 'note';
+  const singleStar = !isDraft && !annotation.qaRemoved && annotationActions?.toggleStar &&
+    <AnnotationStar active={annotation.starred} onToggle={()=>annotationActions.toggleStar?.(annotation)}/>;
+  const showStarScope = !isDraft && !!annotationActions?.setStars && (!annotation.qaRemoved || !!annotation.followUps?.length || !!annotation.subAnnotations?.length);
   const canSaveKnowledge = canReferenceAnnotation(annotation) && Boolean((isNote ? annotation.note : annotation.answer)?.trim()) && saveKnowledge;
   const canChooseMode = isDraft && !annotation.context && !annotation.originalQuestion && !annotation.figure;
   const sendDisabled = disabled || requestDisabled;
@@ -290,7 +294,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
               {reask.answer ? <MathMarkdown streaming={isGenerating}>{reask.answer}</MathMarkdown> : isGenerating ? <p className="annotation-waiting">{t("正在结合原文思考…")}</p> : null}
               {isGenerating ? <div className="annotation-response-actions"><span>{t("× 只收起，回答会继续")}</span><button className="annotation-text-button" onClick={onStop}><Square size={12} />{t("停止回答")}</button></div> : <div className="annotation-error" role="status"><p>{t(reask.error || "这次回答未完成。")}{!annotation.qaRemoved && t("旧问答仍保留。")}</p><div className="annotation-reask-actions"><button className="annotation-text-button" disabled={sendDisabled} onClick={onAsk}><RotateCcw size={13} />{t("重试原问题")}</button><button className="annotation-text-button" onClick={() => onReask('edit')}>{t("修改问题")}</button><button className="annotation-text-button" onClick={() => onReask('cancel')}>{t(annotation.qaRemoved ? "取消" : "返回原问答")}</button></div></div>}
             </div>}
-            {!annotation.qaRemoved && <details className="annotation-kept-answer"><summary>{t("查看当前保留的问答")}</summary><p className="annotation-question-text">{annotation.question}</p>{answerBody(false)}</details>}
+            {!annotation.qaRemoved && <details className="annotation-kept-answer"><summary>{t("查看当前保留的问答")}</summary><p className="annotation-question-text">{annotation.question} {singleStar}</p>{answerBody(false)}</details>}
           </div>
         ) : editing ? (
           <div className="annotation-edit-fields">
@@ -309,13 +313,13 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
           </div>
         ) : isNote ? (
           <div className="annotation-response annotation-note-response">
-            <div className="annotation-section-label">{t("我的批注")}{annotation.edited && <span className="annotation-edited-label">{t("已编辑")}</span>}</div>
+            <div className="annotation-section-label">{t("我的批注")} {singleStar}{annotation.edited && <span className="annotation-edited-label">{t("已编辑")}</span>}</div>
             {annotation.note ? <MathMarkdown>{annotation.note}</MathMarkdown> : <p className="annotation-waiting">{t("还没有批注内容。")}</p>}
             <div className="annotation-response-actions"><span>{t("已保存在本地")}</span><button type="button" className="annotation-text-button" onClick={startEditing}><Pencil size={13} />{t("编辑")}</button></div>
           </div>
         ) : (
           <div className="annotation-response">
-            <p className="annotation-question-text">{annotation.originalQuestion && canRetry ? annotation.originalQuestion : annotation.question}</p>
+            <p className="annotation-question-text">{annotation.originalQuestion && canRetry ? annotation.originalQuestion : annotation.question} {singleStar}</p>
             {isGenerating && <div className="annotation-section-label annotation-answer-label"><LoaderCircle size={13} className="annotation-spin" />{t("正在回答")}</div>}
             {annotation.answer || annotation.subAnnotations?.length ? answerBody(true) : isGenerating ? <p className="annotation-waiting">{t('正在结合原文思考…')}</p> : null}
             {annotation.status==='answered' && <AnswerHistory annotation={annotation} renderFollowUps={(question, answer) =>
@@ -338,11 +342,14 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
         <FollowUpComposer value={followUpDraft} onChange={setFollowUpDraft} onSend={() => askFollowUp(followUpDraft)} disabled={disabled}
           onStop={followUpStream ? () => annotationActions.streams.stop(annotation.id) : undefined} />
       </div>}
-      {canReferenceAnnotation(annotation) && (onReferenceToChat || chatActions?.collect || canSaveKnowledge || annotationActions?.toWiki) && <footer className="annotation-chat-action">
+      {(showStarScope || canReferenceAnnotation(annotation) && (onReferenceToChat || chatActions?.collect || canSaveKnowledge || annotationActions?.toWiki)) && <footer className="annotation-chat-action">
+        {showStarScope && <AnnotationStarScope annotation={annotation}/>}
+        {canReferenceAnnotation(annotation) && <>
         {onReferenceToChat && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={() => { flushRef.current(); onReferenceToChat(); }}><MessageSquareQuote size={14} />{t('引用到聊天继续追问')}</button>}
         {chatActions?.collect && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={() => { flushRef.current(); chatActions.collect?.(annotation); }}><ListPlus size={14} />{t('整理到新会话')}</button>}
         {annotationActions?.toWiki && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={()=>{flushRef.current();annotationActions.toWiki?.(annotation.conversationId,annotation.messageId,annotation.versionId,undefined,annotation);}}>{t('整理到 Wiki')}</button>}
         {canSaveKnowledge && <button type="button" className="annotation-text-button" disabled={disabled || isGenerating} onClick={() => { flushRef.current(); canSaveKnowledge(annotation); }}><BookmarkPlus size={14} />{t('暂存为整理卡片')}</button>}
+        </>}
       </footer>}
     </section>;
 }

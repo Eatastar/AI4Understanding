@@ -1,30 +1,8 @@
+import { referenceLineBoxes } from '../domain/pdf-selection';
+export { referenceLineBoxes } from '../domain/pdf-selection';
 import { foldSearchText, normalizeSearchText } from '../domain/reader-navigation';
 
 type TextBox = Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>;
-
-/** Text runs can split at each font change or math glyph. Keep adjacent runs on
- * one line together, and leave whitespace between lines and columns unpainted. */
-export function referenceLineBoxes(rects: Iterable<TextBox>): TextBox[] {
-  const lines: TextBox[] = [];
-  for (const rect of rects) {
-    if (rect.right <= rect.left || rect.bottom <= rect.top) continue;
-    let box: TextBox = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
-    let index = lines.length;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const other = lines[i];
-      const height = box.bottom - box.top, otherHeight = other.bottom - other.top;
-      const overlap = Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top);
-      const centerDelta = Math.abs((box.top + box.bottom - other.top - other.bottom) / 2);
-      const gap = Math.max(box.left - other.right, other.left - box.right);
-      if (overlap < .55 * Math.min(height, otherHeight) || centerDelta > .45 * Math.max(height, otherHeight) || gap > .4 * Math.min(height, otherHeight)) continue;
-      box = { left: Math.min(box.left, other.left), right: Math.max(box.right, other.right), top: Math.min(box.top, other.top), bottom: Math.max(box.bottom, other.bottom) };
-      lines.splice(i, 1);
-      index = i;
-    }
-    lines.splice(index, 0, box);
-  }
-  return lines;
-}
 
 /** Draw without changing the text nodes used for selections and annotations. */
 export function markReaderSearch(container: HTMLElement, textRoot: HTMLElement, query: string, ordinal: number, reference = false, locateOnly = false): { marker: HTMLElement | null; clear: () => void } {

@@ -27,11 +27,24 @@
 .document-page-stage { position: relative; width: 250px; min-height: 300px; background: var(--reader-paper, #fff); --scale-round-x: 1px; --scale-round-y: 1px; --total-scale-factor: 1; }
 .document-page-canvas { position: absolute; display: block; top: 0; left: 0; z-index: 0; }
 .document-page-detail { position: absolute; display: block; z-index: 0; visibility: hidden; pointer-events: none; }
-.pdf-highlight-layer { position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none; opacity: .54; mix-blend-mode: multiply; }
+.pdf-highlight-layer { position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none; }
+.source-excerpt-highlight { opacity: .38; mix-blend-mode: multiply; }
+.document-reader[data-reader-dark="true"] .source-excerpt-highlight { opacity: .3; }
 .pdf-highlight-box { position: absolute; }
-.pdf-highlight-box[data-selected="true"] { box-shadow: inset 0 -2px var(--reader-ink); }
+/* Keep the PDF canvas in each stroke’s backdrop; a stacked empty wrapper hides it. */
+.pdf-annotation-paint { z-index: auto; }
+.pdf-annotation-paint .pdf-highlight-box { z-index: 2; }
+.pdf-marker-definitions { position: absolute; pointer-events: none; }
+.pdf-annotation-stroke > .pdf-highlight-box { backdrop-filter: var(--pdf-marker-light); }
+.document-reader[data-reader-dark="true"] .pdf-annotation-stroke > .pdf-highlight-box { backdrop-filter: var(--pdf-marker-dark); }
+@supports not (backdrop-filter: url("#pdf-marker")) {
+  .pdf-annotation-stroke > .pdf-highlight-box { background: color-mix(in srgb, var(--pdf-marker-color) 30%, transparent); }
+}
+.pdf-selection-highlight { position: absolute; inset: 0; z-index: 2; opacity: .28; mix-blend-mode: multiply; }
+.document-reader[data-reader-dark="true"] .pdf-selection-highlight { opacity: .23; mix-blend-mode: screen; }
+.pdf-highlight-box[data-selected="true"] { box-shadow: inset 0 -1.5px color-mix(in srgb, var(--reader-ink) 60%, transparent); }
 .pdf-highlight-layer[data-companion-hovered] .pdf-highlight-box[data-selected="true"] {
-  box-shadow: inset 0 -2px var(--reader-ink), inset 0 0 0 999px color-mix(in srgb, var(--reader-ink) 10%, transparent);
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--reader-ink) 72%, transparent);
 }
 .pdf-selection-highlight .pdf-highlight-box { background: #ddbd58; }
 .document-page-text { max-width: 790px; min-height: 300px; margin: 0 auto; padding: 28px 30px 45px; border: 1px solid var(--ls-border); background: var(--reader-paper, var(--ls-panel)); color: var(--reader-ink, var(--ls-ink)); border-radius: 8px; box-shadow: 0 2px 8px #62471606; font-size: 14px; }
@@ -78,7 +91,7 @@
 .reader-color-help > span { margin-left: auto; }
 .reader-contrast-notice { margin: 7px 0 0; font-size: 11px; color: var(--ls-danger); }
 
-.document-reader[data-reader-dark="true"] :is(.r6o-span-highlight-layer, .pdf-highlight-layer) { mix-blend-mode: screen; }
+.document-reader[data-reader-dark="true"] :is(.r6o-span-highlight-layer, .source-excerpt-highlight) { mix-blend-mode: screen; }
 .document-reader[data-reader-dark="true"] .document-text-page-label { color: var(--reader-ink); opacity: .7; }
 @media (max-width: 700px) { .document-reader { border-radius: 10px; } .document-reader-viewport { padding: 12px; } .document-page-text { padding: 20px 18px 35px; } .reader-appearance { padding: 12px; } .reader-color-fields { gap: 10px; } }
 

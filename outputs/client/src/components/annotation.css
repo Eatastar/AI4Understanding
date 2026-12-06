@@ -145,10 +145,10 @@ body:has(.annotation-popup-dragging), body:has(.annotation-popup-dragging) * { c
 .annotation-response .annotation-markdown { font-size: 14px; line-height: 1.7; color: var(--ls-text); }
 .annotation-card .annotation-markdown .katex-display { font-size: .92em; margin-block: .75em; padding-block: .4em; }
 :is(.annotation-card-scroll, .sub-annotation-scroll) .katex-display > .katex { min-inline-size: max-content; }
-:is(.annotation-card-scroll, .sub-annotation-scroll) .annotation-markdown .katex[data-annotation-formula-overflow] {
+:is(.annotation-card-scroll, .sub-annotation-scroll) .annotation-markdown .katex[data-inline-math-overflow] {
   display: block; max-inline-size: 100%; overflow-x: auto; overflow-y: hidden; padding-block: .22em .4em;
 }
-:is(.annotation-card-scroll, .sub-annotation-scroll) .katex[data-annotation-formula-overflow] > .katex-html { display: block; min-inline-size: max-content; }
+:is(.annotation-card-scroll, .sub-annotation-scroll) .katex[data-inline-math-overflow] > .katex-html { display: block; min-inline-size: max-content; }
 .annotation-response .annotation-markdown h2 { font-size: 1.15em; }
 .annotation-response-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: 15px; margin-top: 18px; border-top: 1px solid var(--ls-border); gap: 8px; }
 .annotation-response-actions > span { min-width: 0; color: var(--ls-muted); font-size: 10px; overflow-wrap: anywhere; }

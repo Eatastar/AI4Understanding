@@ -1,8 +1,8 @@
 import { imageMessages, rejectedImageModality } from './vision.mjs';
 /** Native transports. Keys and untrusted provider messages never enter Error.message. */
 export class ProtocolError extends Error {
-  constructor(code, { statusCode, responseBody, upstreamError } = {}) {
-    super(code);
+  constructor(code, { statusCode, responseBody, upstreamError, cause } = {}) {
+    super(code, { cause });
     this.name = 'ProtocolError';
     this.code = code;
     this.statusCode = statusCode;
@@ -61,7 +61,12 @@ async function* streamEvents(body, signal) {
     let done = false;
     while (!done) {
       aborted(signal);
-      const chunk = await reader.read();
+      let chunk;
+      try { chunk = await reader.read(); }
+      catch (cause) {
+        aborted(signal);
+        throw new ProtocolError('stream_read_failed', { cause });
+      }
       aborted(signal);
       done = chunk.done;
       try { buffer += decoder.decode(chunk.value, { stream: !done }); }
@@ -256,7 +261,7 @@ async function openAIChat({ baseURL, model, apiKey, messages, image, systemInstr
   const input = systemInstruction ? [{ role: 'system', content: systemInstruction }, ...messages] : messages;
   const host=new URL(baseURL).hostname;
   const knownChat=host==='api.openai.com' || host==='api.deepseek.com';
-  const limits=reader && knownChat ? (host==='api.openai.com'?{max_completion_tokens:reader.outputCap}:{max_tokens:reader.outputCap}) : {};
+  const limits=reader && (knownChat || reader.purpose==='wiki') ? (host==='api.openai.com'?{max_completion_tokens:reader.outputCap}:{max_tokens:reader.outputCap}) : {};
   const body = { model, ...sampling, ...limits, messages: imageMessages(input, image, 'openai-chat'), stream: true, ...(experiment || (reader && knownChat) ? { stream_options: { include_usage: true } } : {}) };
   const response = await fetchStream(endpointURL(baseURL, 'chat/completions'), body, apiKey ? { Authorization: `Bearer ${apiKey}` } : {}, signal, fetcher);
   let text = '';

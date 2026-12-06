@@ -21,6 +21,11 @@ export function countReaderInput(value) {
   return { estimate: 96 + Math.ceil(ascii / 3 + punctuation + otherBytes / 1.7), upper: 96 + encoder.encode(wire).length };
 }
 
+export function checkAnnotationInput(wire,limit) {
+  const {estimate}=countReaderInput(wire);
+  if (estimate>limit) throw new Error('本轮含引用的完整输入预计 '+estimate+' token，超过输入预算 '+limit+' token。请减少资料或调整阅读设置中的输入上限。');
+}
+
 export function hasReaderRates(connection) {
   if (!connection || connection.mode === 'demo' || connection.model !== 'gpt-6.2-sol' || connection.apiFormat !== 'openai-responses') return false;
   try { const url = new URL(connection.baseURL); return url.origin === 'https://api.openai.com' && /^\/v1\/?$/u.test(url.pathname); }
@@ -41,13 +46,19 @@ export function receiptCost(usage) {
 }
 
 export function checkReaderBudget(body, guard, connection) {
-  if (!guard || !Number.isInteger(guard.inputCap) || guard.inputCap < 256 || guard.inputCap > MAX_INPUT_CAP ||
-      ![2048,4096].includes(guard.outputCap) || (guard.maxUSD !== undefined && (!Number.isFinite(guard.maxUSD) || guard.maxUSD <= 0))) throw new Error('阅读资料预算无效，请检查阅读设置。');
+  const wiki=guard?.purpose==='wiki';
+  if (!guard || !Number.isInteger(guard.inputCap) || guard.inputCap < 256 || guard.inputCap > (wiki?2000000:MAX_INPUT_CAP) ||
+      (wiki ? !Number.isSafeInteger(guard.outputCap) || guard.outputCap<1 || guard.outputCap>128000 ||
+        (guard.contextWindow!==undefined && (!Number.isSafeInteger(guard.contextWindow)||guard.contextWindow<=0) || guard.modelInputCap!==undefined && (!Number.isSafeInteger(guard.modelInputCap)||guard.modelInputCap<=0)) : ![2048,4096].includes(guard.outputCap)) ||
+      (guard.maxUSD !== undefined && (!Number.isFinite(guard.maxUSD) || guard.maxUSD <= 0))) throw new Error(wiki?'Wiki 整理预算无效，请检查输入、输出和金额设置。':'阅读资料预算无效，请检查阅读设置。');
   const count = countReaderInput(body);
-  if (count.estimate > guard.inputCap) throw new Error('本次必需原文超过输入上限，请缩小选区、选择按需引用或提高阅读预算。');
+  if (wiki && guard.modelInputCap && count.estimate>guard.modelInputCap) throw new Error('预计输入 '+count.estimate+' token，超过服务商报告的模型输入上限 '+guard.modelInputCap+' token。请减少资料或更换模型。');
+  if (wiki && guard.contextWindow && count.estimate+guard.outputCap>guard.contextWindow) throw new Error('预计输入 '+count.estimate+' token，加上预留输出 '+guard.outputCap+'，超过服务商报告的上下文窗口 '+guard.contextWindow+' token。请减少资料或调低预留输出。');
+  if (count.estimate > guard.inputCap) throw new Error(wiki?'本次完整输入预计 '+count.estimate+' token，Wiki 输入预算为 '+guard.inputCap+' token。请调整预算或取消部分参考资料。':'本次必需原文超过输入上限，请缩小选区、选择按需引用或提高阅读预算。');
   if (guard.maxUSD !== undefined) {
-    if (!hasReaderRates(connection)) throw new Error('此连接没有可核实的单价，无法按金额限定本次请求。可使用输入 token 上限。');
-    if (readerCostLimit(count.upper,guard.outputCap) > guard.maxUSD) throw new Error('本次请求的保守费用估算超过单题金额上限，请调整阅读预算或选区。');
+    if (!hasReaderRates(connection)) throw new Error(wiki?'此连接没有可核实的单价，无法保证 '+guard.maxUSD+' 美元上限。可切换有单价的连接，或在 Wiki 预算中改用 token 限额。':'此连接没有可核实的单价，无法按金额限定本次请求。可使用输入 token 上限。');
+    const cost=readerCostLimit(count.upper,guard.outputCap);
+    if (cost>guard.maxUSD) throw new Error(wiki?'预计输入 '+count.estimate+' token，预留输出 '+guard.outputCap+' token，保守费用上界 '+cost.toFixed(5)+' 美元，超过本次 '+guard.maxUSD+' 美元预算。请调整 Wiki 预算或所选资料。':'本次请求的保守费用估算超过单题金额上限，请调整阅读预算或选区。');
   }
   return count;
 }

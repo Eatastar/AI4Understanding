@@ -1,10 +1,26 @@
-## AI for Understanding / AI4U
+# AI 辅助个人阅读与知识整理 / AI-assisted reading and personal knowledge management
 
 <img src="./outputs/client/public/assets/ai4u-logo.svg" alt="AI4U" width="80" height="80" align="right">
 
 AI4Understanding 是基于「AI 嵌入式论文 PDF 阅读器」开发的开源项目，希望把个人精读和知识整理的体验做到商用水准。
 
 AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader. Our goal is a tool for close reading and personal knowledge management that meets commercial standards.
+
+## 下载试用版 / Download the preview
+
+| Windows x64 | macOS | Linux |
+| --- | --- | --- |
+| [下载 ZIP（.94）][windows-zip] | 后续开发 / Planned | 后续开发 / Planned |
+
+右键点击 ZIP，选择「全部解压」，打开解压后的文件夹，双击 **`AI4Understanding.exe`**。请保留解压出来的文件在同一文件夹中。
+
+Right-click the ZIP, choose **Extract All**, then open the extracted folder and double-click **`AI4Understanding.exe`**. Keep the extracted files together.
+
+首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。当前仅提供 Windows 试用版，macOS 和 Linux 版本留待后续开发。[发布说明与校验文件][release]
+
+Try the local demo or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. The preview is currently available for Windows. macOS and Linux versions are planned for future development. [Release notes and checksum][release]
+
+## 为什么做这款软件 / Why this project exists
 
 如今ai的发展让我们的文献阅读越来越便捷，但是有时候，我们总还是想要慢下来，为了我们的好奇心和求知欲，为了我们的品味与审美，来认真阅读、学习一些东西。我想个人对知识的理解是我们作为人类而言最宝贵的体验与财富，我们总是会被自然本质的魅力所吸引，而不住地想去理解它，这款产品就是以此为目标诞生的。
 
@@ -18,28 +34,39 @@ I’ve struggled to find software that really helps me learn and make sense of t
 
 And for the record, GPT-6.2 is a real pain to use.
 
-## Windows 试用版 / Windows preview
-
-**[下载 Windows x64 试用版（.80，ZIP）][windows-zip]**。右键选择「全部解压」，打开解压后的文件夹，双击 **`AI4Understanding.exe`**。
-
-**[Download the Windows x64 preview (.80, ZIP)][windows-zip]**. Right-click the ZIP, choose **Extract All**, then open the extracted folder and double-click **`AI4Understanding.exe`**.
-
-首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。当前仅提供 Windows 版，待产品成熟后会发布 macOS 和 Linux 版。[发布说明与校验文件][release]
-
-Try the local demo or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. The preview is Windows-only. macOS and Linux releases are planned once the app matures. [Release notes and checksum][release]
-
 ## 目前可以做什么 / What you can try
 
 当前试用版与原版 AI 阅读器功能相近，许多交互细节仍较粗糙。
 
 This early preview is close to the original AI reader in scope, and many interactions still need polish.
 
-- **聊天**时可以自由讨论，选中回答中的一句话继续追问。<br>
-  **Chat** freely or select a sentence in a reply to ask a follow-up.
-- **阅读**本地 PDF 或电子书时，可以在原文旁提问、翻译和批注。<br>
-  **Read** a local PDF or ebook and ask questions, translate passages, or add notes right beside the text.
-- 在**个人 Wiki** 中整理回答、选区和批注，编辑公式、链接条目、点击引用返回原文。<br>
-  **Build a personal wiki** from replies, passages, and annotations. Edit equations, link entries, and follow citations back to the text.
+### 聊天 / Chat
 
-[windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.80/AI4Understanding-0.1.46-preview.80-Windows-x64.zip
-[release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.80
+自由讨论知识，引用选中的批注或回答继续追问。
+
+Discuss ideas freely, or bring selected annotations and answers into a conversation for further questions.
+
+### 阅读 / Read
+
+打开本地 PDF 或电子书，在原文旁提问、翻译和批注。对回答继续追问，或标记重点，方便之后回看。
+
+Open a local PDF or ebook to ask questions, translate passages and add notes beside the text. Follow up on answers and star important exchanges for later.
+
+![示例：在原文旁提问并继续追问 / Example: ask and follow up beside the passage](docs/images/ai4u-reader94.png)
+
+截图来自 .94 客户端，使用虚构文档和演示内容。
+
+Screenshot from the .94 client using a fictional document and demonstration content.
+
+### 个人 Wiki / Personal wiki
+
+将原文、回答和批注带入 Wiki，在悬浮参考框中选择资料，与 AI 一起整理并编辑自己的理解。条目支持公式和知识链接，也可以通过来源返回原文。
+
+Bring passages, answers and annotations into the wiki. Select materials in the floating reference panel, work with AI on your notes, and edit them in your own words. Entries support equations and links to other knowledge, and source links take you back to the text.
+
+![示例：在 Wiki 编辑器中整理资料 / Example: organize references in the wiki editor](docs/images/ai4u-wiki94.png)
+
+[更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MIT License](LICENSE)
+
+[windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Windows-x64.zip
+[release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.94

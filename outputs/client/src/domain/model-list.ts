@@ -1,4 +1,4 @@
-export interface DiscoveredModel { id: string; label?: string }
+export interface DiscoveredModel { id: string; label?: string; contextWindow?:number; maxOutput?:number; maxInput?:number }
 
 const modelNames = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 /** Sort the actual API IDs naturally, keeping provider IDs and the input array intact. */

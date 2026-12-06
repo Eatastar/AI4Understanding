@@ -7,6 +7,7 @@ export interface WikiPage {
   body: JSONContent;
   personalUnderstanding?: string;
   revision: number;
+  deletedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -33,6 +34,7 @@ export interface ReferenceLocator {
   versionId?: string;
   annotationId?: string;
   subAnnotationId?: string;
+  answerRevisionId?: string;
   page?: number;
   bbox?: [number, number, number, number];
   start?: number;
@@ -40,7 +42,7 @@ export interface ReferenceLocator {
   url?: string;
 }
 
-export type ReferenceScope = 'staged' | 'entry' | 'all';
+export type ReferenceScope = 'related' | 'staged' | 'entry' | 'all';
 
 export interface ReferenceItem {
   cardId?: string;
@@ -48,6 +50,7 @@ export interface ReferenceItem {
   kind: ReferenceKind;
   title: string;
   content: string;
+  exchange?: { ancestors: string[]; text: string; path?:{node:string;parent:string;parentHash?:string;revision?:string;turn?:number;priorRevision?:string}[] };
   sourceId: string;
   sourceTitle: string;
   locator?: ReferenceLocator;
@@ -56,8 +59,10 @@ export interface ReferenceItem {
 }
 
 export interface WikiHandoff {
+  separate?: boolean;
   materials: ReferenceItem[];
-  batch?: {document: import('../domain/types').DocumentAttachment; ownerId: string; allowFull: boolean};
+  selected?: ReferenceItem[];
+  aiEnabled?: boolean;
 }
 export interface SourceCitation {
   snapshot?: string;
@@ -73,7 +78,14 @@ export type WikiRevision = Pick<WikiPage, 'revision' | 'updatedAt'>;
 export interface WikiRevisionKey { id: string; revision: number }
 export interface WikiSaveRequest { id?: string; expectedRevision: number; draft: WikiDraft }
 
+export interface TrashedWiki { id:string; title:string; deletedAt:number }
+export type WikiTrashKey = Pick<TrashedWiki,'id'|'deletedAt'>;
+
 export interface WikiRepository {
+  listTrash: () => Promise<TrashedWiki[]>;
+  trash: (key:{id:string;expectedRevision:number}) => Promise<void>;
+  recoverTrash: (key:WikiTrashKey) => Promise<void>;
+  purgeTrash: (keys:WikiTrashKey[]) => Promise<void>;
   snapshotWithCards?: () => Promise<{ wiki: WikiPage[]; library: import('../domain/knowledge').KnowledgeLibrary }>;
   exportHistory: () => Promise<WikiPage[]>;
   importHistory: (pages: WikiPage[], cards?: string, validateOnly?: boolean) => Promise<number>;

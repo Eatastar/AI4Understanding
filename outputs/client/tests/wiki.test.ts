@@ -4,10 +4,17 @@ import { createRequire } from 'node:module';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { JSONContent } from '@tiptap/core';
+import { getSchema, type JSONContent } from '@tiptap/core';
+import { wikiCitationFooter } from '../src/knowledge/wiki-citation-footer';
+import { wikiEditorExtensions } from '../src/knowledge/wiki-editor';
 import { cardReference, legacyReaderReferences, referencesForEntry } from '../src/knowledge/legacy-reader-adapter';
 import { citedReferences, sourceCitation, wikiHeadings, wikiText } from '../src/knowledge/wiki-document';
 import { previewWikiFormula } from '../src/knowledge/wiki-formula';
+import { relatedWikiMaterials } from '../src/knowledge/wiki-related';
+import { selectedWikiMaterial, selectWikiReference } from '../src/knowledge/legacy-reader-adapter';
+import { answerRevisionId } from '../src/domain/answer-revisions';
+import { contentHash } from '../src/domain/context-pool';
+import { wikiInstructionSources, wikiRequestReferences, type WikiSourceDocument } from '../src/knowledge/annotation-materials';
 import { wikiMarkdownContent } from '../src/knowledge/wiki-markdown';
 import { clampReferenceFrame, referenceFraction, referenceFrame } from '../src/knowledge/reference-preferences';
 import type { WikiDraft, WikiRepository } from '../src/knowledge/wiki-types';
@@ -18,6 +25,33 @@ const { createWikiStore } = createRequire(import.meta.url)('../desktop/wiki-stor
 };
 const paragraph = (value: string, id = 'first'): JSONContent => ({ type: 'paragraph', attrs: { blockId: id }, content: [{ type: 'text', text: value }] });
 const document = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content });
+test('reading groups only trailing citation nodes and keeps legacy source order, snapshots and document positions', () => {
+  const schema = getSchema(wikiEditorExtensions(() => {}));
+  const text = (value: string) => ({ type: 'text', text: value });
+  const cite = (label: string) => ({ type: 'sourceCite', attrs: { refId: label, label, sourceId: 'paper',
+    snapshot: 'saved ' + label, locator: { documentId: 'paper', page: 2 } } });
+  const doc = schema.nodeFromJSON(document(
+    {type:'paragraph',content:[text('First '),cite('inline'),text(' then '),{type:'inlineMath',attrs:{latex:'x'}},text(' end.'),cite('A'),text(' '),cite('B')]},
+    {type:'paragraph',content:[{type:'hardBreak'},cite('A')]}, {type:'paragraph'}));
+  const original = doc.toJSON();
+  const footer = wikiCitationFooter(doc);
+  assert.deepEqual(footer.citations.map(c => c.label), ['A','B','A']);
+  assert.equal(footer.citations[0].snapshot, 'saved A');
+  const masks = footer.decorations.find();
+  doc.descendants((node,pos) => {
+    if (node.type.name === 'sourceCite' || node.type.name === 'inlineMath') {
+      const hidden = masks.some(range => range.from <= pos && range.to >= pos + node.nodeSize);
+      assert.equal(hidden, node.type.name === 'sourceCite' && node.attrs.label !== 'inline');
+    }
+  });
+  assert.deepEqual(doc.toJSON(), original);
+  const mixed = schema.nodeFromJSON(document({type:'paragraph',content:[cite('in prose'),text(' follows')]}));
+  assert.equal(wikiCitationFooter(mixed).citations.length, 0);
+  assert.equal(wikiCitationFooter(mixed).decorations.find().length, 0);
+  const lone = schema.nodeFromJSON(document({type:'paragraph', content:[cite('only')]}));
+  assert.equal(wikiCitationFooter(lone).citations[0].label,'only');
+});
+
 const draft = (title: string, body: JSONContent, note = ''): WikiDraft => ({ title, domains: ['Analysis', 'Methods'], body, ...(note ? { personalUnderstanding: note } : {}) });
 
 test('the wiki checks invalid sum limits and previews corrected zeta formulas in both math modes', () => {
@@ -216,5 +250,133 @@ test('reference panel geometry stays within resized windows and can be restored 
   for (const size of [{ width: 460, height: 350 }, { width: 210, height: 120 }]) {
     const frame = referenceFrame(stored, size);
     assert.ok(frame.left >= 8 && frame.top >= 8 && frame.left + frame.width <= size.width - 8 && frame.top + frame.height <= size.height - 8);
+  }
+});
+
+test('Wiki instructions resolve requested pages, equations and bounded sections from the supplied document', () => {
+  const texts=['1 Introduction\nSee equation (2.1)', '2 Balance\nBlue beams\nF = kx    (2.1)', 'continued here\n3 Results\nUnrelated result'];
+  const source:WikiSourceDocument={ownerId:'owner',allowFull:false,file:{id:'paper',name:'lab.pdf',kind:'pdf',mimeType:'application/pdf',size:1,createdAt:1,
+    pages:texts.map((text,i)=>({pageNumber:i+1,text,messageId:'m'+i,versionId:'v'+i}))}};
+  const resolve=(text:string)=>wikiInstructionSources(text,[source]);
+  assert.deepEqual(resolve('结合公式 (2.1) 改写选区').materials.map(x=>x.locator?.page),[2]);
+  const section=resolve('参考第二节');
+  assert.deepEqual(section.missing,[]);
+  assert.deepEqual(section.materials.map(x=>x.content),[texts[1],'continued here']);
+  assert.deepEqual(resolve('参考第1、3页，以及原文中的“Blue beams”').materials.map(x=>x.locator?.page),[1,3,2]);
+  assert.deepEqual(resolve('结合自己的理解，调整逻辑顺序').missing,[]);
+  assert.deepEqual(resolve('不要参考第2页').materials,[]);
+  assert.deepEqual(resolve('参考第二页').materials.map(x=>x.content),[texts[1]]);
+  assert.equal(resolve('参考公式 (9)').missing.length,1);
+  assert.equal(resolve('参照第99页').materials.length,0);
+  assert.equal(resolve('根据论文全文重新组织').missing.length,1);
+  assert.equal(wikiInstructionSources('参考全文',[{...source,allowFull:true}]).materials.length,3);
+  const ambiguous=wikiInstructionSources('参考第2页',[source,{...source,file:{...source.file,id:'other',name:'copy.pdf'}}]);
+  assert.equal(ambiguous.materials.length,0);
+  assert.equal(ambiguous.suggestions.length,2);
+  assert.equal(wikiInstructionSources('参考第1页',[]).missing.length,1);
+});
+
+test('related material uses exact paper anchors, adjacent text, and the answer version selected by a child', () => {
+  const old='Bound answer before the edit';
+  const child={id:'child',question:'Why?',answer:'Child response',quotedText:'Bound',parentAnswerHash:contentHash(old),
+    parentRevisionId:answerRevisionId('answer','Initial?',old),createdAt:4,updatedAt:5};
+  const root:Annotation={id:'note',conversationId:'owner',messageId:'p2',versionId:'v2',quote:'Main paragraph.',
+    anchor:{sourceStart:0},question:'Revised?',answer:'Other version sentinel',edited:true,createdAt:1,updatedAt:2,color:'#ff0',status:'answered',
+    answerRevisions:[{kind:'answer',question:'Initial?',answer:old,hash:contentHash(old)}],
+    subAnnotations:[child,{...child,id:'sibling',answer:'Same version sibling'}, {...child,id:'different',parentAnswerHash:contentHash('Other version sentinel'),parentRevisionId:answerRevisionId('answer','Revised?','Other version sentinel'),answer:'Other branch sentinel'},
+      {...child,id:'grandchild',parentSubId:'child',parentAnswerHash:contentHash(child.answer),parentRevisionId:answerRevisionId('answer',child.question,child.answer),answer:'Grandchild answer'}]};
+  const texts=['Earlier paragraph.\n\nImmediately before.', 'Main paragraph.\n\nNext paragraph.\n\nFurther paragraph.\n\nOutside paragraph.'];
+  const owner:Conversation={id:'owner',title:'Synthetic study',messages:[],createdAt:1,updatedAt:2,annotations:[root,
+    {...root,id:'near',question:'Nearby?',answer:'Adjacent annotation sentinel',quote:'Next paragraph.',anchor:{},subAnnotations:[]},
+    {...root,id:'far',question:'Far?',quote:'Outside paragraph.',anchor:{},subAnnotations:[]}],
+    documents:[{id:'file',name:'paper.pdf',createdAt:1,size:1,mimeType:'application/pdf',kind:'pdf',
+      pages:texts.map((text,i)=>({text,pageNumber:i+1,messageId:'p'+(i+1),versionId:'v'+(i+1)}))}]};
+  const workspace:Workspace={schemaVersion:1,activeConversationId:owner.id,conversations:[owner]};
+  const material=selectedWikiMaterial(owner,'p2','v2',undefined,root,'child',null)!;
+  assert(material.content.includes(old));assert(!material.content.includes(root.answer));
+  const result=relatedWikiMaterials(workspace,[material,material]);
+  const group=(name:string)=>result.groups.find(g=>g.group===name)!.items;
+  assert.deepEqual(group('origins').map(i=>i.id),[material.id]);
+  assert.deepEqual(group('text').map(i=>i.content).sort(),['Main paragraph.','Immediately before.','Next paragraph.'].sort());
+  assert(group('family').some(i=>i.content.includes(old)));
+  const parent=group('family').find(i=>i.title==='Initial?')!;
+  const sibling=group('family').find(i=>i.content.includes('Same version sibling'))!;
+  assert.equal(parent.locator?.answerRevisionId,child.parentRevisionId);
+  const [manual]=referencesForEntry(workspace,[],[sourceCitation(parent)]);
+  assert.equal(manual.content,parent.content);
+  assert.equal(manual.locator?.answerRevisionId,child.parentRevisionId);
+  const batch=wikiRequestReferences([material,sibling,parent]);
+  const wire=batch.map(i=>i.text).join('\n\n');
+  assert.equal(wire.split(old).length-1,1);
+  assert.equal(batch.flatMap(row=>row.context ?? []).filter(part=>part===root.quote).length,1);
+  assert(batch[0].text.includes(child.answer) && batch[1].text.includes('Same version sibling') && batch[2].text.includes(old));
+  assert(!wire.includes(root.answer) && !wire.includes('Adjacent annotation sentinel'));
+  assert.equal(batch[0].path?.at(-1)?.parentVersion,batch[2].version);
+  assert.equal(batch[0].path?.at(-1)?.parent,batch[2].node);
+  assert.equal(batch[0].root,batch[2].root);
+  assert(!JSON.stringify(batch).includes(child.parentRevisionId!));
+  assert(group('family').some(i=>i.content.includes('Grandchild answer')));
+  assert(!JSON.stringify(group('family')).includes('Other branch sentinel'));
+  assert(group('nearby').some(i=>i.content.includes('Adjacent annotation sentinel')));
+  assert(!JSON.stringify(group('nearby')).includes('Far?'));
+  assert(result.canBefore && result.canAfter);
+  assert(relatedWikiMaterials(workspace,[material],2,2).groups.some(g=>g.items.some(i=>i.content==='Further paragraph.')));
+  const simple=legacyReaderReferences(workspace,[],[]).find(i=>i.locator?.subAnnotationId==='child')!;
+  assert.equal(selectWikiReference(workspace,simple).id,material.id);
+});
+
+test('a Wiki trash round-trip preserves revision files, link IDs, backup state and unrelated entries', async t => {
+  const dir=await fs.mkdtemp(join(tmpdir(),'wiki-bin-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const repo=createWikiStore({directory:join(dir,'one'),now:()=>12});
+  const page=await repo.save({expectedRevision:0,draft:draft('Target',document(paragraph('First')))}),id=page.page.id;
+  const body=document(paragraph('Second'),{type:'blockMath',attrs:{blockId:'f',latex:'x^2'}});
+  await repo.save({id,expectedRevision:1,draft:draft('Target',body)});
+  const referring=await repo.save({expectedRevision:0,draft:draft('Referring',document({type:'paragraph',attrs:{blockId:'b'},content:[
+    {type:'wikiLink',attrs:{blockId:'link',pageId:id,label:'Target',relation:'related'}}]}))});
+  const history=await repo.history(id);
+  await assert.rejects(repo.trash({id,expectedRevision:1}));
+  await repo.trash({id,expectedRevision:2});
+  const [record]=await repo.listTrash();
+  assert.equal(record.id,id);assert.deepEqual(await repo.list(),[referring]);
+  await assert.rejects(repo.save({id,expectedRevision:2,draft:draft('Stale edit',body)}));
+  const archive=await repo.exportHistory();
+  assert.equal(archive.filter(r=>r.deletedAt!==undefined).length,1);
+  const blank=createWikiStore({directory:join(dir,'blank'),now:()=>12});
+  await blank.importHistory(archive);await blank.importHistory(archive);
+  assert.deepEqual(await blank.listTrash(),[record]);assert.deepEqual(await blank.list(),[referring]);
+  await blank.recoverTrash(record);
+  assert.deepEqual(await blank.history(id),history);assert.deepEqual((await blank.list()).find(r=>r.page.id===id)?.page.body,body);
+  await blank.trash({id,expectedRevision:2});
+  await assert.rejects(blank.purgeTrash([record]));
+  const [fresh]=await blank.listTrash();
+  await assert.rejects(blank.purgeTrash([fresh,{id:referring.page.id,deletedAt:fresh.deletedAt}]));
+  assert.deepEqual(await blank.listTrash(),[fresh]);
+  await blank.purgeTrash([fresh]);assert.deepEqual(await blank.listTrash(),[]);
+  assert.deepEqual(await blank.list(),[referring]);assert.deepEqual(await blank.history(id),[]);
+});
+
+test('Wiki budgets reserve output against a reported window and report local limits without trimming', async()=>{
+  const {checkReaderBudget}=await import('../shared/reader-budget.mjs');
+  const wire={input:[{role:'user',content:'长文材料'.repeat(1900)}]};
+  const guard={purpose:'wiki' as const,inputCap:96000,outputCap:8192};
+  const realistic=checkReaderBudget(wire,guard).estimate;
+  assert(realistic>12000);
+  assert.throws(()=>checkReaderBudget(wire,{...guard,inputCap:12000}),new RegExp(realistic+'.*12000'));
+  assert.throws(()=>checkReaderBudget(wire,{...guard,contextWindow:realistic+8191}),/预留输出 8192/);
+  assert.throws(()=>checkReaderBudget(wire,{...guard,maxUSD:.01}),/单价/);
+  assert.equal(checkReaderBudget(wire,{...guard,contextWindow:realistic+8192}).estimate,realistic);
+});
+
+test('Wiki references preserve separate provenance while sharing text from another source or editor target',()=>{
+  const item={id:'first',kind:'pdf_excerpt' as const,sourceTitle:'Paper',sourceId:'pdf',content:'same sentence',title:'Q',linkedPageIds:[],createdAt:0};
+  const second={...item,id:'second',sourceId:'other',sourceTitle:'Other'};
+  const shared=wikiRequestReferences([item,second]);
+  assert.equal(shared.length,2);assert.equal(shared[0].text,item.content);
+  assert.deepEqual(shared[1].sameAs,{material:1,part:'text'});
+  const target={selected:'A same sentence.'};
+  const body=wikiRequestReferences([item,second],target);
+  for (const source of body) {
+    assert.equal(source.text,'');assert.deepEqual(source.sameAs,{body:'selected',from:2,to:15});
   }
 });

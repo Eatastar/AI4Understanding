@@ -2,21 +2,21 @@ import { useLayoutEffect, type RefObject } from 'react';
 
 // Only promote an inline formula if one of KaTeX's nonbreaking spans is
 // wider than the line. The LaTeX and MathML stay in their original nodes.
-export function useAnnotationMathOverflow(ref: RefObject<HTMLElement | null>) {
+export function useInlineMathOverflow(ref: RefObject<HTMLElement | null>, selector: string) {
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
     const measure = () => {
-      for (const formula of root.querySelectorAll<HTMLElement>('.annotation-markdown .katex')) {
+      for (const formula of root.querySelectorAll<HTMLElement>(selector)) {
         if (formula.closest('.katex-display')) continue;
-        const block = formula.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, th, td, .annotation-markdown');
+        const block = formula.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, th, td, .annotation-markdown, .wiki-prose');
         if (!block?.clientWidth) continue;
         const style = getComputedStyle(block);
         const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
         const width = block.clientWidth - padding;
         const oversized = [...formula.querySelectorAll<HTMLElement>('.katex-html > .base')].some(base =>
           Math.max(base.scrollWidth, base.getBoundingClientRect().width) > width + 1);
-        formula.toggleAttribute('data-annotation-formula-overflow', oversized);
+        formula.toggleAttribute('data-inline-math-overflow', oversized);
       }
     };
     const resize = new ResizeObserver(measure);
@@ -32,5 +32,5 @@ export function useAnnotationMathOverflow(ref: RefObject<HTMLElement | null>) {
       root.removeEventListener('toggle', measure, true);
       root.ownerDocument.fonts.removeEventListener('loadingdone', measure);
     };
-  }, [ref]);
+  }, [ref, selector]);
 }

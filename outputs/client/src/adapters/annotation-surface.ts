@@ -1,4 +1,5 @@
 import type { TextAnnotation, TextSelector } from '@recogito/text-annotator';
+import { overlappingAnnotationRanges } from './annotation-overlap';
 import { reviveQuoteSelector } from './anchors';
 
 export interface AnnotationSurface {
@@ -75,7 +76,8 @@ let nextSurface = 0;
 
 /** Native ranges follow scroll and text reflow without rebuilding a viewport
  * overlay. Keep registry names distinct when several chat answers are mounted. */
-export function createNativeAnnotationSurface(root: HTMLElement, color: (id: string) => string, count: (id: string) => number): AnnotationSurface | undefined {
+export function createNativeAnnotationSurface(root: HTMLElement, color: (id: string) => string, count: (id: string) => number,
+  slotColors?: (id: string) => readonly string[]): AnnotationSurface | undefined {
   const view = root.ownerDocument.defaultView as (Window & typeof globalThis) | null;
   if (!view?.CSS?.highlights || typeof view.Highlight !== 'function') return;
   const registry = view.CSS.highlights, prefix = 'reader-note-' + ++nextSurface + '-';
@@ -83,13 +85,24 @@ export function createNativeAnnotationSurface(root: HTMLElement, color: (id: str
   const badges = createAnnotationCountLayer(root);
   let selected: string | undefined;
   let emphasized = false;
-  const entries = new Map<string, { annotation: TextAnnotation; ranges: Range[]; name: string }>();
-  const clear = () => { for (const entry of entries.values()) registry.delete(entry.name); entries.clear(); style.textContent = ''; };
-  const paint = () => { style.textContent = [...entries.values()].map(entry => {
+  const entries = new Map<string, { annotation: TextAnnotation; ranges: Range[]; inks: { name: string; color: string }[] }>();
+  const overlapName = prefix + 'overlap';
+  const clear = () => {
+    for (const entry of entries.values()) for (const { name } of entry.inks) registry.delete(name);
+    registry.delete(overlapName); entries.clear(); style.textContent = '';
+  };
+  const paint = () => { style.textContent = [...entries.values()].flatMap(entry => {
     const focused = entry.annotation.id === selected;
     const opacity = focused ? emphasized ? 77 : 65 : 40;
-    return `::highlight(${entry.name}){background-color:color-mix(in srgb, ${color(entry.annotation.id)} ${opacity}%, transparent);${focused ? 'text-decoration:underline;' : ''}}`;
-  }).join('\n'); };
+    // In reflowed PDF text, co-located notes can also have distinct colors.
+    const strength = entry.inks.length === 1 ? opacity : Math.min(opacity, 100 * (1 - (focused ? .24 : .45) ** (1 / entry.inks.length)));
+    const underline = focused ? 'underline' : count(entry.annotation.id) > 1 ? 'underline dotted' : 'none';
+    return entry.inks.map(({ name, color }) => {
+      const highlight = registry.get(name);
+      if (highlight) highlight.priority = focused ? 2 : 0;
+      return `::highlight(${name}){background-color:color-mix(in srgb, ${color} ${strength}%, transparent);text-decoration:${underline};}`;
+    });
+  }).join('\n') + `\n::highlight(${overlapName}){text-decoration:underline dotted currentColor;}`; };
   const rects = (id: string) => (entries.get(id)?.ranges || []).flatMap(range => [...range.getClientRects()]);
   const recalculatePositions = () => paintAnnotationCounts(badges, entries.values(), count);
   return {
@@ -98,9 +111,16 @@ export function createNativeAnnotationSurface(root: HTMLElement, color: (id: str
       for (const annotation of annotations) {
         const selectors = annotation.target.selector.flatMap(selector => reviveQuoteSelector(selector, root));
         const ranges = selectors.map(selector => selector.range);
-        const name = prefix + entries.size;
-        entries.set(annotation.id, { annotation: { ...annotation, target: { ...annotation.target, selector: selectors } }, ranges, name });
-        if (ranges.length) registry.set(name, new view.Highlight(...ranges));
+        const inks = (slotColors?.(annotation.id) ?? [color(annotation.id)]).map((ink, i) => ({ name: `${prefix}${entries.size}-${i}`, color: ink }));
+        entries.set(annotation.id, { annotation: { ...annotation, target: { ...annotation.target, selector: selectors } }, ranges, inks });
+        if (ranges.length) for (const { name } of inks) registry.set(name, new view.Highlight(...ranges));
+      }
+      const overlaps = overlappingAnnotationRanges(entries);
+      if (overlaps.length) {
+        const highlight = new view.Highlight();
+        for (const { range } of overlaps) highlight.add(range);
+        highlight.priority = 1;
+        registry.set(overlapName, highlight);
       }
       paint();
       recalculatePositions();

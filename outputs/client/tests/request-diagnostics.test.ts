@@ -120,3 +120,31 @@ test('request logs rotate, strip unknown data and logging failure cannot break c
     assert.doesNotThrow(() => createRequestLog(invalidRoot).write(record));
   } finally { assert.equal(dirname(resolve(directory)), resolve(root)); rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('Wiki distinguishes a broken response body from other failures after HTTP success', async()=>{
+  let failRead=true, calls=0;
+  const records:{code:string;httpStatus:number}[]=[];
+  const fetcher=async()=>{
+    calls++;
+    const response=new Response(new ReadableStream({pull(stream){stream.error(new TypeError('private body failure'));}}));
+    if(!failRead) Object.defineProperty(response,'body',{get(){throw new Error('private processing detail');}});
+    return response;
+  };
+  const server=createAppServer({env:{},fetch:fetcher,onRequestLog:(row:typeof records[number])=>records.push(row)});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+  try {
+    await post(base,'/api/settings',{mode:'api',apiFormat:'openai-responses',baseURL:'https://provider.example/v1',model:'qa',apiKey:'test-only'});
+    for(const [i,code] of ['stream_read_failed','response_processing_failed'].entries()){
+      failRead=i===0;
+      const body={kind:'annotation',reader:{purpose:'wiki',inputCap:96000,outputCap:8192},messages:[
+        {role:'system',content:'Wiki'},{role:'user',content:'{}'},{role:'user',content:'{"references":[]}'},{role:'user',content:'test instruction'}]};
+      const stream=await (await post(base,'/api/chat',body)).text();
+      assert.match(stream,failRead?/接收回复时中断/:/HTTP 200/);assert.doesNotMatch(stream,/private|API Key|"type":"done"/);
+      assert.equal(records[i].code,code);assert.equal(records[i].httpStatus,200);assert.equal(calls,i+1);
+    }
+    const nested=Object.assign(new Error('stream_read_failed'),{code:'stream_read_failed',cause:new TypeError('net::ERR_INCOMPLETE_CHUNKED_ENCODING')});
+    assert.equal(errorDetails(nested).code,'ERR_INCOMPLETE_CHUNKED_ENCODING');
+    assert.doesNotMatch(JSON.stringify(records),/private|test instruction|test-only/);
+  } finally {server.closeAllConnections();server.close();await once(server,'close');}
+});

@@ -1,3 +1,4 @@
+import { exchangeMaterial } from './annotation-materials';
 import { canReferenceAnnotation, canReferenceSubAnnotation, latestAnsweredFollowUp } from '../domain/chat-references';
 import { researchLink, type ResearchSource } from '../domain/inquiry';
 import type { KnowledgeCard } from '../domain/knowledge';
@@ -47,14 +48,22 @@ export function hasWikiSource(workspace: Workspace, cards: readonly KnowledgeCar
 
 /** Carry only the material explicitly chosen by the reader. */
 export function selectedWikiMaterial(owner: Conversation, messageId: string, versionId: string,
-  selection?: { quote:string; start?:number }, annotation?: Annotation, childId?: string): ReferenceItem | undefined {
+  selection?: { quote:string; start?:number }, annotation?: Annotation, childId?: string, turnId?: string | null): ReferenceItem | undefined {
   const file = owner.documents?.find(doc => doc.pages.some(p => p.messageId === messageId && p.versionId === versionId));
   const page = file?.pages.find(p => p.messageId === messageId && p.versionId === versionId);
   const entry = file && page ? {owner, file, page} : undefined;
   const messageIndex = owner.messages.findIndex(m => m.id === messageId);
   const answer = owner.messages[messageIndex]?.versions.find(v => v.id === versionId);
   const child = childId ? annotation?.subAnnotations?.find(c => c.id === childId) : undefined;
-  const latest = annotation && latestAnsweredFollowUp(child ?? annotation);
+  const node=child ?? annotation;
+  const latest = turnId === undefined && node ? latestAnsweredFollowUp(node) : node?.followUps?.find(turn=>turn.id===turnId && !turn.removed && turn.answer);
+  if (turnId && !latest) return;
+  if (!selection && annotation && (!childId || child) && (latest || (child ?? annotation).note || (child ?? annotation).answer)) {
+    try {
+      const item = exchangeMaterial(annotation,file,{annotationId:annotation.id,childId,turnId:latest?.id},undefined,owner.title);
+      return {...item,locator:{...annotationLocator(owner,annotation,entry),...item.locator}};
+    } catch { /* Fall back to the saved exchange if an older parent version is missing. */ }
+  }
   const content = selection?.quote ?? latest?.answer ?? child?.note ?? child?.answer ?? annotation?.note ?? annotation?.answer ?? answer?.content;
   if (!content?.trim() || (childId && !child)) return;
   const locator: ReferenceLocator = annotation ? annotationLocator(owner,annotation,entry) : entry ? documentLocator(entry) : {conversationId:owner.id,messageId,versionId};
@@ -67,6 +76,40 @@ export function selectedWikiMaterial(owner: Conversation, messageId: string, ver
   return { id, kind:selection && file?'pdf_excerpt':annotation?'annotation':'ai_inquiry',
     title:(selection?.quote || latest?.question || child?.question || annotation?.question || annotation?.quote || question || content).slice(0,180),
     content, sourceId:file?.id ?? owner.id, sourceTitle:file?.name ?? owner.title, locator, linkedPageIds:[], createdAt:annotation?.createdAt ?? answer?.createdAt ?? file?.createdAt ?? owner.createdAt };
+}
+
+// Older browser rows use unversioned IDs. Resolve only when selected or compared with an existing selection.
+export function exchangeListId(item:ReferenceItem):string|undefined {
+  if (!item.locator?.annotationId || item.cardId) return;
+  let parts;
+  try { parts=JSON.parse(item.id); } catch { return; }
+  if (!Array.isArray(parts)) return;
+  const length=parts[0]==='follow-up'?3:parts[0]==='child'||parts[0]==='annotation'?2:0;
+  if (length && (parts.length===length || parts.length===length+1)) return JSON.stringify(parts.slice(0,length));
+}
+
+export function starredExchangeIds(workspace:Workspace) {
+  const ids=new Set<string>();
+  for(const owner of workspace.conversations) if(owner.deletedAt===undefined) for(const root of owner.annotations) {
+    if(root.deletedAt!==undefined) continue;
+    for(const node of [root,...root.subAnnotations ?? []]){
+      if(node.starred) ids.add(refId(node===root?'annotation':'child',node.id));
+      for(const turn of node.followUps ?? []) if(turn.starred && !turn.removed) ids.add(refId('follow-up',node.id,turn.id));
+    }
+  }
+  return ids;
+}
+
+export function selectWikiReference(workspace:Workspace,item:ReferenceItem):ReferenceItem {
+  if (exchangeListId(item)!==item.id) return item;
+  const loc=item.locator!, owner=workspace.conversations.find(c=>c.id===loc.conversationId && c.deletedAt===undefined);
+  const root=owner?.annotations.find(a=>a.id===loc.annotationId && a.deletedAt===undefined);
+  if (!owner || !root) return item;
+  const parts=JSON.parse(item.id);
+  const node=loc.subAnnotationId ? root.subAnnotations?.find(c=>c.id===loc.subAnnotationId) : root;
+  const turn=parts[0]==='follow-up' ? node?.followUps?.find(t=>t.id===parts[2] && !t.removed) : undefined;
+  if (!node || item.content!==(turn?.answer ?? node.note ?? node.answer)) return item;
+  return selectedWikiMaterial(owner,root.messageId,root.versionId,undefined,root,loc.subAnnotationId,turn?.id ?? null) ?? item;
 }
 
 export function cardReference(card: KnowledgeCard): ReferenceItem {
@@ -188,7 +231,7 @@ export function legacyReaderReferences(workspace: Workspace, cards: readonly Kno
         ...source, id: refId('annotation-summary', summary.id), kind: 'annotation',
         title: annotation.question || annotation.quote, content: summary.content, locator, createdAt: summary.createdAt,
       });
-      for (const turn of annotation.followUps ?? []) if (turn.answer) add({
+      for (const turn of annotation.followUps ?? []) if (turn.answer && !turn.removed) add({
         ...source, id: refId('follow-up', annotation.id, turn.id), kind: 'ai_inquiry',
         title: turn.question, content: turn.answer, locator, createdAt: turn.createdAt,
       });
@@ -199,7 +242,7 @@ export function legacyReaderReferences(workspace: Workspace, cards: readonly Kno
           ...source, id: refId('child', child.id), kind: child.note === undefined ? 'ai_inquiry' : 'annotation',
           title: child.question || child.quotedText, content: child.note ?? child.answer, locator: childLocator, createdAt: child.createdAt,
         });
-        for (const turn of child.followUps ?? []) add({
+        for (const turn of child.followUps ?? []) if (turn.answer && !turn.removed) add({
           ...source, id: refId('follow-up', child.id, turn.id), kind: 'ai_inquiry',
           title: turn.question, content: turn.answer, locator: childLocator, createdAt: turn.createdAt,
         });

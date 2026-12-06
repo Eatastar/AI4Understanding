@@ -37,6 +37,10 @@ function cleanLocator(value) {
   for (const key of ['documentId', 'conversationId', 'messageId', 'versionId', 'annotationId', 'subAnnotationId']) {
     if (raw[key] !== undefined) locator[key] = text(raw[key], 512);
   }
+  if (raw.answerRevisionId !== undefined) {
+    if (typeof raw.answerRevisionId !== 'string' || !/^[a-f0-9]{64}$/.test(raw.answerRevisionId)) throw invalid();
+    locator.answerRevisionId = raw.answerRevisionId;
+  }
   if (raw.start !== undefined) locator.start = integer(raw.start);
   if (raw.page !== undefined) locator.page = integer(raw.page, 1);
   if (raw.quote !== undefined) locator.quote = text(raw.quote, MAX_TEXT);
@@ -160,7 +164,7 @@ function withLinks(page) {
 /** Each revision is an immutable, atomically published snapshot of one page. */
 function createWikiStore({ directory, io = fs, now = Date.now }) {
   const pages = join(directory, 'pages');
-  let queue = Promise.resolve();
+  let queue = Promise.resolve(), lastTrashTime = 0;
   const serial = work => {
     const result = queue.then(work);
     queue = result.catch(() => {});
@@ -187,6 +191,20 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
       found.add(revision);
       return [{ revision, updatedAt, file: file.name }];
     }).sort((a, b) => b.revision - a.revision);
+  }
+  // The marker lives beside immutable revisions. Moving to the bin never rewrites them.
+  async function deletedAt(id) {
+    const markers = (await entries(join(pages, pageId(id)))).filter(entry => entry.name.startsWith('.deleted-'));
+    if (!markers.length) return undefined;
+    const match = /^\.deleted-(\d+)$/u.exec(markers[0].name);
+    if (markers.length !== 1 || !markers[0].isFile() || !match) throw invalid();
+    return integer(Number(match[1]));
+  }
+  async function requireDeleted(key) {
+    const id = pageId(object(key).id), stamp = integer(key.deletedAt);
+    if (!(await versions(id)).length) throw new Error('回收站记录已变化，请重新打开。');
+    if (await deletedAt(id) !== stamp) throw new Error('回收站记录已变化，请重新打开。');
+    return { id, stamp };
   }
   async function read(id, version) {
     if (!version) throw new Error('知识库版本不存在。');
@@ -225,12 +243,13 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
     for (const dir of await entries(pages)) {
       if (!dir.isDirectory() || !pageIdPattern.test(dir.name)) continue;
       const revisions = (await versions(dir.name)).reverse();
+      const stamp = await deletedAt(dir.name);
       let previous;
       for (const [i, version] of revisions.entries()) {
         const page = await read(dir.name, version);
         if (page.revision !== i + 1 || page.updatedAt < (previous?.updatedAt ?? page.createdAt) ||
             (previous && previous.createdAt !== page.createdAt)) throw new Error('Wiki 版本历史不完整，无法导出完整备份。');
-        history.push(page);
+        history.push(i === revisions.length - 1 && stamp !== undefined ? { ...page, deletedAt: stamp } : page);
         previous = page;
       }
     }
@@ -242,7 +261,8 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
     for (const item of raw) {
       const id = pageId(object(item).id);
       const page = { id, ...cleanDraft(item, false), revision: integer(item.revision, 1),
-        createdAt: integer(item.createdAt), updatedAt: integer(item.updatedAt) };
+        createdAt: integer(item.createdAt), updatedAt: integer(item.updatedAt),
+        ...(item.deletedAt === undefined ? {} : {deletedAt: integer(item.deletedAt)}) };
       if (cardCopies?.size) {
         const remapCard = node => {
           if (node.type === 'sourceCite') {
@@ -262,18 +282,24 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
       const revisions = groups.get(id) ?? [];
       revisions.push(page); groups.set(id, revisions);
     }
+    async function includesHistory(id, local, incoming) {
+      const state = await deletedAt(id);
+      if (state !== incoming.at(-1).deletedAt) return false;
+      for (const {deletedAt: _state, ...page} of incoming) {
+        const previous = local.find(v => v.revision === page.revision);
+        if (!previous || JSON.stringify(await read(id, previous)) !== JSON.stringify(page)) return false;
+      }
+      return true;
+    }
     const existing = new Set();
     let conflict = false;
     for (const [id, revisions] of groups) {
       revisions.sort((a,b) => a.revision - b.revision);
-      if (revisions.some((p,i) => p.revision !== i + 1 || p.createdAt !== revisions[0].createdAt || p.updatedAt < (revisions[i-1]?.updatedAt ?? p.createdAt))) throw invalid();
+      if (revisions.some((p,i) => (p.deletedAt !== undefined && i !== revisions.length - 1) || p.revision !== i + 1 || p.createdAt !== revisions[0].createdAt || p.updatedAt < (revisions[i-1]?.updatedAt ?? p.createdAt))) throw invalid();
       const local = await versions(id);
       if (!local.length) continue;
       existing.add(id);
-      for (const page of revisions) {
-        const previous = local.find(v => v.revision === page.revision);
-        if (!previous || JSON.stringify(await read(id, previous)) !== JSON.stringify(page)) { conflict = true; break; }
-      }
+      if (!await includesHistory(id, local, revisions)) conflict = true;
     }
     const copies = new Map();
     if (conflict) {
@@ -298,10 +324,7 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
         for (const page of revisions) { page.id = target; mapLinks(page.body); }
         const local = await versions(target);
         if (local.length) {
-          for (const page of revisions) {
-            const old = local.find(v => v.revision === page.revision);
-            if (!old || JSON.stringify(await read(target, old)) !== JSON.stringify(page)) throw new Error('本地条目已有其他修订，原有内容已保留。');
-          }
+          if (!await includesHistory(target, local, revisions)) throw new Error('本地条目已有其他修订，原有内容已保留。');
           continue;
         }
         let temp;
@@ -310,7 +333,8 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
           temp = await io.mkdtemp(join(pages, '.import-'));
           staged.push({ temp, destination: join(pages, target) });
         }
-        for (const page of revisions) {
+        if (temp && revisions.at(-1).deletedAt !== undefined) await io.writeFile(join(temp, '.deleted-' + revisions.at(-1).deletedAt), '', {flag:'wx'});
+        for (const {deletedAt: _state, ...page} of revisions) {
           const bytes = Buffer.from(JSON.stringify({schemaVersion: 1, ...page}));
           if (bytes.length > MAX_BYTES) throw invalid();
           if (temp) await io.writeFile(join(temp, 'r' + page.revision + '-' + page.updatedAt + '.json.gz'), await compress(bytes), { flag: 'wx', mode: 0o600 });
@@ -332,10 +356,57 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
     importHistory: (raw, options) => serial(() => importHistory(raw, options)),
     importWithCards: (pages, cards, store, validateOnly) => serial(() =>
       store.withWikiImport(cards, (cardCopies, finish) => importHistory(pages, { cardCopies, finish, validateOnly }))),
+    listTrash: () => serial(async () => {
+      const records = [];
+      for (const dir of await entries(pages)) {
+        if (dir.isDirectory() && /^\.purged-[a-f0-9-]{36}$/u.test(dir.name)) {
+          // A previous confirmed purge may have been interrupted after its atomic rename.
+          await io.rm(join(pages,dir.name), {recursive:true,force:true,maxRetries:3});
+          continue;
+        }
+        if (!dir.isDirectory() || !pageIdPattern.test(dir.name)) continue;
+        const stamp = await deletedAt(dir.name);
+        if (stamp === undefined) continue;
+        const [head] = await versions(dir.name);
+        const page = await read(dir.name, head);
+        records.push({id:page.id, title:page.title, deletedAt:stamp});
+      }
+      return records.sort((a,b) => b.deletedAt - a.deletedAt);
+    }),
+    trash: key => serial(async () => {
+      const id = pageId(object(key).id), [head] = await versions(id);
+      if (!head || head.revision !== integer(key.expectedRevision,1)) throw new Error('知识库条目已有更新，请重新打开后再保存。');
+      if (await deletedAt(id) === undefined) {
+        lastTrashTime = Math.max(lastTrashTime+1,integer(now()));
+        await io.writeFile(join(pages,id,'.deleted-' + lastTrashTime), '', {flag:'wx'});
+      }
+    }),
+    recoverTrash: key => serial(async () => {
+      const {id,stamp} = await requireDeleted(key);
+      await io.unlink(join(pages,id,'.deleted-' + stamp));
+      lastTrashTime = Math.max(lastTrashTime,stamp);
+    }),
+    purgeTrash: keys => serial(async () => {
+      if (!Array.isArray(keys) || new Set(keys.map(k=>k.id)).size !== keys.length) throw invalid();
+      const moves = [];
+      for (const key of keys) {
+        const {id} = await requireDeleted(key);
+        moves.push({source:join(pages,id), removed:join(pages,'.purged-' + randomUUID())});
+      }
+      const moved = [];
+      try {
+        for (const m of moves) { await io.rename(m.source,m.removed); moved.push(m); }
+      } catch (error) {
+        for (const m of moved.reverse()) await io.rename(m.removed,m.source);
+        throw error;
+      }
+      for (const m of moved) await io.rm(m.removed,{recursive:true,force:true,maxRetries:3});
+    }),
     list: () => serial(async () => {
       const records = [];
       for (const dir of await entries(pages)) {
         if (!dir.isDirectory() || !pageIdPattern.test(dir.name)) continue;
+        if (await deletedAt(dir.name) !== undefined) continue;
         const [latest] = await versions(dir.name);
         if (latest) records.push(withLinks(await read(dir.name, latest)));
       }
@@ -345,6 +416,7 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
       const input = object(raw), id = input.id === undefined ? 'wiki_' + randomUUID() : pageId(input.id);
       const draft = cleanDraft(input.draft, true);
       const [version] = await versions(id);
+      if (await deletedAt(id) !== undefined) throw new Error('请先从回收站恢复此条目。');
       if (input.id !== undefined && !version) throw new Error('知识库条目已不存在。');
       return append(id, draft, version && await read(id, version), input.expectedRevision);
     }),
@@ -356,6 +428,7 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
     }),
     restore: raw => serial(async () => {
       const { id, revision, expectedRevision } = object(raw);
+      if (await deletedAt(id) !== undefined) throw new Error('请先从回收站恢复此条目。');
       const list = await versions(id);
       const selected = await read(id, list.find(version => version.revision === integer(revision, 1)));
       return append(id, cleanDraft(selected, false), await read(id, list[0]), expectedRevision);

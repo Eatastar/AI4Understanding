@@ -1,58 +1,52 @@
+import { AnnotationStar } from './AnnotationStar';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { ChevronDown, MessageSquareQuote, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, History, ListTree, MessageSquareQuote, Trash2, X } from 'lucide-react';
 import type { AnnotationReference, Conversation } from '../domain/types';
 import { RESEARCH_REFERENCE_LIMIT, type InquirySource } from '../domain/inquiry';
-import { annotationReferenceBranches, annotationReferenceChoices, annotationSourceLabel, MAX_CHAT_REFERENCES, searchAnnotationReferenceBranches, type AnnotationReferenceBranch } from '../domain/chat-references';
+import { annotationReferenceBranches, annotationReferenceChoices, annotationSnapshotKey, annotationSourceLabel, captureAnnotationReferences, checkChatReferenceBudget, choiceContent, formatAnnotationReference, searchAnnotationReferenceBranches, type AnnotationChoice, type AnnotationReferenceBranch } from '../domain/chat-references';
+import { answerRevisionId } from '../domain/answer-revisions';
+import { textPreview } from '../domain/text-preview';
+import { readReaderOptions } from '../adapters/reader-policy';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { MathMarkdown } from './MathMarkdown';
 import './chat-annotations.css';
 
-const PAGE_SIZE = 40;
-
-export function ChatAnnotationPicker({ conversation, selected, selectedDocuments = [], researchSources, selectedResearch = [], onApply, onClose }: {
-  conversation: Conversation; selected: string[]; selectedDocuments?: string[]; researchSources?: InquirySource[]; selectedResearch?: string[];
-  onApply: (ids: string[], documents: string[], sources: string[]) => void; onClose: () => void;
+export function ChatAnnotationPicker({ conversation, selected, focusReference, selectedDocuments = [], researchSources, selectedResearch = [], onApply, onClose }: {
+  conversation: Conversation; selected: AnnotationReference[]; focusReference?:string; selectedDocuments?: string[]; researchSources?: InquirySource[]; selectedResearch?: string[];
+  onApply: (references: AnnotationReference[], documents: string[], sources: string[]) => void; onClose: () => void;
 }) {
   useLocale();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [ids, setIds] = useState(() => new Set(selected)), [query, setQuery] = useState(''), [page, setPage] = useState(0), [error, setError] = useState('');
-  const [documents, setDocuments] = useState(selectedDocuments);
-  const [sources, setSources] = useState(selectedResearch);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const [searchCollapsed, setSearchCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  const available = useMemo(() => annotationReferenceChoices(conversation.annotations).sort((a, b) =>
-    (b.child ?? b.annotation).updatedAt - (a.child ?? a.annotation).updatedAt), [conversation.annotations]);
-  const roots = useMemo(() => annotationReferenceBranches(available), [available]);
-  const filtered = useMemo(() => searchAnnotationReferenceBranches(roots, query), [roots, query]);
-  const files = conversation.documents;
-  const hasSources = Boolean(conversation.projectId || files?.length || researchSources?.length);
-  const searching = Boolean(query.trim());
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)), currentPage = Math.min(page, pages - 1);
-  const toggle = (id: string) => {
-    const next = new Set(ids);
-    if (next.has(id)) next.delete(id);
-    else if (next.size < MAX_CHAT_REFERENCES) next.add(id);
-    else { setError('每次最多引用 10 条批注。'); return; }
-    setIds(next);
-    setError('');
-  };
-  const toggleBranch = (id: string) => {
-    const update = searching ? setSearchCollapsed : setExpanded;
-    update(previous => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-  const tree = { conversation, ids, open: (id: string) => searching ? !searchCollapsed.has(id) : expanded.has(id), toggle, toggleBranch };
-  return <dialog ref={dialog} className="settings-dialog chat-annotation-picker" aria-labelledby="chat-annotation-title" onCancel={event => { event.preventDefault(); onClose(); }}>
-    <header className="dialog-header"><div><h2 id="chat-annotation-title">{t(hasSources ? '引用资料' : '引用批注到聊天')}</h2><p>{t(hasSources ? '此次对话会带上你选中的资料和批注。' : '只带入你选择的批注。发送后保留当时的内容，可继续展开讨论。')}</p></div><button type="button" className="icon-button" aria-label={t('关闭批注选择')} onClick={onClose}><X size={19} /></button></header>
-    <div className="chat-annotation-picker-body">
+  const [source]=useState(conversation);
+  const sourcesForTree=useMemo(()=>[source], [source]);
+  const [available]=useState(()=>annotationReferenceChoices(source.annotations));
+  const [initial]=useState(()=>{
+    const byId=new Map(available.map(choice=>[choice.id,choice]));
+    return new Map(selected.map(ref=>{
+      const id=ref.turnId ?? ref.subAnnotation?.id ?? ref.annotationId;
+      const key=annotationSnapshotKey(ref), current=byId.get(id), value=current && choiceContent(current);
+      return [value && !current?.unavailable && (!ref.answerRevisionId || answerRevisionId(value.kind,value.question,value.answer)===ref.answerRevisionId) ? id : key,ref];
+    }));
+  });
+  const [ids,setIds]=useState<Set<string>>(()=>new Set(initial.keys())), [error,setError]=useState('');
+  const [documents,setDocuments]=useState(selectedDocuments), [sources,setSources]=useState(selectedResearch);
+  const files=source.documents, hasSources=Boolean(source.projectId || files?.length || researchSources?.length);
+  const availableIds=useMemo(()=>new Set(available.map(item=>item.id)),[available]);
+  function apply() {
+    try {
+      const fresh=[...ids].filter(id=>!initial.has(id));
+      const captured=captureAnnotationReferences(source,fresh,available);
+      const refs=new Map(fresh.map((id,i)=>[id,captured[i]]));
+      const picked=[...ids].map(id=>(initial.get(id) ?? refs.get(id))!);
+      if (picked.length) checkChatReferenceBudget([{role:'user',content:picked.map(formatAnnotationReference).join('\n\n')}],readReaderOptions().inputCap);
+      onApply(picked,documents,sources);
+    } catch (e) {setError(e instanceof Error ? e.message : '引用资料不可用。');}
+  }
+  return <MaterialPickerDialog title={t(hasSources?'引用资料':'引用批注到聊天')} onClose={onClose} action={t(hasSources?'引用所选资料':'引用所选批注')} onApply={apply}
+    error={error} selectedCount={ids.size + documents.length + sources.length}
+    onClear={()=>{setIds(new Set());setDocuments([]);setSources([]);setError('');}}>
       {!!files?.length && <ReferenceSection title={t('原文文件')} selected={documents.length} total={files.length} className="chat-project-documents">
         {files.map(file => <label key={file.id}>
           <input type="checkbox" checked={documents.includes(file.id)} onChange={event => {
@@ -72,34 +66,168 @@ export function ChatAnnotationPicker({ conversation, selected, selectedDocuments
           <span><strong className="chat-reference-title" title={source.title}>{source.title}</strong><small>{source.provider}{source.excerpt ? '' : ' · ' + t('仅有书目信息')}</small></span>
         </label>)}
       </ReferenceSection>}
-      <ReferenceSection title={t('批注')} selected={ids.size} total={available.length} className="chat-annotation-section">
-        <input className="chat-annotation-search" aria-label={t('搜索原文、问题或笔记')} placeholder={t('搜索原文、问题或笔记')} value={query} onChange={event => {
-          setQuery(event.target.value); setSearchCollapsed(new Set()); setPage(0);
-        }} />
-        <div className="chat-annotation-list">
-          {!filtered.length && <p className="chat-annotation-empty">{t(available.length ? '没有匹配的批注。' : '还没有已保存的批注，可先在原文中提问或写笔记。')}</p>}
-          {filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map(branch =>
-            <AnnotationReferenceItem key={branch.id} branch={branch} tree={tree} depth={0} />)}
-        </div>
-        {pages > 1 && <nav className="chat-annotation-pagination" aria-label={t('批注列表翻页')}><button type="button" className="secondary-button" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>{t('上一页')}</button><span>{currentPage + 1} / {pages}</span><button type="button" className="secondary-button" disabled={currentPage >= pages - 1} onClick={() => setPage(currentPage + 1)}>{t('下一页')}</button></nav>}
-        {error && <p role="alert" className="recovery-message">{t(error)}</p>}
-      </ReferenceSection>
-    </div>
-    <footer className="chat-annotation-picker-actions">
-      <div className="chat-annotation-picked" aria-live="polite">
-        {!!files?.length && <span>{t('已选 {0} 份文件', [documents.length])}</span>}
-        {!!researchSources?.length && <span>{t('已选 {0} 份在线资料', [sources.length])}</span>}
-        <span>{t('已选 {0} 条批注', [ids.size])}</span>
-      </div>
-      <div className="chat-annotation-confirm">
-        <button type="button" className="secondary-button" onClick={onClose}>{t('取消')}</button>
-        <button type="button" className="primary-button" {...confirmShortcut} onClick={() => onApply([...ids].filter(id => available.some(annotation => annotation.id === id)), documents, sources.filter(id => researchSources?.some(source => source.id === id)))}>{t(hasSources ? '引用所选资料' : '引用所选批注')}</button>
-      </div>
-    </footer>
+      <AnnotationSelectionTree choices={available} ids={ids} setIds={setIds} sources={sourcesForTree}
+        startId={focusReference ? [...initial].find(([,ref])=>annotationSnapshotKey(ref)===focusReference)?.[0] : undefined} sourceLabel={choice=>annotationSourceLabel(source,choice.annotation)} />
+      {[...initial].filter(([id])=>!availableIds.has(id)).map(([id,ref],i)=>{
+        const value=ref.subAnnotation ?? ref;
+        return <MaterialPreviewRow key={id} title={value.question || value.note || ref.quote} source={t('已选快照')+' · '+ref.label}
+          content={formatAnnotationReference(ref,i)} checked={ids.has(id)} onChange={checked=>setIds(prev=>checkedIds(prev,[id],checked))}/>;
+      })}
+  </MaterialPickerDialog>;
+}
+
+export function MaterialPickerDialog({title,onClose,action,onApply,selectedCount,onClear,footerOption,error,children}:{
+  title:string; onClose:()=>void; action:string; onApply:()=>void; selectedCount:number; onClear:()=>void;
+  footerOption?:ReactNode; error?:string; children:ReactNode;
+}) {
+  const dialog=useRef<HTMLDialogElement>(null), label=useId();
+  useEffect(()=>{dialog.current?.showModal();},[]);
+  return <dialog ref={dialog} className="settings-dialog chat-annotation-picker" aria-labelledby={label} onCancel={event=>{event.preventDefault();onClose();}}>
+    <header className="dialog-header"><h2 id={label}>{title}</h2><button type="button" className="icon-button" aria-label={t('关闭批注选择')} onClick={onClose}><X size={19}/></button></header>
+    <div className="chat-annotation-picker-body">{children}</div>
+    {error && <p className="recovery-message" role="alert">{t(error)}</p>}
+    <footer className="chat-annotation-picker-actions"><div className="chat-annotation-picked"><span aria-live="polite">{t('已选 {0} 项资料',[selectedCount])}</span>
+        <button type="button" className="picker-clear" disabled={!selectedCount} onClick={onClear}>{t('清空选择')}</button></div>
+      {footerOption}
+      <div className="chat-annotation-confirm"><button type="button" className="secondary-button" onClick={onClose}>{t('取消')}</button>
+        <button type="button" className="primary-button" {...confirmShortcut} onClick={onApply}>{action}</button></div></footer>
   </dialog>;
 }
 
-function ReferenceSection({ title, selected, total, className, initiallyOpen = true, children }: {
+// Reveal the start of a newly opened answer without scrolling past its question.
+function revealPreview(button: HTMLButtonElement) {
+  requestAnimationFrame(() => {
+    const body = button.closest<HTMLElement>('.chat-annotation-picker-body');
+    const preview = button.ownerDocument.getElementById(button.getAttribute('aria-controls') ?? '');
+    if (!body || !preview || !body.contains(preview)) return;
+    const bounds = body.getBoundingClientRect(), answer = preview.getBoundingClientRect();
+    const tools = button.closest('.chat-annotation-section')?.querySelector('.chat-annotation-tools');
+    const top = Math.max(bounds.top, tools?.getBoundingClientRect().bottom ?? bounds.top);
+    const end = Math.min(answer.bottom, answer.top + Math.min(180,bounds.height/2));
+    const shift = Math.min(end-bounds.bottom, button.getBoundingClientRect().top-top);
+    if (shift > 0) body.scrollTop += shift;
+  });
+}
+
+export function MaterialPreviewRow({title,source,content,checked,onChange,actions,starred}: {
+  title:string; source:string; content:string; checked:boolean; onChange:(checked:boolean)=>void; actions?:ReactNode; starred?:boolean;
+}) {
+  const [open,setOpen] = useState(false), id=useId();
+  const summary = textPreview(title.trim(), 240).replace(/\s+/gu, ' ');
+  return <div className="picker-material-row">
+    <input type="checkbox" checked={checked} aria-label={summary} onChange={e=>onChange(e.currentTarget.checked)}/>
+    <button type="button" className="picker-material-title" aria-expanded={open} aria-controls={open?id:undefined}
+      title={summary} onClick={event=>{setOpen(!open);if (!open) revealPreview(event.currentTarget);}}><AnnotationStar active={starred}/><span>{summary}</span></button>
+    {open && <div className="annotation-row-preview" id={id}>
+      <small className="annotation-preview-source">{source}</small>
+      <MathMarkdown referencePreview>{content}</MathMarkdown>{actions}
+    </div>}
+  </div>;
+}
+
+export function checkedIds(previous:ReadonlySet<string>,keys:readonly string[],checked:boolean) {
+  const next=new Set(previous);
+  for (const id of keys) {if (checked) next.add(id);else next.delete(id);}
+  return next;
+}
+
+function flatten(roots:readonly AnnotationReferenceBranch[]) {
+  const nodes=[...roots];
+  for (let i=0;i<nodes.length;i++) for (const child of nodes[i].children) nodes.push(child);
+  return nodes;
+}
+
+export function AnnotationSelectionTree({choices, ids, setIds, sources, startId, sourceLabel, filter}: {
+  choices: AnnotationChoice[]; ids: ReadonlySet<string>; setIds: React.Dispatch<React.SetStateAction<Set<string>>>;
+  sources: Conversation[]; startId?: string; sourceLabel: (row: AnnotationChoice) => string;
+  filter?: {query:string; onlyStarred:boolean};
+}) {
+  const roots = useMemo(() => annotationReferenceBranches(choices, sources), [choices, sources]);
+  const rows = useMemo(() => flatten(roots), [roots]);
+  const byId = useMemo(() => new Map(rows.map(row => [row.id, row])), [rows]);
+  const [origin] = useState(() => startId && byId.has(startId) ? startId : [...ids].find(id => byId.has(id)));
+  const [expanded, setExpanded] = useState(() => {
+    const open = new Set<string>();
+    for (const id of ids) {
+      let parent = byId.get(id)?.parentId;
+      while (parent && !open.has(parent)) { open.add(parent); parent = byId.get(parent)?.parentId; }
+    }
+    if (origin && byId.get(origin)?.children.length) open.add(origin);
+    return open;
+  });
+  const [previews, setPreviews] = useState(new Set<string>());
+  const [localQuery, setQuery] = useState(''), [searchClosed, setSearchClosed] = useState(new Set<string>());
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!origin) return;
+    const frame = requestAnimationFrame(() => {
+      const row = list.current?.querySelector<HTMLElement>('[data-origin]');
+      const body = row?.closest<HTMLElement>('.chat-annotation-picker-body');
+      if (!row || !body) return;
+      const bounds = body.getBoundingClientRect(), target = row.getBoundingClientRect();
+      const head = list.current?.previousElementSibling?.getBoundingClientRect().height ?? 0;
+      if (target.top < bounds.top + head || target.bottom > bounds.bottom) {
+        body.scrollTop += target.top - bounds.top - (bounds.height + head - target.height) / 2;
+      }
+      row.querySelector<HTMLButtonElement>('.annotation-row-title')?.focus({preventScroll:true});
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [origin]);
+
+  const [localStarred,setOnlyStarred]=useState(false);
+  const query=filter?.query ?? localQuery, onlyStarred=filter?.onlyStarred ?? localStarred;
+  useEffect(()=>setSearchClosed(new Set()),[query,onlyStarred]);
+  const filtered = useMemo(() => searchAnnotationReferenceBranches(roots, query,onlyStarred), [roots, query,onlyStarred]);
+  const visibleRows=useMemo(()=>onlyStarred?flatten(filtered):rows,[onlyStarred,filtered,rows]);
+  const visibleById=useMemo(()=>onlyStarred?new Map(visibleRows.map(row=>[row.id,row])):byId,[onlyStarred,visibleRows,byId]);
+  const searching = !!query.trim() || onlyStarred;
+  const branches = useMemo(() => rows.filter(row => row.children.length).map(row => row.id), [rows]);
+  const selectedInBranch = useMemo(() => {
+    const full = new Set<string>();
+    for (let i = visibleRows.length - 1; i >= 0; i--) {
+      const row = visibleRows[i];
+      if ((row.unavailable || ids.has(row.id)) && row.children.every(child => full.has(child.id))) full.add(row.id);
+    }
+    return full;
+  }, [visibleRows, ids]);
+  const tree: ReferenceTreeControls = {
+    ids, previews, origin, sourceLabel, byId:visibleById, selectedInBranch,
+    open: id => searching ? !searchClosed.has(id) : expanded.has(id),
+    toggle: id => setIds(prev => checkedIds(prev, [id], !prev.has(id))),
+    togglePreview: id => setPreviews(prev => checkedIds(prev, [id], !prev.has(id))),
+    toggleBranch: id => (searching ? setSearchClosed : setExpanded)(prev => checkedIds(prev, [id], !prev.has(id))),
+    selectBranch: id => {
+      const members = flatten([visibleById.get(id)!]).filter(row => !row.unavailable).map(row => row.id);
+      setIds(prev => checkedIds(prev, members, !members.every(key => prev.has(key))));
+    },
+  };
+  function expandAll() {
+    setExpanded(new Set(branches));
+    setSearchClosed(new Set());
+  }
+  function collapseAll() {
+    setExpanded(new Set());
+    setSearchClosed(new Set(branches));
+    setPreviews(new Set());
+  }
+  const total = choices.filter(row => !row.unavailable);
+  return <ReferenceSection title={t('批注')} selected={total.filter(row => ids.has(row.id)).length} total={total.length} className="chat-annotation-section">
+    <div className="chat-annotation-tools">
+      {!filter && <><input type="search" className="chat-annotation-search" aria-label={t('搜索批注内容')} placeholder={t('搜索批注内容')} value={query}
+        onChange={e => { setQuery(e.target.value); }} />
+      <button type="button" aria-pressed={onlyStarred} onClick={()=>{setOnlyStarred(!onlyStarred);}}>{t('仅看重点')}</button></>}
+      <button type="button" disabled={!branches.length} onClick={expandAll}>{t('全部展开')}</button>
+      <button type="button" disabled={!previews.size && !branches.length} onClick={collapseAll}>{t('全部折叠')}</button>
+    </div>
+    <ul className="chat-annotation-list" ref={list}>
+      {filtered.map(branch => <AnnotationReferenceItem key={branch.id} branch={branch} tree={tree} depth={0}/>)}
+    </ul>
+    {!filtered.length && <p className="chat-annotation-empty">{t(choices.length ? '没有匹配的批注。' : '还没有已保存的批注，可先在原文中提问或写笔记。')}</p>}
+  </ReferenceSection>;
+}
+
+
+export function ReferenceSection({ title, selected, total, className, initiallyOpen = true, children }: {
   title: string; selected: number; total: number; className: string; initiallyOpen?: boolean; children: ReactNode;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
@@ -110,62 +238,66 @@ function ReferenceSection({ title, selected, total, className, initiallyOpen = t
 }
 
 interface ReferenceTreeControls {
-  conversation: Conversation;
   ids: ReadonlySet<string>;
+  previews: ReadonlySet<string>;
+  selectedInBranch: ReadonlySet<string>;
+  byId: ReadonlyMap<string, AnnotationReferenceBranch>;
+  origin?: string;
+  sourceLabel: (choice: AnnotationChoice) => string;
   open: (id: string) => boolean;
   toggle: (id: string) => void;
+  togglePreview: (id: string) => void;
   toggleBranch: (id: string) => void;
+  selectBranch: (id: string) => void;
 }
 
 function AnnotationReferenceItem({ branch, tree, depth }: { branch: AnnotationReferenceBranch; tree: ReferenceTreeControls; depth: number }) {
-  const childrenId = useId();
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const { id, annotation, child, children } = branch;
-  const open = !!children.length && tree.open(id);
-  const source = depth ? '' : annotationSourceLabel(tree.conversation, annotation);
-  const quote = child?.quotedText ?? annotation.quote;
-  const note = child ? child.note : annotation.note;
-  const description = note ?? child?.question ?? annotation.question;
-  return <div className="chat-annotation-branch" data-reference-id={id}>
-    <div className="chat-annotation-row" style={{ '--branch-depth': Math.min(depth, 4) } as CSSProperties}>
-      <label className="chat-annotation-choice">
-        <input type="checkbox" checked={tree.ids.has(id)} onChange={() => tree.toggle(id)} aria-label={t('选择批注：{0}', [quote.slice(0, 80)])} />
-        <span>
-          {!depth && <small title={source}>{source === 'AI 回答' ? t('AI 回答') : source} · {t(note !== undefined ? '笔记' : 'AI 问答')}</small>}
-          {depth > 0 && note !== undefined && <small>{t('笔记')}</small>}
-          <strong>{quote.slice(0, 240)}</strong>
-          {description && <span>{description.slice(0, 240)}</span>}
-        </span>
-      </label>
-      {!!children.length && <button type="button" className="chat-annotation-branch-toggle" aria-expanded={open} aria-controls={childrenId}
-        aria-label={t(open ? '收起子批注' : '展开子批注')} title={t(open ? '收起子批注' : '展开子批注')} onClick={() => tree.toggleBranch(id)}>
-        {children.length}<ChevronDown size={14} aria-hidden="true" />
+  const controlId = useId();
+  const {id, children} = branch, value = choiceContent(branch);
+  const title = (value.kind === 'note' ? value.answer : value.question).trim()
+    || branch.child?.quotedText || branch.annotation.quote || t('仅显示下级');
+  const summary = textPreview(title, 240).replace(/\s+/gu, ' ');
+  const open = !!children.length && tree.open(id), preview = tree.previews.has(id);
+  const hasBranch = !!tree.byId.get(id)?.children.length, full = tree.selectedInBranch.has(id);
+  const disclosure = t(open ? '收起子批注' : '展开子批注'), branchAction = t(full ? '取消整支' : '选择整支');
+  const source = preview ? tree.sourceLabel(branch) : '';
+  return <li className="chat-annotation-branch" data-reference-id={id} style={{'--branch-depth':Math.min(depth, 5)} as CSSProperties}>
+    <div className="chat-annotation-row" data-origin={id === tree.origin || undefined}>
+      {children.length > 0 && <button type="button" className="annotation-tree-disclosure" onClick={() => tree.toggleBranch(id)}
+        aria-expanded={open} aria-controls={open ? controlId+'-children' : undefined} aria-label={disclosure+' · '+summary} title={disclosure}>
+        <ChevronRight size={14} aria-hidden="true"/>
       </button>}
+      <input className="annotation-row-check" type="checkbox" checked={tree.ids.has(id)} disabled={branch.unavailable}
+        onChange={() => tree.toggle(id)} aria-label={t('选择批注：{0}', [summary])}/>
+      {branch.unavailable ? <span className="annotation-row-title" title={t('仅显示下级')}>{summary}</span>
+        : <button type="button" className="annotation-row-title" aria-expanded={preview} aria-controls={preview ? controlId+'-preview' : undefined}
+          title={summary} onClick={event => {
+            tree.togglePreview(id);
+            if (!preview) revealPreview(event.currentTarget);
+          }}>
+          {branch.revision && <History size={13} role="img" aria-label={t('历史版本')}><title>{t('历史版本')}</title></History>}
+          <AnnotationStar active={(branch.turn ?? branch.child ?? branch.annotation).starred}/><span>{summary}</span>
+        </button>}
+      {hasBranch && <button type="button" className="branch-select" onClick={() => tree.selectBranch(id)} aria-pressed={full}
+        aria-label={branchAction+' · '+summary} title={branchAction}><ListTree size={15} aria-hidden="true"/></button>}
     </div>
-    {!!children.length && <div id={childrenId} className="chat-annotation-children" hidden={!open}>
-      {open && children.slice(0, visibleCount).map(node => <AnnotationReferenceItem key={node.id} branch={node} tree={tree} depth={depth + 1} />)}
-      {open && children.length > visibleCount && <button type="button" className="chat-annotation-more secondary-button" onClick={() => setVisibleCount(count => count + PAGE_SIZE)}>{t('显示更多')}</button>}
+    {preview && <div className="annotation-row-preview" id={controlId+'-preview'}>
+      {source && source !== 'AI 回答' && <small className="annotation-preview-source">{source}</small>}
+      <MathMarkdown referencePreview>{value.kind === 'note' ? value.answer : [value.question,value.answer].filter(Boolean).join('\n\n')}</MathMarkdown>
     </div>}
-  </div>;
+    {open && <ul className="chat-annotation-children" id={controlId+'-children'}>
+      {children.map(child => <AnnotationReferenceItem key={child.id} branch={child} tree={tree} depth={depth+1}/>)}
+    </ul>}
+  </li>;
 }
+
 
 export function ChatAnnotationReferences({ references }: { references: AnnotationReference[] }) {
   useLocale(); const [open, setOpen] = useState(false);
   return <details className="chat-annotation-references" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><MessageSquareQuote size={13} />{t('主动引用 {0} 条批注', [references.length])}<ChevronDown className="chat-annotation-disclosure" size={13} aria-hidden="true" /></summary>
-    {open && <div>{references.map(reference => <article key={reference.subAnnotation?.id ?? reference.annotationId}>
-      <small>{reference.label === 'AI 回答' ? t('AI 回答') : reference.label}</small><blockquote>{reference.quote}</blockquote>
-      {reference.mode === 'note' ? <p>{reference.note}</p> : !reference.subAnnotation?.path && <><strong>{reference.question}</strong><p>{reference.answer}</p></>}
-      {reference.followUps?.map((turn, index) => <div key={index}><strong>{turn.question}</strong><MathMarkdown>{turn.answer}</MathMarkdown></div>)}
-      {reference.subAnnotation && <div className="chat-sub-annotation-reference">
-        <small>{t('子批注')}{reference.subAnnotation.path?.length ? ' · ' + reference.subAnnotation.path.join(' / ') : ''}</small>
-        <blockquote><MathMarkdown>{reference.subAnnotation.quotedText}</MathMarkdown></blockquote>
-        {reference.subAnnotation.note !== undefined ? <p className="chat-sub-annotation-note">{reference.subAnnotation.note}</p>
-          : <><strong>{reference.subAnnotation.question}</strong><MathMarkdown>{reference.subAnnotation.answer}</MathMarkdown></>}
-        {reference.subAnnotation.followUps?.map((turn, index) => <div key={index}>
-          <strong>{turn.question}</strong><MathMarkdown>{turn.answer}</MathMarkdown>
-        </div>)}
-      </div>}
+    {open && <div>{references.map((reference,index)=><article key={annotationSnapshotKey(reference)}>
+      <MathMarkdown>{formatAnnotationReference(reference,index)}</MathMarkdown>
     </article>)}</div>}
   </details>;
 }

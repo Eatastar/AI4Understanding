@@ -14,8 +14,9 @@ const NETWORK_CODES = new Set([
   'ERR_CONNECTION_TIMED_OUT', 'ERR_CONNECTION_REFUSED', 'ERR_CONNECTION_RESET',
   'ERR_INTERNET_DISCONNECTED', 'ERR_NETWORK_CHANGED', 'ERR_CERT_AUTHORITY_INVALID',
   'ERR_CERT_DATE_INVALID', 'ERR_SSL_PROTOCOL_ERROR', 'ERR_FAILED',
+  'ERR_INCOMPLETE_CHUNKED_ENCODING', 'ERR_CONTENT_LENGTH_MISMATCH', 'ERR_HTTP2_PROTOCOL_ERROR', 'ERR_CONNECTION_CLOSED',
 ]);
-const LOCAL_CODES = new Set(['output_limit', 'stream_incomplete', 'missing_stream', 'model_incomplete', 'empty_response', 'invalid_stream_event', 'invalid_stream_encoding', 'stream_event_too_large', 'upstream_http_error', 'upstream_stream_error', 'content_filtered']);
+const LOCAL_CODES = new Set(['output_limit', 'stream_read_failed', 'response_processing_failed', 'stream_incomplete', 'missing_stream', 'model_incomplete', 'empty_response', 'invalid_stream_event', 'invalid_stream_encoding', 'stream_event_too_large', 'upstream_http_error', 'upstream_stream_error', 'content_filtered']);
 
 function parsedBody(error) {
   if (error?.upstreamError && typeof error.upstreamError === 'object') return error.upstreamError;

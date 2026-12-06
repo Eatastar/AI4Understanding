@@ -1,10 +1,77 @@
-import { nearestPdfTextBox, pdfCaretOffsets, pdfHighlightBoxes } from '../domain/pdf-selection';
+import { nearestPdfTextBox, pdfCaretOffsets, pdfHighlightBoxes, pdfImageBoxes } from '../domain/pdf-selection';
 import type { PdfTextBox } from '../domain/pdf-selection';
 
-/** The reader and its excerpts paint the same browser selection rectangles. */
-export function measurePdfRanges(stage: HTMLElement, ranges: readonly Range[], bounds = stage.getBoundingClientRect()): PdfTextBox[] {
-  const rotation = stage.querySelector<HTMLElement>('.document-text-layer')?.dataset.mainRotation;
-  return pdfHighlightBoxes(ranges.flatMap(range => [...range.getClientRects()]), bounds, rotation === '90' || rotation === '270');
+const inlineImages = new WeakMap<HTMLElement, PdfTextBox[]>();
+export function setPdfHighlightImages(layer: HTMLElement, corners: ArrayLike<number> | null | undefined) {
+  if (corners?.length) inlineImages.set(layer, pdfImageBoxes(corners));
+}
+
+const localBox = (box: PdfTextBox, page: DOMRect): PdfTextBox => ({
+  left: box.left - page.left, right: box.right - page.left, top: box.top - page.top, bottom: box.bottom - page.top,
+});
+
+type Axis = 'horizontal' | 'vertical' | 'oblique';
+interface PageRun { node: Text; axis: Axis; box: PdfTextBox }
+const runCache = new WeakMap<HTMLElement, { width: number; height: number; runs: PageRun[] }>();
+
+function pageRuns(layer: HTMLElement, bounds: DOMRect): PageRun[] {
+  const cached = runCache.get(layer);
+  if (cached && cached.width === bounds.width && cached.height === bounds.height) return cached.runs;
+  const pageAngle = Number(layer.dataset.mainRotation) || 0;
+  const runs: PageRun[] = [];
+  for (const span of layer.querySelectorAll<HTMLElement>('span[role="presentation"]')) {
+    const node = span.firstChild;
+    if (node?.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+    const angle = (pageAngle + (parseFloat(span.style.getPropertyValue('--rotate')) || 0)) % 180;
+    const axis = Math.abs(angle) === 90 ? 'vertical' : angle === 0 ? 'horizontal' : 'oblique';
+    runs.push({ node: node as Text, axis, box: localBox(span.getBoundingClientRect(), bounds) });
+  }
+  runCache.set(layer, { width: bounds.width, height: bounds.height, runs });
+  return runs;
+}
+
+/** Keep actual character offsets at both ends. A multi-element DOM Range also
+ * reports enclosing spans, BRs and synthesized, sometimes column-wide spaces. */
+export function measurePdfRanges(stage: HTMLElement, ranges: readonly Range[], bounds = stage.getBoundingClientRect(),
+  rows?: { horizontal: PdfTextBox[]; vertical: PdfTextBox[] }): PdfTextBox[] {
+  const layer = stage.querySelector<HTMLElement>('.document-text-layer');
+  if (!layer || !ranges.length || !bounds.width || !bounds.height) return [];
+  const runs = pageRuns(layer, bounds);
+  const piece = stage.ownerDocument.createRange();
+  const page = { left: 0, top: 0, right: bounds.width, bottom: bounds.height };
+  const images = inlineImages.get(layer)?.map(b => ({ left: b.left * bounds.width, right: b.right * bounds.width,
+    top: b.top * bounds.height, bottom: b.bottom * bounds.height }));
+  const result: PdfTextBox[] = [];
+  for (const selection of ranges) {
+    if (selection.collapsed) continue;
+    const excluded: PdfTextBox[] = [], horizontal: PdfTextBox[] = [], vertical: PdfTextBox[] = [];
+    for (const { node, axis, box } of runs) {
+      if (!selection.intersectsNode(node)) { excluded.push(box); continue; }
+      const start = node === selection.startContainer ? selection.startOffset : 0;
+      const end = node === selection.endContainer ? selection.endOffset : node.length;
+      if (start === end) { excluded.push(box); continue; }
+      for (const match of node.data.slice(start, end).matchAll(/\S+/gu)) {
+        const first = start + match.index;
+        piece.setStart(node, first); piece.setEnd(node, first + match[0].length);
+        for (const rect of piece.getClientRects()) {
+          const b = localBox(rect, bounds);
+          if (axis === 'oblique') result.push(...pdfHighlightBoxes([b], page));
+          else (axis === 'vertical' ? vertical : horizontal).push(b);
+        }
+      }
+      for (const [from, to] of [[0, start], [end, node.length]]) {
+        if (to <= from || !node.data.slice(from, to).trim()) continue;
+        piece.setStart(node, from); piece.setEnd(node, to);
+        for (const rect of piece.getClientRects()) excluded.push(localBox(rect, bounds));
+      }
+    }
+    const across = pdfHighlightBoxes(horizontal, page, false, excluded, images);
+    const down = pdfHighlightBoxes(vertical, page, true, excluded, images);
+    rows?.horizontal.push(...across);
+    rows?.vertical.push(...down);
+    result.push(...across, ...down);
+  }
+  return result;
 }
 
 interface Caret { node: Text; offset: number }

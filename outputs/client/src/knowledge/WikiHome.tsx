@@ -1,12 +1,12 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { ArrowUpRight, Plus, Search } from 'lucide-react';
+import { ArrowUpRight, Plus, Search, Trash2 } from 'lucide-react';
 import { getLocale, t } from '../i18n/locale';
 import { wikiText } from './wiki-document';
 import { textPreview } from '../domain/text-preview';
 import type { WikiRecord } from './wiki-types';
 
-export function WikiHome({ records, onCreate, onOpen, choosing }:  {
-  choosing?: boolean; records: readonly WikiRecord[]; onCreate: () => void; onOpen: (id: string) => void;
+export function WikiHome({ records, onCreate, onOpen, onDelete }:  {
+  records: readonly WikiRecord[]; onCreate: () => void; onOpen: (id: string) => void; onDelete: (id:string)=>void;
 }) {
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('');
@@ -26,7 +26,7 @@ export function WikiHome({ records, onCreate, onOpen, choosing }:  {
   const shown = index.filter(item => (!domain || item.page.domains.includes(domain)) && (!needle || item.search.includes(needle)));
   const date = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' });
   return <section className="wiki-home wiki-column" aria-labelledby="wiki-home-title">
-    <header className="wiki-home-heading"><h1 id="wiki-home-title">{t(choosing ? '选择要整理到的 Wiki 条目' : '个人知识库')}</h1>
+    <header className="wiki-home-heading"><h1 id="wiki-home-title">{t('个人知识库')}</h1>
       <button type="button" className="wiki-action wiki-action-primary" onClick={onCreate}><Plus size={17} />{t('新建条目')}</button>
     </header>
     <label className="wiki-search"><Search size={18} aria-hidden="true" />
@@ -41,7 +41,7 @@ export function WikiHome({ records, onCreate, onOpen, choosing }:  {
     <section className="wiki-recent" aria-labelledby="wiki-recent-title">
       <h2 id="wiki-recent-title">{t(needle || domain ? '匹配条目' : '最近编辑')}</h2>
       {!shown.length && <p className="wiki-muted">{t(records.length ? '没有匹配的条目。' : '还没有知识库条目。')}</p>}
-      {shown.map(({ page, preview }) => <button type="button" className="wiki-entry-row" onClick={() => onOpen(page.id)} key={page.id}>
+      {shown.map(({ page, preview }) => <div className="wiki-entry-actions" key={page.id}><button type="button" className="wiki-entry-row" onClick={() => onOpen(page.id)}>
         <span className="wiki-entry-row-copy">
           <strong>{page.title}</strong>
           {preview && <span>{preview}</span>}
@@ -49,7 +49,8 @@ export function WikiHome({ records, onCreate, onOpen, choosing }:  {
         </span>
         <time dateTime={new Date(page.updatedAt).toISOString()}>{date.format(page.updatedAt)}</time>
         <ArrowUpRight size={15} aria-hidden="true" />
-      </button>)}
+      </button><button type="button" className="wiki-action" title={t('删除条目')} aria-label={t('删除条目「{0}」',[page.title])}
+        onClick={()=>onDelete(page.id)}><Trash2 size={15}/></button></div>)}
     </section>
   </section>;
 }

@@ -1,3 +1,4 @@
+import { AnnotationStar } from './AnnotationStar';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -20,7 +21,8 @@ interface Props {
 export function ReaderNavigation({ open, source, annotations, pageIndex, outline, outlineLoading, outlineError, outlineTruncated, onOutline, onClose, onPage, onSearch, onClearSearch, onAnnotation }: Props) {
   useLocale();
   const id = useId();
-  const batchToWiki = useContext(AnnotationActions)?.batchToWiki;
+  const actions=useContext(AnnotationActions),batchToWiki=actions?.batchToWiki;
+  const [onlyStarred,setOnlyStarred]=useState(false);
   const [picking,setPicking] = useState(false);
   const [picked,setPicked] = useState<Map<string,ExchangeSelection>>(new Map());
   useEffect(()=>{setPicking(false);setPicked(new Map());},[source.id]);
@@ -46,7 +48,7 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
     return () => controller.abort();
   }, [source.pages, settledQuery, open, tab]);
   const notes = useMemo(() => documentNotes(source, annotations), [source, annotations]);
-  const filteredNotes = useMemo(() => filterDocumentNotes(notes, noteKind, notePage ? Number(notePage) : null, noteQuery), [notes, noteKind, notePage, noteQuery]);
+  const filteredNotes = useMemo(() => filterDocumentNotes(notes, noteKind, notePage ? Number(notePage) : null, noteQuery).filter(n=>!onlyStarred || exchangeChoices(n.annotation).some(e=>e.starred)), [notes, noteKind, notePage, noteQuery,onlyStarred]);
   useEffect(() => setNoteLimit(100), [noteKind, notePage, noteQuery]);
   const current = result.hits.findIndex(hit => hit.key === selectedHit);
   const searching = query !== settledQuery || searchBusy || Boolean(query.trim() && completedQuery !== settledQuery);
@@ -85,9 +87,10 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
       {tab === 'notes' && <>
         {batchToWiki && notes.length > 0 && <div className="wiki-form-actions">
           <button type="button" className="document-tool-button" onClick={()=>{setPicking(!picking);setPicked(new Map());}}>{t(picking?'取消':'批量整理到 Wiki')}</button>
-          {picking && <button type="button" className="document-tool-button" disabled={!picked.size} onClick={()=>batchToWiki(source,[...picked.values()])}>{t('选择 Wiki 条目')} ({picked.size})</button>}
+          {picking && <button type="button" className="document-tool-button" disabled={!picked.size} onClick={()=>batchToWiki(source,[...picked.values()])}>{t('整理到 Wiki')} ({picked.size})</button>}
         </div>}
         <div className="reader-note-filters">
+          <button type="button" className="document-tool-button" aria-pressed={onlyStarred} onClick={()=>setOnlyStarred(!onlyStarred)}>{t('仅看重点')}</button>
           <label>{t('类型')}
             <NativeSelect wrapperClassName="reader-note-select" aria-label={t('批注类型筛选')} value={noteKind} onChange={event => setNoteKind(event.target.value as typeof noteKind)}>
               <option value="all">{t('全部批注')}</option><option value="ask">{t('询问 AI')}</option><option value="note">{t('普通批注')}</option>
@@ -104,12 +107,14 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
         <p className="reader-navigation-help" aria-live="polite">{t("共 {0} 条，点击回到原文并打开批注。", [filteredNotes.length])}</p>
         <ol className="reader-note-results">{filteredNotes.slice(0, noteLimit).map(({ annotation: a, pageIndex: page, pageNumber }) => <li key={a.id}><button type="button" onClick={() => onAnnotation(a.id, page)} style={{ borderInlineStartColor: a.color }}>
           <small>{t(ebook ? '第 {0} 章 · {1}' : '第 {0} 页 · {1}', [pageNumber, a.mode === 'note' ? t("普通批注") : t("询问 AI")])}{a.status === 'generating' || a.reask?.status === 'generating' ? t(" · 回答中") : a.status === 'draft' ? t(" · 草稿") : ''}</small>
-          <strong>{(a.mode === 'note' ? a.note : a.question)?.trim().slice(0, 100) || (a.mode === 'note' ? t("未完成的批注") : t("未完成的询问"))}</strong><span className="reader-note-quote">{a.quote.slice(0, 120)}</span>
-        </button>{picking && exchangeChoices(a).map(item=><label className="reader-exchange-choice" key={item.id}>
+          <strong><AnnotationStar active={a.starred}/>{(a.mode === 'note' ? a.note : a.question)?.trim().slice(0, 100) || (a.mode === 'note' ? t("未完成的批注") : t("未完成的询问"))}</strong><span className="reader-note-quote">{a.quote.slice(0, 120)}</span>
+        </button>{(picking || onlyStarred) && exchangeChoices(a).filter(item=>!onlyStarred || item.starred).map(item=><div className="reader-exchange-choice" key={item.id}>
+          <label>{picking &&
           <input type="checkbox" checked={picked.has(item.id)} onChange={event=>{const next = new Map(picked);
-            if (event.target.checked) next.set(item.id,item.selection); else next.delete(item.id); setPicked(next);}}/>
-          <span>{item.selection.turnId ? t('追问') : item.selection.childId ? t('子批注') : t('一级批注')} · {item.label.slice(0,120)}</span>
-        </label>)}</li>)}</ol>
+            if (event.target.checked) next.set(item.id,item.selection); else next.delete(item.id); setPicked(next);}}/>}
+          <span>{item.selection.turnId ? t('追问') : item.selection.childId ? t('子批注') : t('一级批注')} · {item.label.slice(0,120)}</span></label>
+          <AnnotationStar active={item.starred} onToggle={actions?.toggleStar?()=>actions.toggleStar?.(a,item.selection.childId,item.selection.turnId):undefined}/>
+        </div>)}</li>)}</ol>
         {!filteredNotes.length && <p className="reader-navigation-empty">{notes.length ? t("没有符合筛选条件的批注。") : t("这份文件还没有批注。划选原文即可添加。")}</p>}
         {filteredNotes.length > noteLimit && <button type="button" className="document-tool-button" onClick={() => setNoteLimit(value => value + 100)}>{t("继续显示批注")}</button>}
       </>}

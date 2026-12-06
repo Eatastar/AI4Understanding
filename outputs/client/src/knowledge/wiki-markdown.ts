@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
-import { Slice } from '@tiptap/pm/model';
+import { Slice, type Node as DocNode } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
 import type { EditorView } from '@tiptap/pm/view';
 import { unified } from 'unified';
@@ -155,6 +155,13 @@ export function restoreClipboardMath(html: string, document: Document): string {
   return template.innerHTML;
 }
 
+export function wikiContentSlice(parsed: DocNode) {
+  parsed.check();
+  const start = parsed.firstChild?.type.name === 'paragraph' ? 1 : 0;
+  const end = parsed.lastChild?.type.name === 'paragraph' ? 1 : 0;
+  return new Slice(parsed.content, start, end);
+}
+
 export function pasteWikiMarkdown(view: EditorView, event: ClipboardEvent): boolean {
   const clipboard = event.clipboardData;
   if (!view.editable || !clipboard || view.state.selection.$from.parent.type.spec.code) return false;
@@ -167,10 +174,7 @@ export function pasteWikiMarkdown(view: EditorView, event: ClipboardEvent): bool
     const content = wikiMarkdownContent(markdown || clipboard.getData('text/plain'), Boolean(markdown));
     if (!content) return false;
     const parsed = state.schema.nodeFromJSON(content);
-    parsed.check();
-    const start = parsed.firstChild?.type.name === 'paragraph' ? 1 : 0;
-    const end = parsed.lastChild?.type.name === 'paragraph' ? 1 : 0;
-    const slice = new Slice(parsed.content, start, end);
+    const slice = wikiContentSlice(parsed);
     transaction = closeHistory(state.tr.replaceSelection(slice)).setMeta('paste', true).setMeta('uiEvent', 'paste');
   } catch {
     return false; // Preserve native paste if the document cannot accept the conversion.

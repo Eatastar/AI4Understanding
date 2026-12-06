@@ -34,7 +34,7 @@ function installDesktopBridge({ ipcMain, window, isLocalPage, backupStore, knowl
     if (!trusted(event)) throw new Error('此页面无法访问本机知识库。');
     return knowledgeStore[action](value);
   });
-  const wikiActions = wikiStore ? ['list', 'save', 'history', 'revision', 'restore', 'exportHistory', 'importHistory'] : [];
+  const wikiActions = wikiStore ? ['list', 'save', 'history', 'revision', 'restore', 'exportHistory', 'importHistory', 'listTrash', 'trash', 'recoverTrash', 'purgeTrash'] : [];
   for (const action of wikiActions) ipcMain.handle(`learn:wiki-${action}`, (event, value) => {
     if (!trusted(event)) throw new Error('此页面无法访问个人知识库。');
     if (action === 'exportHistory' && value?.includeCards === true) return wikiStore.snapshotWithCards(() => knowledgeStore.list());

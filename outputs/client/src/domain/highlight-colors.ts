@@ -21,6 +21,11 @@ export function changeAnnotationColor(conversation: Conversation, id: string, va
   const color = normalizeHighlightColor(value);
   if (annotation.color === color) return conversation;
   const updatedAt = Date.now();
+  const pdfText = !annotation.figure && conversation.documents?.some(file => file.kind === 'pdf'
+    && file.pages.some(page => page.messageId === annotation.messageId && page.versionId === annotation.versionId));
   const groupId = annotationGroupId(annotation);
-  return { ...conversation, updatedAt, annotations: conversation.annotations.map(item => annotationGroupId(item) === groupId ? { ...item, color, updatedAt } : item) };
+  return { ...conversation, updatedAt, annotations: conversation.annotations.map(item => {
+    const recolor = pdfText ? item.id === id : annotationGroupId(item) === groupId;
+    return recolor ? { ...item, color, updatedAt } : item;
+  }) };
 }

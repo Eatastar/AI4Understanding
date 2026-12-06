@@ -90,7 +90,8 @@ test('first-level follow-ups keep the selected numbered answer and its own compl
   assert.equal(saved.annotations[0].answer, parent.answer);
   assert.equal(saved.annotations[0].subAnnotations, undefined);
   assert.equal(saved.annotations[1].followUps, undefined);
-  assert.equal(captureAnnotationReferences(saved, [parent.id])[0].followUps?.[0].answer, 'Because the interval is closed.');
+  assert.equal(captureAnnotationReferences(saved, [parent.id])[0].followUps, undefined);
+  assert.equal(captureAnnotationReferences(saved, [initial.followUpId])[0].answer, 'Because the interval is closed.');
   const merged = mergeImportedWorkspace(snapshot(saved), snapshot(saved)).conversations.at(-1)!;
   assert.notEqual(merged.annotations[0].followUps![0].id, target.followUpId);
   assert.equal(followUpsForAnswer(merged.annotations[0])[0].answer, 'Because the interval is closed.');
@@ -158,7 +159,7 @@ test('legacy root nodes, descendant links and follow-up answers survive a compac
   const followed = addTurn(legacy.conversation, parent, legacy.id, 'Keep this turn?', 'Keep it.');
   const nested = createNode(followed.conversation, parent, 'New selection', 'Nested question', 'Nested reply', legacy.id, 1);
   const context = createUserMessage('Use the nested annotation');
-  context.annotationReferences = captureAnnotationReferences(nested.conversation, [nested.id, legacy.id]);
+  context.annotationReferences = captureAnnotationReferences(nested.conversation, [nested.id, legacy.id,followed.target.followUpId!]);
   const recorded = { ...nested.conversation, messages: [context] };
   assert.deepEqual(roundTrip(recorded), recorded);
   const imported = mergeImportedWorkspace(snapshot(conversation), snapshot(recorded)).conversations[1];

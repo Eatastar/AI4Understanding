@@ -11,6 +11,8 @@ const demoImageHashes = new Map([
   ['docs/images/reference-annotations.png', 'ab60c8d84c383c4b97d3401cc3cd6d5f5f9fb84b5965730cf8141f8772537914'],
   ['docs/images/side-by-side-discussion.png', '725145791556aaea2d0ab597757c4907dea8e8534855ce0ff04732f393121ce8'],
   ['docs/images/quick-translation.png', '273137f888e4497aa9321debb7224421dd778df76da7f96b2529f686c3318f21'],
+  ['docs/images/ai4u-reader94.png', '3b93a4075c0974279a38ed44c9d95dc3605560c65487e8714738dfd1cd1fb8cd'],
+  ['docs/images/ai4u-wiki94.png', '2c51820bb2f3d97ed0a2d341fb7dc81a233728e0893ff8ebbc4b7bf7a65cfb90'],
 ]);
 const demoImages = new Set(demoImageHashes.keys());
 const staticFiles = [

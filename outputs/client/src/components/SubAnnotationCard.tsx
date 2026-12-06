@@ -1,3 +1,4 @@
+import { AnnotationStar, AnnotationStarScope } from './AnnotationStar';
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { BookmarkPlus, CornerDownRight, GripHorizontal, MessageSquareQuote, Pencil, Plus, RotateCcw, Send, Square, Trash2, X } from 'lucide-react';
 import { canReferenceSubAnnotation } from '../domain/chat-references';
@@ -5,7 +6,7 @@ import type { ChildAnnotationWindow } from '../domain/companion-view';
 import { groupSubAnnotations } from '../domain/sub-annotation-tree';
 import { boundParentTurn, type SubAnnotationAnchor } from '../domain/sub-annotations';
 import type { Annotation, SubAnnotation } from '../domain/types';
-import { useAnnotationMathOverflow } from '../hooks/useAnnotationMathOverflow';
+import { useInlineMathOverflow } from '../hooks/useInlineMathOverflow';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { subAnnotationMarker, useCompanionPosition } from '../hooks/useCompanionPosition';
 import { t } from '../i18n/locale';
@@ -67,7 +68,7 @@ function SubAnnotationCard({ annotation, parentCard, parentRect, parentId, level
   };
   if (arrowTop !== undefined) lastArrow.current = arrowTop;
 
-  return <MovableAnnotationPopup popupRef={popup} id={`annotation-window-${selection.id}`} style={{ ...position, zIndex: actions.windowOrder.get(selection.id) }} className="sub-annotation-popup"
+  return <MovableAnnotationPopup fitContent popupRef={popup} id={`annotation-window-${selection.id}`} style={{ ...position, zIndex: actions.windowOrder.get(selection.id) }} className="sub-annotation-popup"
     isolateKeys onMove={move} onActivate={() => actions.dispatchWindow({ type: 'raise', id: selection.id })}
     renderAttached={rect => <SubAnnotationWindows annotation={annotation} parentCard={card} parentRect={rect} parentId={selection.id}
       level={level + 1} disabled={disabled} onReferenceToChat={onReferenceToChat} />}>
@@ -121,6 +122,8 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const request = child?.request;
   const isNote = child?.note !== undefined;
   const saved = !!child && canReferenceSubAnnotation(child);
+  const singleStar = child && actions.toggleStar && <AnnotationStar active={child.starred} onToggle={()=>actions.toggleStar?.(annotation,child.id)}/>;
+  const showStarScope = child && actions.setStars && (saved || child.request || child.followUps?.length || annotation.subAnnotations?.some(node=>node.parentSubId===child.id));
   const answered = saved && !isNote;
   const pending = Boolean(stream || request?.status === 'generating');
   const firstError = !stream && request && request.status !== 'generating' ? request : undefined;
@@ -129,7 +132,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const scope = annotation.subAnnotations;
   const childWindows = actions.childWindows.get(selection.id);
   const openMarkers = useMemo(() => new Set(childWindows?.map(window => window.id)), [childWindows]);
-  useAnnotationMathOverflow(scroll);
+  useInlineMathOverflow(scroll, '.annotation-markdown .katex');
 
   const nested = useMemo(() => {
     const markers = new Map<number, SubAnnotationMarker[]>();
@@ -225,9 +228,9 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
         <button type="button" aria-pressed={draftMode === 'ask'} onClick={() => setDraftMode('ask')}>{t('追问这句话')}</button>
         <button type="button" aria-pressed={draftMode === 'note'} onClick={() => setDraftMode('note')}>{t('只写批注')}</button>
       </div>}
-      {child?.note !== undefined && <div className="sub-annotation-turn">{renderBody(child.note, 0, true)}</div>}
+      {child?.note !== undefined && <div className="sub-annotation-turn"><div className="annotation-section-label">{t('我的批注')} {singleStar}</div>{renderBody(child.note, 0, true)}</div>}
       {child?.answer && <div className="sub-annotation-turn">
-        <p className="sub-annotation-question">{child.question}</p>
+        <p className="sub-annotation-question">{child.question} {singleStar}</p>
         <CitedAnswer key={child.contextReport?.requestId} annotation={annotation} report={child.contextReport} answer={child.answer}>{renderBody(child.answer, 0)}</CitedAnswer>
       </div>}
       {child && <AnswerHistory annotation={annotation} ownerId={child.id} revisions={child.answerRevisions ?? []} renderFollowUps={(q,a) =>
@@ -242,11 +245,11 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       {child && <PreviousBranchLinks annotation={annotation} childId={child.id}/>}
       {child && !child.answer && child.answerRevisions?.length && !firstError ? <small>{t('这条问答已移除，原选区已保留。')}</small> : null}
       {pending && !stream?.target.followUpId && request && <div className="sub-annotation-turn">
-        <p className="sub-annotation-question">{request.question}</p>
+        <p className="sub-annotation-question">{request.question} {!saved && singleStar}</p>
         <StreamingAnswer answer={stream?.answer ?? ''} />
       </div>}
       {firstError && !editor && <div className="sub-annotation-retry">
-        <p>{firstError.question}</p><span>{t(firstError.error || '这次回答未完成。')}</span>
+        <p className="sub-annotation-question">{firstError.question} {!saved && singleStar}</p><span>{t(firstError.error || '这次回答未完成。')}</span>
         {firstError.partial && <MathMarkdown>{firstError.partial}</MathMarkdown>}
         <button type="button" className="annotation-text-button" disabled={disabled} onClick={retryFirst}><RotateCcw size={12} />{t('重试原问题')}</button>
         <button type="button" className="annotation-text-button" onClick={() => setEditor({ kind: 'reask', question: firstError.question })}><Pencil size={12} />{t('修改问题')}</button>
@@ -278,7 +281,9 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       {pending && !answered && child && <div className="sub-annotation-actions">
         <button type="button" className="annotation-text-button" onClick={() => actions.streams.stop(child.id)}><Square size={12} />{t('停止回答')}</button>
       </div>}
-      {child && saved && !pending && !editor && <div className="sub-annotation-actions">
+      {child && (saved || showStarScope) && !pending && !editor && <div className="sub-annotation-actions">
+        {showStarScope && <AnnotationStarScope annotation={annotation} childId={child.id}/>}
+        {saved && <>
         {answered && <ExchangeControls disabled={disabled} onEdit={() => setEditor({kind:'reask',question:child.question})}
           onRegenerate={()=>actions.askInAnnotation(annotation,{childId:child.id,question:child.question})}
           onDelete={()=>actions.removeExchange(annotation,child.id)}/>}
@@ -289,6 +294,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
         {actions.toWiki && <button type="button" className="annotation-text-button" disabled={disabled} onClick={()=>actions.toWiki?.(annotation.conversationId,annotation.messageId,annotation.versionId,undefined,annotation,child.id)}>{t('整理到 Wiki')}</button>}
         {saveKnowledge && <button type="button" className="annotation-text-button"
           onClick={() => saveKnowledge(annotation, child.id)}><BookmarkPlus size={13} />{t('暂存为整理卡片')}</button>}
+        </>}
       </div>}
     </footer>
   </>;

@@ -2,31 +2,57 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { JSONContent } from '@tiptap/core';
 import { Selection } from '@tiptap/pm/state';
-import { ArrowUpRight, Clock3, PenLine } from 'lucide-react';
+import { ArrowUpRight, Clock3, MoreHorizontal, PenLine } from 'lucide-react';
+import { NativeSelect } from '../components/NativeSelect';
+import { loadDocumentContextMode } from '../adapters/document-context';
+import { usesRelevantContext } from '../domain/document-context';
 import { confirmShortcut, confirmationScope } from '../hooks/confirmation-shortcut';
+import { useInlineMathOverflow } from '../hooks/useInlineMathOverflow';
 import { getLocale, t } from '../i18n/locale';
 import type { Workspace } from '../domain/types';
-import { KnowledgeCardEditor } from '../components/KnowledgeBase';
 import type { KnowledgeCard, KnowledgeDraft } from '../domain/knowledge';
 import { WikiAiEdit } from './WikiAiEdit';
 import { FloatingReferencePanel } from './FloatingReferencePanel';
-import { cardReference, hasWikiSource, legacyReaderReferences, referencesForEntry } from './legacy-reader-adapter';
+import { WikiMaterialPicker } from './WikiMaterialPicker';
+import { cardReference, starredExchangeIds, hasWikiSource, selectWikiReference } from './legacy-reader-adapter';
+import { wikiReferenceKey } from './wiki-related';
 import { entryCitations, sourceCitation } from './wiki-document';
-import { WIKI_REFERENCE_DRAG, wikiEditorExtensions, WikiNavigation, type FormulaEdit } from './wiki-editor';
+import { WIKI_REFERENCE_DRAG, wikiEditorExtensions, WikiCitationSection, WikiNavigation, type FormulaEdit } from './wiki-editor';
+import { wikiCitationFooter } from './wiki-citation-footer';
 import { pasteWikiMarkdown, restoreClipboardMath } from './wiki-markdown';
 import { relationLabels, WikiFormulaForm, WikiLinkForm, WikiToolbar, type EntryLinkInput } from './WikiEditorForms';
-import type { ReferenceItem, WikiHandoff, ReferenceScope, SourceCitation, WikiDraft, WikiLink, WikiPage, WikiRecord, WikiRepository, WikiRevision } from './wiki-types';
+import type { ReferenceItem, WikiHandoff, SourceCitation, WikiDraft, WikiLink, WikiPage, WikiRecord, WikiRepository, WikiRevision } from './wiki-types';
 
-type EditorTool = {type:'ai'; batch?:boolean} | { type: 'link' } | { type: 'formula'; formula: FormulaEdit };
+type EditorTool = { type: 'link' } | { type: 'formula'; formula: FormulaEdit };
 
 export function wikiError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   return t(message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/u, ''));
 }
 
+type TaskReference = { item:ReferenceItem; checked:boolean };
+
+function addTaskReferences(previous:TaskReference[], items:readonly ReferenceItem[]) {
+  const keys=new Set(previous.map(({item})=>wikiReferenceKey(item)));
+  const next=previous.slice();
+  for (const item of items) {
+    const key=wikiReferenceKey(item);
+    if (!keys.has(key)) {
+      keys.add(key);
+      next.push({item,checked:true});
+    }
+  }
+  return next.length===previous.length ? previous : next;
+}
+
 interface Props {
   entry?: WikiRecord;
-  incoming?: WikiHandoff;
+  onDelete:(id:string,editedRevision?:()=>number|undefined)=>void;
+  onDiscard:()=>void;
+  incoming?: WikiHandoff; addition?:WikiHandoff; active:boolean; onEditing:(editing:boolean)=>void;
+  initialReferences?: WikiHandoff;
+  initialInstruction?: string;
+  onTarget: (id:string, references:WikiHandoff, instruction:string) => void;
   blockId?: string;
   records: readonly WikiRecord[];
   workspace: Workspace;
@@ -38,8 +64,10 @@ interface Props {
   onOpenEntry: (id: string, blockId?: string) => void;
   onOpenCitation: (citation: SourceCitation) => void;
 }
-export function WikiPageView({ entry, incoming: handoff, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
+export function WikiPageView({ entry, incoming: handoff, addition, active, onEditing, onDelete, onDiscard, initialReferences, initialInstruction, onTarget, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
   const material = handoff?.materials[0];
+  const articleRef = useRef<HTMLElement>(null);
+  useInlineMathOverflow(articleRef, '.wiki-prose [data-type="inline-math"]');
   const [page, setPage] = useState(entry?.page);
   const [editing, setEditing] = useState(!entry || !!material);
   const [title, setTitle] = useState(page?.title ?? '');
@@ -48,7 +76,9 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [tool, setTool] = useState<EditorTool | null>(handoff?.batch ? {type:'ai',batch:true} : null);
+  const [tool, setTool] = useState<EditorTool | null>(null);
+  const [aiOpen,setAiOpen] = useState(handoff?.aiEnabled ?? !!handoff);
+  const aiInput = useRef<HTMLTextAreaElement>(null);
   const [history, setHistory] = useState<WikiRevision[] | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [preview, setPreview] = useState<WikiPage>();
@@ -59,10 +89,45 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
   fields.current = { title, domains, understanding };
   const editingRef = useRef(editing);
   editingRef.current = editing;
-  const [scope, setScope] = useState<ReferenceScope>('staged');
-  const [citations, setCitations] = useState<SourceCitation[]>([]);
-  const [aiSources,setAiSources] = useState<ReferenceItem[]>(handoff?.batch ? handoff.materials : []);
-  const [editingCard,setEditingCard] = useState<KnowledgeCard>();
+  const [taskReferences,setTaskReferences] = useState<TaskReference[]>(()=>{
+    const items=initialReferences?.materials ?? handoff?.selected ?? handoff?.materials ?? [];
+    const rows=addTaskReferences([],items.map(item=>selectWikiReference(workspace,item)));
+    if (!initialReferences?.selected) return rows;
+    const keys=new Set(initialReferences.selected.map(wikiReferenceKey));
+    return rows.map(row=>({...row,checked:keys.has(wikiReferenceKey(row.item))}));
+  });
+  const [picker,setPicker]=useState<SourceCitation[]>();
+  const [panelOpen,setPanelOpen]=useState(true),[withBody,setWithBody]=useState(true);
+  const reportEditing=useRef(onEditing);reportEditing.current=onEditing;
+  useLayoutEffect(()=>{reportEditing.current(editing);return ()=>reportEditing.current(false);},[editing]);
+  useLayoutEffect(()=>{
+    if (!addition) return;
+    const picked=addition.selected ?? addition.materials;
+    setTaskReferences(previous=>addTaskReferences(previous,picked.map(item=>selectWikiReference(workspace,item))));
+    setPanelOpen(true);
+    if (addition.aiEnabled) setAiOpen(true);
+  },[addition]);
+  const [instruction,setInstruction] = useState(initialInstruction ?? '');
+  const [pendingAI,setPendingAI] = useState(false);
+  const references=useMemo(()=>taskReferences.map(({item})=>{
+    const card=item.cardId && cards.find(c=>c.id===item.cardId);
+    return card ? cardReference(card) : item;
+  }),[taskReferences,cards]);
+  const selected=useMemo(()=>references.filter((_,i)=>taskReferences[i].checked),[references,taskReferences]);
+  const selectedIds=useMemo(()=>new Set(selected.map(item=>item.id)),[selected]);
+  const origins=useMemo(()=>[...new Map([...(handoff?.materials ?? []),...references].map(item=>[wikiReferenceKey(item),item])).values()],
+    [handoff,references]);
+  const documents = useMemo(() => {
+    const locators=[...handoff?.materials ?? [],...selected].flatMap(item=>item.locator?.documentId ? [item.locator] : []);
+    if (!locators.length) return [];
+    const mode=loadDocumentContextMode();
+    const owners=workspace.conversations.filter(owner=>owner.deletedAt===undefined);
+    return owners.flatMap(owner=>(owner.documents ?? []).filter(file=>locators.some(locator=>
+      locator.documentId===file.id && (locator.conversationId ? locator.conversationId===owner.id :
+        owners.filter(other=>other.documents?.some(doc=>doc.id===file.id)).length===1)
+    )).map(file=>({file,ownerId:owner.id,allowFull:!usesRelevantContext(file,mode)})));
+  },[workspace.conversations,handoff,selected]);
+  const starred=useMemo(()=>editing && active && panelOpen?starredExchangeIds(workspace):new Set<string>(),[workspace,editing,active,panelOpen]);
   const referencesRef = useRef<readonly ReferenceItem[]>([]);
   const indexed = useMemo(() => new Map(records.map(record => [record.page.id, record])), [records]);
   const markChanged = () => { edits.current++; setDirty(true); };
@@ -79,6 +144,7 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
         class: 'wiki-prose', 'aria-label': t('条目正文'),
         'data-placeholder': t('可直接粘贴含公式的 Markdown'), spellcheck: 'false',
       },
+      decorations: state => editingRef.current ? null : wikiCitationFooter(state.doc).decorations,
       handlePaste: pasteWikiMarkdown,
       transformPastedHTML: (html, view) => restoreClipboardMath(html, view.dom.ownerDocument),
       handleDrop(view, event) {
@@ -97,31 +163,7 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
     },
     onUpdate: markChanged,
   }, []);
-  useEffect(() => {
-    if (!editor || !editing || scope !== 'entry') return;
-    const refresh = () => {
-      const next = entryCitations(editor.state.doc);
-      setCitations(previous => previous.length === next.length && previous.every((item, i) => item === next[i]) ? previous : next);
-    };
-    refresh();
-    editor.on('update', refresh);
-    return () => { editor.off('update', refresh); };
-  }, [editor, editing, scope]);
-  const references = useMemo(() => {
-    if (!editing) return [];
-    const items = scope === 'staged' ? cards.filter(card => card.staged !== false).map(cardReference)
-      : scope === 'entry' ? referencesForEntry(workspace,cards,citations) : legacyReaderReferences(workspace,cards,records);
-    if (!handoff) return items;
-    const pinned = new Set(handoff.materials.map(item=>item.id));
-    return [...handoff.materials,...items.filter(item=>!pinned.has(item.id))];
-  }, [editing,scope,cards,workspace,citations,records,handoff]);
   referencesRef.current = references;
-  async function moveOut(cardId: string) {
-    const card = cards.find(c => c.id === cardId);
-    if (!card || card.staged === false) return;
-    try { await onSaveCard({ ...card, staged: false }); }
-    catch (failure) { setError(wikiError(failure)); }
-  }
   useLayoutEffect(() => { if (editor?.isEditable !== editing) editor?.setEditable(editing, false); }, [editor, editing]);
   useEffect(() => {
     if (!editor || !blockId) return;
@@ -182,7 +224,7 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
   }, [flushRef]);
 
   const read = async () => {
-    try { await persist(true); await flush(); setEditing(false); setTool(null); setScope('staged'); setAiSources([]); }
+    try { await persist(true); await flush(); setEditing(false); setAiOpen(false); setTool(null); setPicker(undefined); }
     catch { /* Keep the editor open with its save error. */ }
   };
   const chooseHistory = async () => {
@@ -243,6 +285,7 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
     insertInline({ type: 'sourceCite', attrs: { ...sourceCitation(item) } });
   };
   const shown = preview ?? page;
+  const footer = !editing && editor ? wikiCitationFooter(editor.state.doc) : undefined;
   const outgoing = page ? indexed.get(page.id)?.links ?? [] : [];
   const incoming = useMemo(() => page ? records.flatMap(record => record.links.filter(link => link.toPageId === page.id && link.status === 'accepted')) : [], [page, records]);
   const links = (items: readonly WikiLink[], backlinks: boolean) => items.map(link => {
@@ -253,12 +296,21 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
       onClick={() => onOpenEntry(targetId, backlinks ? link.fromBlockId : link.toBlockId)}>{target.title}<ArrowUpRight size={13} /></button>
       <small>{t(relationLabels[link.relation])}</small></li>;
   });
-  return <section className="wiki-article wiki-column" data-editing={editing || undefined} {...confirmationScope} aria-label={t('知识库条目')}>
+  return <section ref={articleRef} className="wiki-article wiki-column" data-editing={editing || undefined} {...confirmationScope} aria-label={t('知识库条目')}>
     <div className="wiki-page-actions">
+      {!page && editing && <button type="button" className="wiki-action" disabled={saving} onClick={onDiscard}>{t('取消新建')}</button>}
       {editing ? <>
         <span role="status" className="wiki-muted">{t(saving ? '正在保存…' : dirty ? '有未保存的修改' : page ? '已保存' : '编辑模式')}</span>
-        <button type="button" className="wiki-action" disabled={saving} onClick={() => void read()}>{t('阅读模式')}</button>
-        <button type="button" className="wiki-action wiki-action-primary" {...confirmShortcut} disabled={!editor || saving || !!page && !dirty}
+        {handoff && records.some(r=>r.page.id!==page?.id) && <NativeSelect aria-label={t('补充已有条目')} value="" disabled={saving}
+          onChange={event=>{
+            const id=event.target.value;
+            if (id && (!pendingAI || window.confirm(t('切换条目会关闭当前 AI 预览，继续吗？')))) onTarget(id,{materials:references,selected,aiEnabled:aiOpen},instruction);
+          }}>
+          <option value="">{t('补充已有条目')}</option>
+          {records.filter(r=>r.page.id!==page?.id).map(r=><option key={r.page.id} value={r.page.id}>{r.page.title}</option>)}
+        </NativeSelect>}
+        <button type="button" className="wiki-action" disabled={saving || !page && !dirty} onClick={() => void read()}>{t('阅读模式')}</button>
+        <button type="button" className="wiki-action wiki-action-primary" {...confirmShortcut} disabled={!editor || saving || !dirty}
           onClick={() => void persist(true).catch(() => {})}>{t('保存条目')}</button>
       </> : <>
         {preview ? <button type="button" className="wiki-action" onClick={exitPreview} disabled={historyBusy}>{t('返回当前版本')}</button>
@@ -266,6 +318,11 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
         {preview ? <button type="button" className="wiki-action wiki-action-primary" {...confirmShortcut} disabled={historyBusy} onClick={() => void restore()}>{t('恢复此版本')}</button>
           : <button type="button" className="wiki-action wiki-action-primary" disabled={!editor} onClick={() => { setEditing(true); setHistory(null); }}><PenLine size={15} />{t('编辑模式')}</button>}
       </>}
+      {page && <details className="wiki-entry-menu"><summary className="wiki-action" aria-label={t('条目菜单')}><MoreHorizontal size={18}/></summary>
+        <button type="button" className="wiki-action" disabled={saving} onClick={event=>{
+          event.currentTarget.closest('details')?.removeAttribute('open');
+          onDelete(page.id,()=>pageRef.current?.revision);
+        }}>{t('删除条目')}</button></details>}
     </div>
     {error && <p className="wiki-error" role="alert">{error}</p>}
     {preview && <p className="wiki-muted" role="status">{t('正在查看第 {0} 版', [preview.revision])}</p>}
@@ -284,12 +341,11 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
     </div> : <header className="wiki-page-heading"><h1>{shown?.title}</h1>
       {!!shown?.domains.length && <div className="wiki-domain-labels">{shown.domains.map(domain => <span key={domain}>{domain}</span>)}</div>}
     </header>}
-    {editing && editor && <WikiToolbar editor={editor} onAI={()=>{setAiSources([]);setTool({type:'ai'});}} onLink={() => setTool({ type: 'link' })}
+    {editing && editor && <WikiToolbar editor={editor} panelOpen={panelOpen} onReferences={()=>setPanelOpen(value=>!value)} onAI={()=>{
+      setAiOpen(true);
+      requestAnimationFrame(()=>aiInput.current?.focus());
+    }} onLink={() => setTool({ type: 'link' })}
       onFormula={kind => setTool({ type: 'formula', formula: { kind, latex: '' } })} />}
-    {editing && editor && tool?.type==='ai' && <WikiAiEdit editor={editor} batch={tool.batch ? handoff?.batch : undefined} references={aiSources.map(item => {
-      const card = item.cardId && cards.find(c => c.id === item.cardId);
-      return card ? cardReference(card) : item;
-    })} onClose={()=>setTool(null)}/>}
     {editing && tool?.type === 'formula' && <WikiFormulaForm key={tool.formula.kind + ':' + tool.formula.pos} formula={tool.formula} onCancel={() => setTool(null)} onApply={insertFormula} />}
     {editing && tool?.type === 'link' && <WikiLinkForm records={records} currentId={page?.id} onCancel={() => setTool(null)} onApply={insertLink} />}
     <WikiNavigation.Provider value={{
@@ -297,7 +353,13 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
       hasSource: citation => hasWikiSource(workspace, cards, citation),
     }}>
       <EditorContent editor={editor} className="wiki-editor-content" />
+      {!!footer?.citations.length && <WikiCitationSection key={shown?.revision} citations={footer.citations} />}
     </WikiNavigation.Provider>
+    {editing && editor && aiOpen && <WikiAiEdit editor={editor} inputRef={aiInput} references={selected} documents={documents}
+      instruction={instruction} withBody={withBody} onBody={setWithBody} onInstruction={setInstruction} onPending={setPendingAI}
+      onInclude={item=>setTaskReferences(previous=>addTaskReferences(previous,[item]).map(row=>
+        wikiReferenceKey(row.item)===wikiReferenceKey(item) ? {...row,checked:true} : row))}
+      onClose={()=>setAiOpen(false)} />}
     <details className="wiki-article-section" open={editing || undefined}>
       <summary>{t('我的理解')}</summary>
       {editing ? <textarea className="wiki-understanding" rows={4} aria-label={t('我的理解')} placeholder={t('写下你的批注…')}
@@ -310,13 +372,16 @@ export function WikiPageView({ entry, incoming: handoff, blockId, records, works
       {incoming.length > 0 && <><h3>{t('反向引用')}</h3><ul>{links(incoming, true)}</ul></>}
       {!outgoing.length && !incoming.length && <p className="wiki-muted">{t('还没有条目链接。')}</p>}
     </details>
-    {editing && <FloatingReferencePanel scope={scope} onScope={setScope} pinnedId={material?.id} items={references}
-      aiSources={tool?.type === 'ai' && !tool.batch ? aiSources.map(item => item.id) : undefined}
-      toggleAI={item => setAiSources(previous => previous.some(ref => ref.id === item.id) ? previous.filter(ref => ref.id !== item.id) : [...previous, item])}
-      onInsert={insertCitation} onEdit={id => setEditingCard(cards.find(card => card.id === id))} onMoveOut={id => void moveOut(id)}
-      hasSource={item => hasWikiSource(workspace,cards,sourceCitation(item))} onOpen={item => onOpenCitation(sourceCitation(item))} />}
-    {editingCard && <KnowledgeCardEditor draft={editingCard} onClose={() => setEditingCard(undefined)} onSave={async draft => {
-      await onSaveCard(draft); setEditingCard(undefined);
-    }} />}
+    {editing && active && panelOpen && <FloatingReferencePanel starred={starred} items={references} aiSources={selectedIds}
+      onClose={()=>setPanelOpen(false)} onAdd={()=>editor && setPicker(entryCitations(editor.state.doc))}
+      toggleAI={item=>setTaskReferences(rows=>rows.map(row=>row.item.id===item.id?{...row,checked:!row.checked}:row))}
+      onRemove={item=>setTaskReferences(rows=>rows.filter(row=>row.item.id!==item.id))}
+      onInsert={insertCitation} hasSource={item=>hasWikiSource(workspace,cards,sourceCitation(item))}
+      onOpen={item=>onOpenCitation(sourceCitation(item))} />}
+    {editing && active && picker && <WikiMaterialPicker workspace={workspace} cards={cards} records={records} origins={origins}
+      entryCites={picker} onSaveCard={onSaveCard} onClose={()=>setPicker(undefined)} onConfirm={async items=>{
+        setTaskReferences(previous=>addTaskReferences(previous,items));
+        setPicker(undefined);
+      }}/>}
   </section>;
 }
