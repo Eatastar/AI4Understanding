@@ -104,8 +104,19 @@ def make_mac(temp, runtime, payload, output):
             run("sips", "-z", str(s * scale), str(s * scale), CLIENT / "desktop/icon.png",
                 "--out", icons / f"icon_{s}x{s}{suffix}.png", stdout=subprocess.DEVNULL)
     run("iconutil", "-c", "icns", "-o", resources / "AI4U.icns", icons)
-    # Keep Electron's nested signatures. Only the enclosing bundle was changed.
-    run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
+    # The upstream development ZIP has Mach-O signatures but omits the nested
+    # bundles' resource seals. Seal each bundle from the inside out on the Mac.
+    frameworks = contents / "Frameworks"
+    nested = []
+    for path in frameworks.rglob("*"):
+        if path.is_symlink():
+            continue
+        if path.suffix == ".dylib" or path.name in ("app_shim_loader", "chrome_crashpad_handler", "ShipIt"):
+            nested.append(path)
+        elif path.is_dir() and path.suffix in (".framework", ".app", ".xpc"):
+            nested.append(path)
+    for item in [*sorted(nested, key=lambda p: len(p.parts), reverse=True), app]:
+        run("codesign", "--force", "--sign", "-", "--timestamp=none", item)
     run("codesign", "--verify", "--deep", "--strict", app)
     run("ditto", "-c", "-k", "--keepParent", "--norsrc", app, output)
 
