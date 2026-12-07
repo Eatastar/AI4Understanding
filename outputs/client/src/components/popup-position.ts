@@ -45,6 +45,10 @@ export function firstPopupTop(viewport: PopupViewport): number {
   return Math.max(POPUP_MARGIN, Math.min(viewport.top ?? POPUP_MARGIN, viewport.height - POPUP_MARGIN - 1));
 }
 
+export function popupHeightLimit(viewport: PopupViewport, openingLimit: number, answerLimit?: number, manualHeight?: number) {
+  return Math.max(1, Math.min(manualHeight ?? answerLimit ?? openingLimit, viewport.height - firstPopupTop(viewport) - POPUP_MARGIN));
+}
+
 /** Physical edges stay aligned with the source, including in RTL interfaces. */
 export function resizePopup(rect: PopupRect, edge: ResizeEdge, delta: PopupPosition, viewport: PopupViewport): PopupRect {
   const margin = POPUP_MARGIN;

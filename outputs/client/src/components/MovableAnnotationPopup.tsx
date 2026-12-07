@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
-import { constrainPopup, firstPopupTop, POPUP_MARGIN, resizePopup } from './popup-position';
+import { constrainPopup, popupHeightLimit, POPUP_MARGIN, resizePopup } from './popup-position';
 import type { PopupPosition, PopupRect, PopupViewport, ResizeEdge } from './popup-position';
 import { t, translate } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
+import { AnnotationAnswerStarted } from '../hooks/useStreamingScroll';
 
 interface Props {
   popupRef: RefObject<HTMLDivElement | null>;
@@ -18,6 +19,7 @@ interface Props {
   resetLayoutKey?: number;
   keepBelowToolbar?: boolean;
   resizable?: boolean;
+  answerMaxHeight?: number;
   className?: string;
 }
 
@@ -55,12 +57,14 @@ export function readPopupViewport(): PopupViewport {
 }
 
 /** Only the title bar moves the card; its contents remain normal selectable text. */
-export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMoveOrResize, onActivate, onMove, renderAttached, isolateKeys, resetLayoutKey, keepBelowToolbar, resizable = true, className = '' }: Props) {
+export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMoveOrResize, onActivate, onMove, renderAttached, isolateKeys, resetLayoutKey, keepBelowToolbar, resizable = true, answerMaxHeight, className = '' }: Props) {
   useLocale();
   const [position, setPosition] = useState<PopupPosition | null>(null);
   const [viewport, setViewport] = useState(readPopupViewport);
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [growWithAnswer, setGrowWithAnswer] = useState(false);
+  const onAnswerStart = useCallback(() => setGrowWithAnswer(true), []);
   const [resized, setResized] = useState<(PopupPosition & { width: number; height?: number }) | null>(null), [resizing, setResizing] = useState<ResizeEdge | null>(null);
   const resizeRef = useRef<{ edge: ResizeEdge; startX: number; startY: number; rect: PopupRect; announced: boolean } | null>(null);
   const positionRef = useRef<PopupPosition | null>(null);
@@ -138,11 +142,10 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
     return () => window.removeEventListener('learn:reset-annotation-size',reset);
   },[]);
   const width = Math.max(1, Math.min(resized?.width ?? style.width, viewport.width - 2 * POPUP_MARGIN));
-  // Opening clears the toolbar. Manual movement uses the window and keeps the opening height budget.
+  // A compact opening is not the height ceiling for a growing answer.
   const placementBounds = position || resized || onMove ? moveBounds : viewport;
-  const heightBounds = fixedHeight !== undefined || onMove ? moveBounds : viewport;
-  const heightLimit = fixedHeight ?? style.maxHeight;
-  const maxHeight = Math.max(1, Math.min(heightLimit, viewport.height - firstPopupTop(heightBounds) - POPUP_MARGIN));
+  const heightBounds = fixedHeight !== undefined || (onMove && !growWithAnswer) ? moveBounds : viewport;
+  const maxHeight = popupHeightLimit(heightBounds, style.maxHeight, growWithAnswer ? answerMaxHeight ?? viewport.height : undefined, fixedHeight);
   const height = fixedHeight !== undefined ? maxHeight : Math.min(measuredHeight, maxHeight);
   const placed = constrainPopup(onMove ? style : position ?? resized ?? style, { width, height }, placementBounds);
   const popupStyle = { ...placed, width, maxHeight, height: fixedHeight !== undefined ? height : undefined, zIndex: style.zIndex, '--annotation-top': `${placed.top}px` };
@@ -180,7 +183,7 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
       moveTo({ left: bounds.left + direction[0] * step, top: bounds.top + direction[1] * step }, 'keyboard');
     }}
     onKeyUp={isolateKeys ? event => event.stopPropagation() : undefined}
-  >{children}{resizable && (['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeEdge[]).map(edge => <button key={edge} type="button" className={`annotation-resize-handle resize-${edge}`} aria-label={t('调整批注框大小：{0}', [edge])} title={t('拖动调整大小，双击恢复')} onPointerDown={event => {
+  ><AnnotationAnswerStarted.Provider value={onAnswerStart}>{children}</AnnotationAnswerStarted.Provider>{resizable && (['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeEdge[]).map(edge => <button key={edge} type="button" className={`annotation-resize-handle resize-${edge}`} aria-label={t('调整批注框大小：{0}', [edge])} title={t('拖动调整大小，双击恢复')} onPointerDown={event => {
     if (event.button !== 0) return; event.preventDefault(); event.stopPropagation();
     const r = popupRef.current!.getBoundingClientRect(); resizeRef.current = { edge, startX: event.clientX, startY: event.clientY, rect: { left: r.left, top: r.top, width: r.width, height: r.height }, announced: false };
     setResizing(edge); event.currentTarget.setPointerCapture(event.pointerId);

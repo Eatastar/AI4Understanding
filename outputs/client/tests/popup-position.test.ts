@@ -1,11 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { constrainPopup, resizePopup, selectionToolbarPosition, defaultPopupBounds } from '../src/components/popup-position';
+import { constrainPopup, resizePopup, selectionToolbarPosition, defaultPopupBounds, popupHeightLimit } from '../src/components/popup-position';
+import { shouldFollowStream } from '../src/hooks/useStreamingScroll';
 
 test('default reader popups leave the paper visible on both large and narrow viewports', () => {
   assert.deepEqual(defaultPopupBounds(1200, 900), { width: 390, maxHeight: 360 });
   assert.deepEqual(defaultPopupBounds(320, 450), { width: 296, maxHeight: 225 });
   assert.deepEqual(defaultPopupBounds(20, 1), { width: 1, maxHeight: 1 });
+});
+
+test('a live answer can grow beyond the opening limit within the viewport or its dock, unless resized by hand', () => {
+  const screen = {width: 1140, height: 762, top: 56};
+  const compact = defaultPopupBounds(screen.width, screen.height).maxHeight;
+  assert.equal(popupHeightLimit(screen, compact), 360);
+  assert.equal(popupHeightLimit(screen, compact, screen.height), 694);
+  assert.equal(popupHeightLimit(screen, compact, 430), 430);
+  assert.equal(popupHeightLimit(screen, compact, screen.height, 270), 270);
+  assert.equal(popupHeightLimit({...screen,height:390}, compact, screen.height, 650), 322);
+});
+
+test('an incoming chunk can fill a screen without detaching the reading position', () => {
+  assert.equal(shouldFollowStream(true, 100, 100, 850), true);
+  assert.equal(shouldFollowStream(true, 850, 660, 850), false);
+  assert.equal(shouldFollowStream(false, 660, 660, 1200), false);
+  assert.equal(shouldFollowStream(false, 660, 1198, 1200), true);
+  assert.equal(shouldFollowStream(true, 220, 400, 220), false);
 });
 
 test('the selection toolbar sits outside an entire multiline selection, including at the top of the reader', () => {

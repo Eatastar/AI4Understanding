@@ -59,7 +59,8 @@ export function FollowUpTurns({ annotation, childId, turns, stream, renderAnswer
   function send(turn: SubAnnotationFollowUp, question: string) {
     if (actions?.askInAnnotation(annotation,{childId,followUp:true,question,retryId:turn.id,replace:true})) setEdit(undefined);
   }
-  return turns?.map((turn, index) => !turn.removed && <div className="sub-annotation-turn" key={turn.id} data-follow-up-id={turn.id} tabIndex={-1}>
+  return turns?.map((turn, index) => !turn.removed && <div className="sub-annotation-turn" key={turn.id} data-follow-up-id={turn.id}
+    data-streaming={stream?.target.followUpId === turn.id || undefined} tabIndex={-1}>
     {!currentIds.has(turn.id) && <small>{t('依赖旧版回答')}</small>}
     <p className="sub-annotation-question">{turn.question} {actions?.toggleStar && <AnnotationStar active={turn.starred} onToggle={()=>actions.toggleStar?.(annotation,childId,turn.id)}/>}</p>
     {turn.answer ? <CitedAnswer annotation={annotation} report={turn.contextReport} answer={turn.answer}>

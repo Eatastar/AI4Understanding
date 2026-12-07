@@ -21,6 +21,7 @@ import { followUpsForAnswer } from '../domain/answer-revisions';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
 import { boundParentTurn, canAddSubAnnotation } from '../domain/sub-annotations';
 import { useInlineMathOverflow } from '../hooks/useInlineMathOverflow';
+import { useStreamingScroll } from '../hooks/useStreamingScroll';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 
 interface AnnotationCardProps {
@@ -55,7 +56,6 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const [note, setNote] = useState(annotation.note || '');
   const [followUpDraft, setFollowUpDraft] = useState('');
   const followUpStream = useAnnotationStream(annotation.id);
-  const followTail = useRef(false);
   const turns = useMemo(() => followUpsForAnswer(annotation), [annotation.followUps, annotation.question, annotation.answer]);
   const turnIndexes = useMemo(() => new Map(annotation.followUps?.map((turn, i) => [turn.id, i + 1])), [annotation.followUps]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -65,6 +65,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const isDraft = annotation.status === 'draft';
   const reask = annotation.reask;
   const isGenerating = annotation.status === 'generating' || reask?.status === 'generating';
+  useStreamingScroll(scrollRef, isGenerating || Boolean(followUpStream));
   const childGenerating = annotation.subAnnotations?.some(child => child.request?.status === 'generating');
   const conversationBusy = childGenerating || !!followUpStream;
   const canRetry = annotation.status === 'error' || annotation.status === 'interrupted';
@@ -116,17 +117,10 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
     setAnswer(annotation.answer);
     setNote(annotation.note || '');
     setFollowUpDraft('');
-    followTail.current = false;
   }, [annotation.id]);
-
-  useLayoutEffect(() => {
-    const body = scrollRef.current;
-    if (body && followTail.current) body.scrollTop = body.scrollHeight;
-  }, [turns, followUpStream?.answer]);
 
   const askFollowUp = (text: string, retryId?: string) => {
     if (annotationActions?.askInAnnotation(annotation, { question: text, followUp: true, retryId })) {
-      followTail.current = true;
       if (!retryId) setFollowUpDraft('');
     }
   };
@@ -228,12 +222,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
         </div>
       </header>
 
-      <div className="annotation-card-scroll" ref={scrollRef} onScroll={event => {
-        if (followUpStream) {
-          const body = event.currentTarget;
-          followTail.current = body.scrollHeight - body.scrollTop - body.clientHeight < 44;
-        }
-      }}>
+      <div className="annotation-card-scroll" ref={scrollRef}>
         {sourceContent || <AnnotationQuote key={annotation.id} annotation={annotation} source={sourceDocument} />}
         {requestControls}
         {annotation.figure && annotation.modelLabel && <p className="figure-answer-model">{t('上次回答模型：{0}', [annotation.modelLabel])}</p>}

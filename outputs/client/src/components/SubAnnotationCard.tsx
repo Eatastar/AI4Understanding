@@ -7,6 +7,7 @@ import { groupSubAnnotations } from '../domain/sub-annotation-tree';
 import { boundParentTurn, type SubAnnotationAnchor } from '../domain/sub-annotations';
 import type { Annotation, SubAnnotation } from '../domain/types';
 import { useInlineMathOverflow } from '../hooks/useInlineMathOverflow';
+import { useStreamingScroll } from '../hooks/useStreamingScroll';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { subAnnotationMarker, useCompanionPosition } from '../hooks/useCompanionPosition';
 import { t } from '../i18n/locale';
@@ -116,7 +117,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const [editor, setEditor] = useState<Editor | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const composing = useRef(false), followTail = useRef(false), justSent = useRef(false);
+  const composing = useRef(false);
   const stream = useAnnotationStream(child?.id);
   const legacyTurns = useMemo(() => child && bindFollowUps(child).filter(turn=>turn.parentRevisionId===unknownRevision && !turn.removed),[child]);
   const request = child?.request;
@@ -126,6 +127,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const showStarScope = child && actions.setStars && (saved || child.request || child.followUps?.length || annotation.subAnnotations?.some(node=>node.parentSubId===child.id));
   const answered = saved && !isNote;
   const pending = Boolean(stream || request?.status === 'generating');
+  useStreamingScroll(scroll, pending);
   const firstError = !stream && request && request.status !== 'generating' ? request : undefined;
   const writingNote = editor?.kind === 'note' || !!selection.draft && draftMode === 'note';
   const value = editor?.kind === 'note' ? editor.note : editor?.question ?? draftText;
@@ -153,24 +155,8 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   }, [annotation, child, scope, childWindows]);
 
   useLayoutEffect(() => {
-    const element = scroll.current;
-    if (!element || !followTail.current) return;
-    if (justSent.current) {
-      justSent.current = false;
-      element.scrollTo({ top: element.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-    } else if (!element.matches(':hover') || element.scrollHeight - element.scrollTop - element.clientHeight < 44) {
-      element.scrollTop = element.scrollHeight;
-    }
-  }, [stream?.answer, pending, child?.answer, child?.followUps]);
-
-  useLayoutEffect(() => {
     if (selection.draft || editor || !saved && !pending && !firstError) input.current?.focus({ preventScroll: true });
   }, [selection.draft, Boolean(editor), saved, pending, Boolean(firstError), writingNote]);
-
-  const scrollToBottom = () => {
-    followTail.current = true;
-    justSent.current = true;
-  };
 
   const submit = () => {
     if (disabled || pending || composing.current || !value.trim()) return;
@@ -189,7 +175,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       ? actions.askInAnnotation(annotation, { childId: selection.id, question: value, followUp: true })
       : actions.askInAnnotation(annotation, { childId: selection.id, question: value, draft: selection.draft });
     if (accepted) {
-      setDraftText(''); setEditor(null); scrollToBottom();
+      setDraftText(''); setEditor(null);
     }
   };
   const changeText = (text: string) => {
@@ -210,7 +196,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       actions.stageSelection?.(annotation.conversationId, annotation.messageId, annotation.versionId, {quote}, annotation, selection.id) : undefined}
     onSelect={selectable && answer.trim() && !disabled ? anchor => drill(anchor, turnIndex) : undefined} />;
   const retryFirst = () => {
-    if (firstError && actions.askInAnnotation(annotation, { childId: selection.id, question: firstError.question })) scrollToBottom();
+    if (firstError) actions.askInAnnotation(annotation, { childId: selection.id, question: firstError.question });
   };
   const showComposer = !!editor || !isNote && (answered || !pending && !firstError);
   const prompt = writingNote ? '写下你的批注…' : answered && !editor ? '继续追问，或直接说哪里需要纠正…' : '这一步哪里还没看懂？';
@@ -218,8 +204,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const submitLabel = editor?.kind === 'edit' || editor?.kind === 'note' ? '保存修改' : writingNote ? '保存批注' : '发送';
 
   return <>
-    <div ref={scroll} className="sub-annotation-scroll"
-      onScroll={event => { const body = event.currentTarget; followTail.current = body.scrollHeight - body.scrollTop - body.clientHeight < 44; }}>
+    <div ref={scroll} className="sub-annotation-scroll">
       <AnnotationSelectionSource label={t('查看上级选段')}>
         <blockquote className="sub-annotation-excerpt" aria-label={t('子批注选段')}><MathMarkdown>{quote}</MathMarkdown></blockquote>
       </AnnotationSelectionSource>
@@ -238,7 +223,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
           renderAnswer={turn=>renderBody(turn.answer,(child.followUps?.findIndex(t=>t.id===turn.id) ?? -1)+1,false,false)}/>}/>}
       <FollowUpTurns annotation={annotation} childId={child?.id} turns={child && followUpsForAnswer(child)} stream={stream} disabled={disabled || pending}
         renderAnswer={turn => renderBody(turn.answer,(child?.followUps?.findIndex(t=>t.id===turn.id) ?? -1)+1)} onRetry={turn => {
-          if (actions.askInAnnotation(annotation, { childId: selection.id, question: turn.question, followUp: true, retryId: turn.id })) scrollToBottom();
+          actions.askInAnnotation(annotation, { childId: selection.id, question: turn.question, followUp: true, retryId: turn.id });
         }} />
       {!!legacyTurns?.length && <details className="reader-sources"><summary>{t('早期追问（上级版本未记录）')}</summary>
         <FollowUpTurns annotation={annotation} childId={child?.id} turns={legacyTurns} stream={stream} disabled={disabled || pending}/></details>}
