@@ -28,9 +28,9 @@ AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader
 
 **Linux**　On Ubuntu, open the `.deb` for your architecture with the software installer, then launch **AI4Understanding** from the applications menu. If you’re unsure which package to choose, run `dpkg --print-architecture`. Both packages were tested on Ubuntu 24.04.
 
-三个平台提供同一版 **0.1.46-preview.94**。首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。[发布说明与 SHA-256 校验文件][release]
+三个平台提供同一版 **0.1.46-preview.95**。首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。[发布说明与 SHA-256 校验文件][release]
 
-All three platforms run **0.1.46-preview.94**. Try the local demo, or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. [Release notes and SHA-256 checksums][release]
+All three platforms run **0.1.46-preview.95**. Try the local demo, or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. [Release notes and SHA-256 checksums][release]
 
 ## 为什么做这款软件 / Why this project exists
 
@@ -80,9 +80,9 @@ Bring passages, answers and annotations into the wiki. Select materials in the f
 
 [更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MIT License](LICENSE)
 
-[windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Windows-x64.zip
-[mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-macOS-arm64.zip
-[mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-macOS-x64.zip
-[linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Linux-x64.deb
-[linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.94/AI4Understanding-0.1.46-preview.94-Linux-arm64.deb
-[release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.94
+[windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.95/AI4Understanding-0.1.46-preview.95-Windows-x64.zip
+[mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.95/AI4Understanding-0.1.46-preview.95-macOS-arm64.zip
+[mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.95/AI4Understanding-0.1.46-preview.95-macOS-x64.zip
+[linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.95/AI4Understanding-0.1.46-preview.95-Linux-x64.deb
+[linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.95/AI4Understanding-0.1.46-preview.95-Linux-arm64.deb
+[release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.95
