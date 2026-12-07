@@ -36,6 +36,7 @@
 /tools/*
 !/tools/source-audit.mjs
 !/tools/native-preview.py
+!/tools/test_native_preview.py
 /outputs/*
 !/outputs/client/
 !/outputs/windows/

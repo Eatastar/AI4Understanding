@@ -1,8 +1,7 @@
-"""Build and smoke-test native desktop previews using the published portable JS app.
+"""Share the application from a finished Windows ZIP with the native builders.
 
-The Windows ZIP and the upstream Electron archives are pinned independently.
-The build reads just the ASAR from the Windows ZIP. No profile or local build
-directory is used. Run on the same OS and architecture as the package.
+stage reads local files only. build verifies the supplied ASAR before fetching
+the target's official Electron runtime. No command fetches this project's releases.
 """
 
 import argparse
@@ -11,6 +10,7 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shutil
 import stat
 import struct
@@ -24,11 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "outputs/client"
 META = json.loads((CLIENT / "package.json").read_bytes())
 APP = "AI4Understanding"
-VERSION = "0.1.46-preview.95"
+VERSION = META["version"]
 ELECTRON = "44.9.0"
 DEB_VERSION = VERSION.replace("-preview.", "~preview.")
-WINDOWS_SHA = "663d878a54e4c95a98e92ed72d47755a9098564081e521145acec196cae940fc"
-ASAR_SHA = "80dfdc5453b6727baedda756e9a6c02711c72d180a89ee53953e8fd4caaaf266"
 RUNTIMES = {
     "macOS-arm64": "12d873a5ae98a6598e730402e9278c5d132e97ea1a4405a7713bec2a3e83921f",
     "macOS-x64": "fd9d60a1d6cbe98105c3cdd345f7dcca0961364650e6fbbf49d13e58b0f34786",
@@ -42,12 +40,16 @@ def check(condition, message):
         raise ValueError(message)
 
 
-def sha(path):
+def stream_sha(fp):
     h = hashlib.sha256()
-    with path.open("rb") as f:
-        for part in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(part)
+    for part in iter(lambda: fp.read(1024 * 1024), b""):
+        h.update(part)
     return h.hexdigest()
+
+
+def sha(path):
+    with path.open("rb") as fp:
+        return stream_sha(fp)
 
 
 def run(*args, **opts):
@@ -63,17 +65,50 @@ def fetch(temp, base, name, digest):
 
 
 def app_payload(data):
-    check(hashlib.sha256(data).hexdigest() == ASAR_SHA, "Unexpected application payload")
     _, header_size, _, json_size = struct.unpack_from("<4I", data)
     files = json.loads(data[16:16 + json_size])["files"]
+    def portable(entries):
+        return all(not (entry.get("unpacked") or name.lower().endswith((".node", ".dll", ".so", ".dylib")))
+                   and portable(entry.get("files", {})) for name, entry in entries.items())
+    check(portable(files), "The Windows application needs platform-specific or unpacked files")
     pkg = files["package.json"]
     start = 8 + header_size + int(pkg["offset"])
     info = json.loads(data[start:start + pkg["size"]])
-    check((info["version"], info["productName"], info["buildId"]) ==
-          (VERSION, APP, META["buildId"]), "Application identity mismatch")
-    check(not info.get("dependencies") and info["main"] in files and "licenses" in files,
+    check((info["version"], info["productName"], info["buildId"], info["buildTime"]) ==
+          (VERSION, APP, META["buildId"], META["buildTime"]), "Application identity mismatch")
+    check(info.get("desktopDistribution") is True and not info.get("dependencies")
+          and info["main"] in files and "licenses" in files,
           "Expected the self-contained desktop payload")
     return data
+
+
+def read_payload(path, expected_sha):
+    check(re.fullmatch(r"[0-9a-f]{64}", expected_sha), "Expected a Windows build SHA-256")
+    data = path.read_bytes()
+    check(hashlib.sha256(data).hexdigest() == expected_sha, "Application payload SHA-256 mismatch")
+    return app_payload(data)
+
+
+def stage(windows, output):
+    expected_name = f"{APP}-{VERSION}-Windows-x64.zip"
+    check(windows.name == expected_name, "Expected the current version's Windows ZIP")
+    checksum = windows.with_name(windows.name + ".sha256")
+    sidecar = checksum.read_text(encoding="utf-8-sig").split()
+    with windows.open("rb") as fp:
+        digest = stream_sha(fp)
+        check(sidecar == [digest, expected_name], "Windows ZIP checksum or filename mismatch")
+        fp.seek(0)
+        with ZipFile(fp) as archive:
+            check(not any(name.startswith("resources/app.asar.unpacked/") for name in archive.namelist()),
+                  "The Windows application needs unpacked files")
+            entries = [item for item in archive.infolist() if item.filename == "resources/app.asar"]
+            check(len(entries) == 1, "Expected exactly one resources/app.asar in the Windows ZIP")
+            data = app_payload(archive.read(entries[0]))
+    # Do not overwrite the input ZIP or its checksum if an incorrect output is supplied.
+    check(output.resolve() not in (windows.resolve(), checksum.resolve()),
+          "Use a separate output file for app.asar")
+    output.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
 
 
 def make_mac(temp, runtime, payload, output):
@@ -157,16 +192,10 @@ Description: AI-assisted PDF reader and personal wiki (preview)
     run("dpkg-deb", "-Zxz", "-z3", "--root-owner-group", "--build", root, output)
 
 
-def published_payload(temp):
-    project = "https://github.com/Eatastar/AI4Understanding/releases/download/v" + VERSION
-    windows = fetch(temp, project, f"{APP}-{VERSION}-Windows-x64.zip", WINDOWS_SHA)
-    with ZipFile(windows) as archive:
-        return app_payload(archive.read("resources/app.asar"))
-
-
-def build(temp, output, target, mac, arch, staged_payload=None):
+def build(temp, output, target, mac, arch, staged_payload, expected_sha):
+    payload = read_payload(staged_payload, expected_sha)
+    print("Verified Windows app.asar SHA-256", expected_sha, flush=True)
     upstream = "https://github.com/electron/electron/releases/download/v" + ELECTRON
-    payload = published_payload(temp) if staged_payload is None else app_payload(staged_payload.read_bytes())
     runtime = fetch(temp, upstream, f"electron-v{ELECTRON}-{'darwin' if mac else 'linux'}-{arch}.zip",
                     RUNTIMES[target])
     if mac:
@@ -176,7 +205,7 @@ def build(temp, output, target, mac, arch, staged_payload=None):
     output.with_name(output.name + ".sha256").write_text(f"{sha(output)}  {output.name}\n")
 
 
-def smoke(temp, output, mac, arch):
+def smoke(temp, output, mac, arch, expected_sha):
     check(output.with_name(output.name + ".sha256").read_text().split() ==
           [sha(output), output.name], "Delivery checksum mismatch")
     profile, report = temp / "blank profile", temp / "startup.json"
@@ -190,14 +219,14 @@ def smoke(temp, output, mac, arch):
         cpu = subprocess.check_output(["lipo", "-archs", exe], text=True).strip()
         check(cpu == ("x86_64" if arch == "x64" else "arm64"), "Unexpected Mach-O architecture")
         run("codesign", "--verify", "--deep", "--strict", app)
-        check(sha(app / "Contents/Resources/app.asar") == ASAR_SHA, "Wrong macOS payload")
+        check(sha(app / "Contents/Resources/app.asar") == expected_sha, "Wrong macOS payload")
         # Launch Services follows the same bundle entry point as Finder.
         run("open", "-n", "-W", "--env", f"MARGIN_TEST_USER_DATA={profile}", "--env",
             f"MARGIN_SMOKE_REPORT={report}", app, "--args", "--smoke-test", "--hidden", timeout=120)
     else:
         check(os.getuid() != 0, "The smoke test must run as an ordinary user")
         install = Path("/opt/ai4understanding")
-        check(sha(install / "resources/app.asar") == ASAR_SHA, "Wrong installed payload")
+        check(sha(install / "resources/app.asar") == expected_sha, "Wrong installed payload")
         helper = (install / "chrome-sandbox").stat()
         check(helper.st_uid == 0 and stat.S_IMODE(helper.st_mode) == 0o4755, "Incorrect sandbox helper mode")
         run("desktop-file-validate", "/usr/share/applications/ai4understanding.desktop")
@@ -211,29 +240,37 @@ def smoke(temp, output, mac, arch):
     print("Verified native desktop preview:", output.name, sha(output), json.dumps(r))
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["build", "test", "stage"])
-    parser.add_argument("target", choices=RUNTIMES, nargs="?")
-    parser.add_argument("out", type=Path)
-    parser.add_argument("--payload", type=Path, help="Staged Windows app.asar with the pinned digest")
+    commands = parser.add_subparsers(dest="operation", required=True)
+    staging = commands.add_parser("stage", help="Extract the ASAR from a local Windows ZIP and print its SHA-256")
+    staging.add_argument("windows_zip", type=Path)
+    staging.add_argument("out", type=Path)
+    for command in ("build", "test"):
+        sub = commands.add_parser(command)
+        sub.add_argument("target", choices=RUNTIMES)
+        sub.add_argument("out", type=Path)
+        sub.add_argument("--payload-sha256", required=True, help="SHA-256 recorded by the Windows build")
+        if command == "build":
+            sub.add_argument("--payload", required=True, type=Path, help="ASAR extracted from that same Windows ZIP")
     args = parser.parse_args()
     if args.operation == "stage":
-        check(args.target is None and args.payload is None, "Stage only accepts an output file")
-        with tempfile.TemporaryDirectory(prefix="ai4u-stage-") as work:
-            args.out.write_bytes(published_payload(Path(work)))
-        raise SystemExit(0)
-    check(args.target is not None, "Select the native build target")
+        print(stage(args.windows_zip, args.out))
+        return
     os_name, architecture = args.target.split("-")
     is_mac = os_name == "macOS"
     check(platform.system() == ("Darwin" if is_mac else "Linux"), "Wrong build OS")
     check(platform.machine() in (("aarch64", "arm64") if architecture == "arm64" else ("x86_64",)), "Wrong CPU")
-    check((META["version"], META["productName"], META["devDependencies"]["electron"]) ==
-          (VERSION, APP, ELECTRON), "Update the pinned release inputs for this build")
+    check((META["productName"], META["devDependencies"]["electron"]) ==
+          (APP, ELECTRON), "Update the pinned Electron runtime checksums for this build")
     args.out.mkdir(parents=True, exist_ok=True)
     package = args.out.resolve() / f"{APP}-{VERSION}-{args.target}.{'zip' if is_mac else 'deb'}"
     with tempfile.TemporaryDirectory(prefix="ai4u-preview-") as work:
         if args.operation == "build":
-            build(Path(work), package, args.target, is_mac, architecture, args.payload)
+            build(Path(work), package, args.target, is_mac, architecture, args.payload, args.payload_sha256)
         else:
-            smoke(Path(work), package, is_mac, architecture)
+            smoke(Path(work), package, is_mac, architecture, args.payload_sha256)
+
+
+if __name__ == "__main__":
+    main()

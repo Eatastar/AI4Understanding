@@ -1,65 +1,120 @@
 name: Build and test native previews
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      verify_handoff_only:
+        description: Build only Windows and Ubuntu x64 to check the artifact transfer
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  stage:
-    name: Stage the verified application
-    runs-on: ubuntu-24.04
+  windows:
+    name: Build Windows and share its application
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      payload_id: ${{ steps.share.outputs.artifact-id }}
+      payload_sha256: ${{ steps.stage.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Read the published Windows package once for the four builders
-        run: python3 tools/native-preview.py stage "$RUNNER_TEMP/app.asar"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          name: verified-app-payload-${{ github.run_attempt }}
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Check release inputs
+        run: |
+          python -B tools/test_native_preview.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/source-audit.mjs
+      - name: Set up the pinned package manager
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/pnpm-tools" --no-audit --no-fund pnpm@11.25.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/pnpm-tools/node_modules/.bin" >> $env:GITHUB_PATH
+      - name: Build the Windows delivery ZIP once
+        working-directory: outputs/client
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/build-desktop.mjs --target windows-x64 --zip-only --output-root "$env:RUNNER_TEMP/delivery"
+      - name: Verify the finished Windows ZIP and extract the application
+        id: stage
+        run: |
+          $version = (Get-Content -Raw outputs/client/package.json | ConvertFrom-Json).version
+          $zip = "$env:RUNNER_TEMP/delivery/windows/AI4Understanding-$version-Windows-x64.zip"
+          $hash = python -B tools/native-preview.py stage "$zip" "$env:RUNNER_TEMP/app.asar"
+          if ($LASTEXITCODE -ne 0 -or $hash -notmatch '^[0-9a-f]{64}$') { throw 'Windows application verification failed' }
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          Write-Output "Windows app.asar SHA-256 $hash"
+      - name: Retain the Windows ZIP and its checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Windows-x64
+          path: |
+            ${{ runner.temp }}/delivery/windows/*.zip
+            ${{ runner.temp }}/delivery/windows/*.zip.sha256
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+      - name: Share the Windows application within this run
+        id: share
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-app-payload-${{ github.run_attempt }}
           path: ${{ runner.temp }}/app.asar
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
   package:
-    needs: stage
-    permissions:
-      actions: read
-      contents: read
+    needs: windows
     name: ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: macOS-arm64, runner: macos-15 }
-          - { target: macOS-x64, runner: macos-15-intel }
-          - { target: Linux-x64, runner: ubuntu-24.04 }
-          - { target: Linux-arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
+        target: ${{ fromJSON(inputs.verify_handoff_only && '["Linux-x64"]' || '["macOS-arm64","macOS-x64","Linux-x64","Linux-arm64"]') }}
+    runs-on: ${{ fromJSON('{"macOS-arm64":"macos-15","macOS-x64":"macos-15-intel","Linux-x64":"ubuntu-24.04","Linux-arm64":"ubuntu-24.04-arm"}')[matrix.target] }}
     timeout-minutes: 20
+    env:
+      WINDOWS_PAYLOAD_SHA256: ${{ needs.windows.outputs.payload_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build from the pinned application and a verified native runtime
+      - name: Check the Windows artifact ID
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "verified-app-payload-$GITHUB_RUN_ATTEMPT" --dir "$RUNNER_TEMP/payload"
-          python3 tools/native-preview.py build ${{ matrix.target }} "$RUNNER_TEMP/delivery" --payload "$RUNNER_TEMP/payload/app.asar"
+          ARTIFACT_ID: ${{ needs.windows.outputs.payload_id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$WINDOWS_PAYLOAD_SHA256" =~ ^[0-9a-f]{64}$ ]]'
+      - name: Get the exact artifact produced by the Windows job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.windows.outputs.payload_id }}
+          path: ${{ runner.temp }}/payload
+          merge-multiple: true
+      - name: Verify the Windows application and package the native runtime
+        shell: bash
+        run: python3 tools/native-preview.py build "${{ matrix.target }}" "$RUNNER_TEMP/delivery" --payload "$RUNNER_TEMP/payload/app.asar" --payload-sha256 "$WINDOWS_PAYLOAD_SHA256"
       - name: Install Linux preview and graphical test dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xauth desktop-file-utils "$RUNNER_TEMP"/delivery/*.deb
-      - name: Test the installed Linux preview
+      - name: Verify the installed application and start the Linux preview
         if: runner.os == 'Linux'
-        run: python3 tools/native-preview.py test ${{ matrix.target }} "$RUNNER_TEMP/delivery"
+        run: python3 tools/native-preview.py test "${{ matrix.target }}" "$RUNNER_TEMP/delivery" --payload-sha256 "$WINDOWS_PAYLOAD_SHA256"
       - name: Retain desktop packages and checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
           path: ${{ runner.temp }}/delivery/*
           if-no-files-found: error
+          overwrite: true
           compression-level: 0
           retention-days: 7

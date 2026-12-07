@@ -112,9 +112,22 @@ pnpm build:desktop
 
 ### Linux 和 macOS 试用包 / Linux and macOS preview builds
 
-公开试用版的下载和启动方法见[仓库主页](../../README.md)。发布时手动运行 [Build and test native previews](../../.github/workflows/native-previews.yml)。工作流从已发布的 Windows ZIP 取出经过 SHA-256 核对的 `app.asar`，配上对应架构的官方 Electron，在两种 Mac 和两种 Ubuntu 架构上分别制作并启动最终的应用包。通过测试的文件留作工作流附件，供发布者核对后上传。
+公开试用版的下载和启动方法见[仓库主页](../../README.md)。准备新版本时，手动运行 [Build and test native previews](../../.github/workflows/native-previews.yml)。Windows 任务只构建一次 ZIP，验证校验文件，再从最终 ZIP 提取 `resources/app.asar`。两个 macOS 和两个 Ubuntu 打包任务都按同一次运行中的产物 ID 领取这个文件，核对 Windows 任务记录的 SHA-256，再配上各自架构的官方 Electron。Ubuntu 会安装并启动测试，macOS 只打包并校验签名。核对后从同一次运行的附件发布各平台版本。
 
-See the [project homepage](../../README.md) to download and launch a public preview. For a release, dispatch [Build and test native previews](../../.github/workflows/native-previews.yml). The workflow takes the verified `app.asar` from the published Windows ZIP and pairs it with the official Electron runtime for each target. It builds and launches the delivery on both Mac architectures and both Ubuntu architectures, then retains the tested files for review and publication.
+See the [project homepage](../../README.md) to download and open the preview. To prepare a release, run [Build and test native previews](../../.github/workflows/native-previews.yml). The Windows job builds one ZIP, checks its SHA-256 and extracts `resources/app.asar` from the final archive. Both macOS targets and both Ubuntu targets retrieve that file by its artifact ID from the same run, verify its SHA-256 against the Windows job’s output and package it with their native Electron runtime. Ubuntu packages are installed and launched for testing. macOS bundles are packaged and their signatures verified without launching the app. Review and publish the platform packages from that same run.
+
+构建和复查无需下载本项目的公开 Release 附件。内部产物保留 7 天。文件缺失或校验失败时，流程会停止。若只有后续任务失败，可在产物有效期内重跑失败任务。过期后请使用留存的同版 Windows ZIP 和校验文件，或重新运行完整构建。
+
+Builds and verification never download this project’s public release assets. Workflow artifacts are retained for seven days. A missing file or a checksum mismatch stops the build. You can retry failed jobs while the artifact is available. After it expires, use the retained Windows ZIP and checksum for that build or rerun the full workflow.
+
+已有本地 Windows ZIP 时，在与它对应的源码版本根目录运行第一条命令（ZIP 旁须有同名的 `.zip.sha256` 文件）。把生成的 `app.asar` 和输出的 SHA-256 交给原生打包机器。第二条命令以 Ubuntu x64 为例，macOS 可在对应机器上使用 `macOS-arm64` 或 `macOS-x64`。无需先把 Windows ZIP 发布到 GitHub。
+
+If you already have the Windows ZIP, run the first command from the matching source checkout with the `.zip.sha256` file beside the ZIP. Transfer the resulting `app.asar` and the printed SHA-256 to the native build host. The second command shows Ubuntu x64. On a Mac, use `macOS-arm64` or `macOS-x64` as appropriate. You can do this before publishing the Windows ZIP.
+
+```sh
+python tools/native-preview.py stage "<path-to-Windows-ZIP>" app.asar
+python3 tools/native-preview.py build Linux-x64 delivery --payload app.asar --payload-sha256 "<SHA-256-from-stage>"
+```
 
 开发者也可以用 Python 3.9 或更新版本在本地制作便携测试包。下列命令支持 Windows 打包机。解压后，Linux 运行 `./ai4understanding`，Mac 打开 `Start AI4Understanding.command`。
 
