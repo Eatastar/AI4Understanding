@@ -3,7 +3,7 @@
 .translation-model span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .translation-result .annotation-card-header { min-height: 42px; padding-inline: 13px 9px; gap: 12px; }
 .translation-result .annotation-card-header-actions { flex: none; }
-.translation-result .annotation-card-scroll { padding: 16px; font-size: 13px; line-height: 1.8; }
+.translation-result .annotation-card-scroll { padding: 10px 14px; font-size: 13px; line-height: 1.8; }
 .translation-result .annotation-markdown { color: var(--ls-ink); }
 .translation-settings { width: min(590px, calc(100vw - 32px)); }
 .translation-connection-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 9px 0; }

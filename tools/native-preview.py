@@ -24,11 +24,11 @@ ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "outputs/client"
 META = json.loads((CLIENT / "package.json").read_bytes())
 APP = "AI4Understanding"
-VERSION = "0.1.46-preview.94"
+VERSION = "0.1.46-preview.95"
 ELECTRON = "44.9.0"
 DEB_VERSION = VERSION.replace("-preview.", "~preview.")
-WINDOWS_SHA = "9f41ebec924441b4355331b2303755e54359701bab900f26cdf6396cdb17d95f"
-ASAR_SHA = "052c1f4c1817f987498e6e156f8de72e5702fdff119ae38dc91df6cfe2471953"
+WINDOWS_SHA = "663d878a54e4c95a98e92ed72d47755a9098564081e521145acec196cae940fc"
+ASAR_SHA = "80dfdc5453b6727baedda756e9a6c02711c72d180a89ee53953e8fd4caaaf266"
 RUNTIMES = {
     "macOS-arm64": "12d873a5ae98a6598e730402e9278c5d132e97ea1a4405a7713bec2a3e83921f",
     "macOS-x64": "fd9d60a1d6cbe98105c3cdd345f7dcca0961364650e6fbbf49d13e58b0f34786",
@@ -62,9 +62,7 @@ def fetch(temp, base, name, digest):
     return path
 
 
-def app_payload(windows):
-    with ZipFile(windows) as z:
-        data = z.read("resources/app.asar")
+def app_payload(data):
     check(hashlib.sha256(data).hexdigest() == ASAR_SHA, "Unexpected application payload")
     _, header_size, _, json_size = struct.unpack_from("<4I", data)
     files = json.loads(data[16:16 + json_size])["files"]
@@ -159,13 +157,18 @@ Description: AI-assisted PDF reader and personal wiki (preview)
     run("dpkg-deb", "-Zxz", "-z3", "--root-owner-group", "--build", root, output)
 
 
-def build(temp, output, target, mac, arch):
+def build(temp, output, target, mac, arch, staged_payload=None):
     project = "https://github.com/Eatastar/AI4Understanding/releases/download/v" + VERSION
     upstream = "https://github.com/electron/electron/releases/download/v" + ELECTRON
-    windows = fetch(temp, project, f"{APP}-{VERSION}-Windows-x64.zip", WINDOWS_SHA)
+    if staged_payload is None:
+        windows = fetch(temp, project, f"{APP}-{VERSION}-Windows-x64.zip", WINDOWS_SHA)
+        with ZipFile(windows) as archive:
+            data = archive.read("resources/app.asar")
+    else:
+        data = staged_payload.read_bytes()
+    payload = app_payload(data)
     runtime = fetch(temp, upstream, f"electron-v{ELECTRON}-{'darwin' if mac else 'linux'}-{arch}.zip",
                     RUNTIMES[target])
-    payload = app_payload(windows)
     if mac:
         make_mac(temp, runtime, payload, output)
     else:
@@ -213,6 +216,7 @@ if __name__ == "__main__":
     parser.add_argument("operation", choices=["build", "test"])
     parser.add_argument("target", choices=RUNTIMES)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--payload", type=Path, help="Staged Windows app.asar with the pinned digest")
     args = parser.parse_args()
     os_name, architecture = args.target.split("-")
     is_mac = os_name == "macOS"
@@ -224,6 +228,6 @@ if __name__ == "__main__":
     package = args.out.resolve() / f"{APP}-{VERSION}-{args.target}.{'zip' if is_mac else 'deb'}"
     with tempfile.TemporaryDirectory(prefix="ai4u-preview-") as work:
         if args.operation == "build":
-            build(Path(work), package, args.target, is_mac, architecture)
+            build(Path(work), package, args.target, is_mac, architecture, args.payload)
         else:
             smoke(Path(work), package, is_mac, architecture)

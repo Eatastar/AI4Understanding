@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { constrainPopup, resizePopup, selectionToolbarPosition } from '../src/components/popup-position';
+import { constrainPopup, resizePopup, selectionToolbarPosition, defaultPopupBounds } from '../src/components/popup-position';
+
+test('default reader popups leave the paper visible on both large and narrow viewports', () => {
+  assert.deepEqual(defaultPopupBounds(1200, 900), { width: 390, maxHeight: 360 });
+  assert.deepEqual(defaultPopupBounds(320, 450), { width: 296, maxHeight: 225 });
+  assert.deepEqual(defaultPopupBounds(20, 1), { width: 1, maxHeight: 1 });
+});
 
 test('the selection toolbar sits outside an entire multiline selection, including at the top of the reader', () => {
   const size = { width: 164, height: 40 }, area = { left: 250, right: 700, top: 80, bottom: 580 };

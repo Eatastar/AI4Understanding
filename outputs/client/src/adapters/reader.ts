@@ -22,7 +22,6 @@ export function loadReaderPosition(id: string, pageCount: number, kind: import('
 export function saveReaderPosition(id: string, position: ReaderPosition, target?: ReaderStorage): boolean { return save(positionKey(id), position, target); }
 
 const annotationFontKey = 'ai4u.annotation.font-size';
-const annotationSizeKey = 'ai4u.annotation.window-size';
 export function annotationFontSize() {
   const size = read(annotationFontKey);
   return typeof size === 'number' && Number.isInteger(size) && size >= 12 && size <= 28 ? size : 14;
@@ -33,12 +32,4 @@ export function applyAnnotationFont(size: number) {
 export function saveAnnotationFont(size: number) {
   applyAnnotationFont(size);
   return save(annotationFontKey, size);
-}
-export function annotationWindowSize(): {width: number; height: number} | null {
-  const value = read(annotationSizeKey) as {width?: number; height?: number} | null;
-  if (!value || !Number.isFinite(value.width) || !Number.isFinite(value.height) || value.width! < 1 || value.height! < 1) return null;
-  return {width: value.width!, height: value.height!};
-}
-export function rememberAnnotationSize(size: {width: number; height: number} | null) {
-  return save(annotationSizeKey, size && {width: size.width, height: size.height});
 }

@@ -83,7 +83,7 @@ export function AnnotationWindows(props: Props) {
   }, []);
 
   return active.length ? createPortal(<div className="annotation-windows-layer">
-    {active.map(({ groupId, source }) => <SourceAnnotationWindow key={groupId}
+    {active.map(({ groupId, source }) => <SourceAnnotationWindow key={source.annotation.id}
       source={source} slots={groups.get(groupId) ?? []} actions={props} />)}
   </div>, document.body) : null;
 }
@@ -125,7 +125,7 @@ function SourceAnnotationWindow({ source, slots, actions }: {
   }, [anchors, sourceKey, groupId]);
   const { id, conversationId: owner } = annotation;
   const reference = (childId?: string) => actions.onReference(id, source.document?.id, childId);
-  return <MovableAnnotationPopup fitContent popupRef={popup} id={`annotation-window-${id}`} style={{ ...position, zIndex: windowOrder.get(id) }}
+  return <MovableAnnotationPopup popupRef={popup} id={`annotation-window-${id}`} style={{ ...position, zIndex: windowOrder.get(id) }}
     onUserMoveOrResize={() => { moved.current = true; }}
     onActivate={() => dispatchWindow({ type: 'raise', id })}
     renderAttached={rect => <SubAnnotationWindows annotation={annotation} parentCard={card} parentRect={rect}

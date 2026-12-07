@@ -11,7 +11,7 @@ import { AnnotationCard } from './AnnotationCard';
 import { MovableAnnotationPopup } from './MovableAnnotationPopup';
 import { DrawingEditor } from './FigureDrawingEditor';
 import { NativeSelect } from './NativeSelect';
-import { constrainPopup, type PopupRect } from './popup-position';
+import { constrainPopup, defaultPopupBounds, type PopupRect } from './popup-position';
 import './figure.css';
 
 interface Props {
@@ -89,6 +89,7 @@ export function FigureAnnotationPanel(props: Props) {
     else { setResetLayoutKey(value => value + 1); props.onDockChange(true); }
   };
   const placement = props.docked ? bounds : floatingBounds;
+  const defaults = defaultPopupBounds(innerWidth, innerHeight);
   const dockAction = <button type="button" className="annotation-icon-button figure-dock-toggle" aria-pressed={props.docked} aria-label={t(props.docked ? '取消停靠，释放阅读空间' : '停靠到阅读器')} title={t(props.docked ? '取消停靠，释放阅读空间' : '停靠到阅读器')} onClick={toggleDock}>{props.docked ? <PinOff size={15} /> : <Pin size={15} />}</button>;
   const ask = () => {
     if (!currentImage || imageError || busy) return;
@@ -104,7 +105,7 @@ export function FigureAnnotationPanel(props: Props) {
   </div>;
   const controls = <div className="figure-request-controls"><label>{t('提问模型')}<NativeSelect disabled={busy} value={profileId} onChange={event => setProfileId(event.target.value)}><option value="">{settings.mode === 'demo' ? t('请选择已保存的 API 连接') : t('跟随当前连接：{0}', [settings.model])}</option>{settings.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.model}{profile.imageInput === 'unsupported' ? ` · ${t('仅文字')}` : ''}</option>)}</NativeSelect></label>{props.onSettings && <button type="button" className="figure-settings" title={t('配置 API')} onClick={props.onSettings}><Settings2 size={13} /></button>}{localError && <div className="figure-error" role="alert"><p>{t(localError)}</p><button type="button" onClick={() => { document.querySelector<HTMLSelectElement>('.figure-request-controls select')?.focus(); }}>{t('切换模型')}</button></div>}<details open={cacheOpen} onToggle={event => setCacheOpen(event.currentTarget.open)}><summary>{t('图像缓存：{0} / 32 MB', [formatFigureBytes(figureCache.bytes)])}</summary><p>{t(figure.ebook ? '批注保存选区截图、章节位置和笔迹。清理缓存后仍可打开。' : '只保存选区坐标和笔迹；图片按需生成。临时预览与 PDF 页面内存另计。')}</p><button type="button" onClick={() => { clearFigureCache(); props.onClose(); }}>{t('清理图片缓存并收起')}</button></details></div>;
   return <aside ref={host} className="figure-note-rail" data-docked={props.docked} aria-label={t('图片批注区域')}>
-    {placement && placement.width > 0 && createPortal(<MovableAnnotationPopup fitContent={annotation.status === 'draft'} popupRef={popup} resetLayoutKey={resetLayoutKey} onUserMoveOrResize={detach} style={{ left: placement.left, top: placement.top, width: placement.width, maxHeight: placement.height, zIndex: 48 }}><AnnotationCard annotation={annotation} headerActions={dockAction} sourceContent={source} requestControls={controls} requestDisabled={!currentImage || !!imageError} disabled={props.disabled} onClose={props.onClose} onUpdate={props.onUpdate} onAsk={ask} onStop={props.onStop} onReask={props.onReask} onDelete={props.onDelete} onReferenceToChat={props.onReferenceToChat} /></MovableAnnotationPopup>, document.body)}
+    {placement && placement.width > 0 && createPortal(<MovableAnnotationPopup popupRef={popup} resetLayoutKey={resetLayoutKey} onUserMoveOrResize={detach} style={{ left: placement.left, top: placement.top, width: Math.min(placement.width, defaults.width), maxHeight: Math.min(placement.height, defaults.maxHeight), zIndex: 48 }}><AnnotationCard annotation={annotation} headerActions={dockAction} sourceContent={source} requestControls={controls} requestDisabled={!currentImage || !!imageError} disabled={props.disabled} onClose={props.onClose} onUpdate={props.onUpdate} onAsk={ask} onStop={props.onStop} onReask={props.onReask} onDelete={props.onDelete} onReferenceToChat={props.onReferenceToChat} /></MovableAnnotationPopup>, document.body)}
     {drawing && originalURL && currentBase && <DrawingEditor src={originalURL} width={currentBase.width} height={currentBase.height} initial={strokes} onClose={() => setDrawing(false)} onSave={next => { props.onStrokes(next); setDrawing(false); }} />}
   </aside>;
 }

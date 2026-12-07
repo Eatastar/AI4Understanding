@@ -4,15 +4,20 @@ export interface PopupViewport extends PopupSize { top?: number }
 export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 export interface PopupRect extends PopupPosition, PopupSize {}
 export type PopupEdges = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
-export const ANNOTATION_POPUP_WIDTH = 438;
+export const ANNOTATION_POPUP_WIDTH = 390;
 export const POPUP_MARGIN = 12;
 export const COMPANION_GAP = 9;
+export function defaultPopupBounds(viewportWidth: number, viewportHeight: number, preferredWidth = ANNOTATION_POPUP_WIDTH) {
+  return {
+    width: Math.max(1, Math.min(preferredWidth, viewportWidth - 2 * POPUP_MARGIN)),
+    maxHeight: Math.max(1, Math.min(360, Math.floor(viewportHeight / 2))),
+  };
+}
 export type CompanionSide = 'right' | 'left' | 'above' | 'below';
 export type CompanionAttachment = { side: CompanionSide; offset: number } | ({ side: 'free' } & PopupPosition);
 
 export function annotationPopupPosition(rect: PopupEdges | null, viewport: PopupSize, height = 440, preferredWidth = ANNOTATION_POPUP_WIDTH) {
-  const width = Math.max(1, Math.min(preferredWidth, viewport.width - 24));
-  const maxHeight = Math.max(1, viewport.height - 32);
+  const { width, maxHeight } = defaultPopupBounds(viewport.width, viewport.height, preferredWidth);
   if (!rect) return { width, maxHeight, left: Math.max(12, (viewport.width - width) / 2), top: 32 };
   const right = rect.right + width + 28 < viewport.width;
   const left = right ? rect.right + 18 : Math.max(12, Math.min(viewport.width - width - 12, rect.left));

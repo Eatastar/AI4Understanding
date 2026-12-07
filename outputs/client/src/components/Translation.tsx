@@ -15,6 +15,7 @@ import type { TranslationRequest } from '../adapters/model';
 import { SettingsDialog } from './SettingsDialog';
 import { NativeSelect } from './NativeSelect';
 import { MovableAnnotationPopup } from './MovableAnnotationPopup';
+import { defaultPopupBounds } from './popup-position';
 import { MathMarkdown } from './MathMarkdown';
 import { ShortcutField, ShortcutSettings } from './ShortcutSettings';
 import './translation.css';
@@ -90,7 +91,7 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [retrySource, setRetrySource] = useState<TranslationSelection | null>(null);
-  const [position, setPosition] = useState(() => ({ width: 390, maxHeight: window.innerHeight - 32, left: 12, top: 16 }));
+  const [position, setPosition] = useState(() => ({ ...defaultPopupBounds(innerWidth, innerHeight), left: 12, top: 16 }));
   const [manualCopy, setManualCopy] = useState(false);
   const popup = useRef<HTMLDivElement>(null), controller = useRef<AbortController | null>(null), sequence = useRef(0), resultRef = useRef(result);
   resultRef.current = result;
@@ -192,12 +193,15 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
   useLayoutEffect(() => {
     if (!result) return;
     const place = () => {
-      const width = Math.min(390, window.innerWidth - 24), height = Math.min(popup.current?.offsetHeight || 220, window.innerHeight - 32);
+      const bounds = defaultPopupBounds(innerWidth, innerHeight);
+      const width = popup.current?.offsetWidth || bounds.width, height = popup.current?.offsetHeight || 0;
       const rect = result.source.rect;
       const right = rect.right + 14, left = rect.left - width - 14;
       const x = right + width <= window.innerWidth - 12 ? right : left >= 12 ? left : Math.min(window.innerWidth - width - 12, Math.max(12, rect.left));
       const y = right + width <= window.innerWidth - 12 || left >= 12 ? rect.top - 8 : rect.bottom + 12;
-      setPosition({ width, maxHeight: window.innerHeight - 32, left: x, top: Math.max(16, Math.min(y, window.innerHeight - height - 16)) });
+      const top = Math.max(16, Math.min(y, window.innerHeight - height - 16));
+      setPosition(old => old.left === x && old.top === top && old.width === bounds.width && old.maxHeight === bounds.maxHeight
+        ? old : { ...bounds, left: x, top });
     };
     place(); const observer = new ResizeObserver(place); if (popup.current) observer.observe(popup.current);
     window.addEventListener('resize', place);

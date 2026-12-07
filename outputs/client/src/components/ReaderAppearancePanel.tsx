@@ -23,7 +23,7 @@ interface AppearanceProps {
   kind?: DocumentKind;
 }
 
-import { annotationFontSize, saveAnnotationFont, rememberAnnotationSize } from '../adapters/reader';
+import { annotationFontSize, saveAnnotationFont } from '../adapters/reader';
 
 function AnnotationFontSetting() {
   const [size, setSize] = useState(annotationFontSize);
@@ -32,7 +32,7 @@ function AnnotationFontSetting() {
       onChange={event => { const next = Number(event.target.value); setSize(next); saveAnnotationFont(next); }} />
     <output>{size} px</output>
   </label><button type="button" className="document-tool-button" onClick={()=>{
-    rememberAnnotationSize(null); window.dispatchEvent(new Event('learn:reset-annotation-size'));
+    window.dispatchEvent(new Event('learn:reset-annotation-size'));
   }}>{t('恢复默认批注框尺寸')}</button></>;
 }
 export function ReaderAppearancePanel({ appearance, onChange, saved, kind }: AppearanceProps) {

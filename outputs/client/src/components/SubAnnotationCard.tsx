@@ -68,7 +68,7 @@ function SubAnnotationCard({ annotation, parentCard, parentRect, parentId, level
   };
   if (arrowTop !== undefined) lastArrow.current = arrowTop;
 
-  return <MovableAnnotationPopup fitContent popupRef={popup} id={`annotation-window-${selection.id}`} style={{ ...position, zIndex: actions.windowOrder.get(selection.id) }} className="sub-annotation-popup"
+  return <MovableAnnotationPopup popupRef={popup} id={`annotation-window-${selection.id}`} style={{ ...position, zIndex: actions.windowOrder.get(selection.id) }} className="sub-annotation-popup"
     isolateKeys onMove={move} onActivate={() => actions.dispatchWindow({ type: 'raise', id: selection.id })}
     renderAttached={rect => <SubAnnotationWindows annotation={annotation} parentCard={card} parentRect={rect} parentId={selection.id}
       level={level + 1} disabled={disabled} onReferenceToChat={onReferenceToChat} />}>

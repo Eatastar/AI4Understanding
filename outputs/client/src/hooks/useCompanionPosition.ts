@@ -2,7 +2,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 import { readPopupViewport } from '../components/MovableAnnotationPopup';
 import { SUB_ANNOTATION_ANCHORS_CHANGED, subAnnotationSourceRects } from './useSubAnnotationHighlights';
 import {
-  COMPANION_GAP, POPUP_MARGIN, companionArrowTop, companionAttachment, findCompanionOpening, placeCompanion, snapCompanion,
+  COMPANION_GAP, POPUP_MARGIN, companionArrowTop, companionAttachment, defaultPopupBounds, findCompanionOpening, placeCompanion, snapCompanion,
   type CompanionAttachment, type PopupPosition, type PopupRect,
 } from '../components/popup-position';
 
@@ -24,9 +24,8 @@ export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HT
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const [marker, setMarker] = useState<MarkerGeometry>();
   const moveBounds = { width: viewport.width, height: viewport.height };
-  const width = Math.max(1, Math.min(316, viewport.width - 2 * POPUP_MARGIN));
-  const maxHeight = Math.max(1, viewport.height - 2 * POPUP_MARGIN);
-  const size = { width: measuredWidth || width, height: Math.min(measuredHeight || 112, maxHeight) };
+  const { width, maxHeight } = defaultPopupBounds(viewport.width, viewport.height);
+  const size = { width: measuredWidth || width, height: Math.min(measuredHeight || 112, Math.max(1, viewport.height - 2 * POPUP_MARGIN)) };
 
   useLayoutEffect(() => {
     const card = parentCard.current, element = popup.current;

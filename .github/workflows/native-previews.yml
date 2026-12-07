@@ -1,5 +1,11 @@
 name: Build and test native previews
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      payload_asset_id:
+        description: Optional numeric ID of the verified app.asar on the draft release
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -21,8 +27,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build from the published application and a verified native runtime
-        run: python3 tools/native-preview.py build ${{ matrix.target }} "$RUNNER_TEMP/delivery"
+      - name: Build from the pinned application and a verified native runtime
+        shell: bash
+        env:
+          PAYLOAD_ASSET_ID: ${{ inputs.payload_asset_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=()
+          if [[ -n "$PAYLOAD_ASSET_ID" ]]; then
+            [[ "$PAYLOAD_ASSET_ID" =~ ^[0-9]+$ ]]
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$PAYLOAD_ASSET_ID" > "$RUNNER_TEMP/app.asar"
+            args+=(--payload "$RUNNER_TEMP/app.asar")
+          fi
+          python3 tools/native-preview.py build ${{ matrix.target }} "$RUNNER_TEMP/delivery" "${args[@]}"
       - name: Install Linux preview and graphical test dependencies
         if: runner.os == 'Linux'
         run: |
