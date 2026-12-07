@@ -1,17 +1,30 @@
 name: Build and test native previews
-on:
-  workflow_dispatch:
-    inputs:
-      payload_asset_id:
-        description: Optional numeric ID of the verified app.asar on the draft release
-        type: string
-        required: false
+on: workflow_dispatch
 
 permissions:
   contents: read
 
 jobs:
+  stage:
+    name: Stage the verified application
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the published Windows package once for the four builders
+        run: python3 tools/native-preview.py stage "$RUNNER_TEMP/app.asar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-app-payload-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/app.asar
+          if-no-files-found: error
+          retention-days: 1
   package:
+    needs: stage
+    permissions:
+      actions: read
+      contents: read
     name: ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -30,24 +43,19 @@ jobs:
       - name: Build from the pinned application and a verified native runtime
         shell: bash
         env:
-          PAYLOAD_ASSET_ID: ${{ inputs.payload_asset_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          args=()
-          if [[ -n "$PAYLOAD_ASSET_ID" ]]; then
-            [[ "$PAYLOAD_ASSET_ID" =~ ^[0-9]+$ ]]
-            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$PAYLOAD_ASSET_ID" > "$RUNNER_TEMP/app.asar"
-            args+=(--payload "$RUNNER_TEMP/app.asar")
-          fi
-          python3 tools/native-preview.py build ${{ matrix.target }} "$RUNNER_TEMP/delivery" "${args[@]}"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "verified-app-payload-$GITHUB_RUN_ATTEMPT" --dir "$RUNNER_TEMP/payload"
+          python3 tools/native-preview.py build ${{ matrix.target }} "$RUNNER_TEMP/delivery" --payload "$RUNNER_TEMP/payload/app.asar"
       - name: Install Linux preview and graphical test dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xauth desktop-file-utils "$RUNNER_TEMP"/delivery/*.deb
-      - name: Open the delivered app and check the renderer, demo and save on exit
+      - name: Test the installed Linux preview
+        if: runner.os == 'Linux'
         run: python3 tools/native-preview.py test ${{ matrix.target }} "$RUNNER_TEMP/delivery"
-      - name: Retain tested packages and checksums
+      - name: Retain desktop packages and checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}

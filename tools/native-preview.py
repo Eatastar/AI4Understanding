@@ -157,16 +157,16 @@ Description: AI-assisted PDF reader and personal wiki (preview)
     run("dpkg-deb", "-Zxz", "-z3", "--root-owner-group", "--build", root, output)
 
 
-def build(temp, output, target, mac, arch, staged_payload=None):
+def published_payload(temp):
     project = "https://github.com/Eatastar/AI4Understanding/releases/download/v" + VERSION
+    windows = fetch(temp, project, f"{APP}-{VERSION}-Windows-x64.zip", WINDOWS_SHA)
+    with ZipFile(windows) as archive:
+        return app_payload(archive.read("resources/app.asar"))
+
+
+def build(temp, output, target, mac, arch, staged_payload=None):
     upstream = "https://github.com/electron/electron/releases/download/v" + ELECTRON
-    if staged_payload is None:
-        windows = fetch(temp, project, f"{APP}-{VERSION}-Windows-x64.zip", WINDOWS_SHA)
-        with ZipFile(windows) as archive:
-            data = archive.read("resources/app.asar")
-    else:
-        data = staged_payload.read_bytes()
-    payload = app_payload(data)
+    payload = published_payload(temp) if staged_payload is None else app_payload(staged_payload.read_bytes())
     runtime = fetch(temp, upstream, f"electron-v{ELECTRON}-{'darwin' if mac else 'linux'}-{arch}.zip",
                     RUNTIMES[target])
     if mac:
@@ -213,11 +213,17 @@ def smoke(temp, output, mac, arch):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["build", "test"])
-    parser.add_argument("target", choices=RUNTIMES)
+    parser.add_argument("operation", choices=["build", "test", "stage"])
+    parser.add_argument("target", choices=RUNTIMES, nargs="?")
     parser.add_argument("out", type=Path)
     parser.add_argument("--payload", type=Path, help="Staged Windows app.asar with the pinned digest")
     args = parser.parse_args()
+    if args.operation == "stage":
+        check(args.target is None and args.payload is None, "Stage only accepts an output file")
+        with tempfile.TemporaryDirectory(prefix="ai4u-stage-") as work:
+            args.out.write_bytes(published_payload(Path(work)))
+        raise SystemExit(0)
+    check(args.target is not None, "Select the native build target")
     os_name, architecture = args.target.split("-")
     is_mac = os_name == "macOS"
     check(platform.system() == ("Darwin" if is_mac else "Linux"), "Wrong build OS")
