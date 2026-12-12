@@ -429,6 +429,8 @@ export function saveNoteAnnotation(conversation: Conversation, annotationId: str
   if (source.mode !== 'note' || !['draft', 'noted'].includes(source.status) || source.context !== undefined || source.originalQuestion !== undefined || source.originalAnswer !== undefined) throw new Error('这条批注不能保存为普通批注。');
   if (!note.trim()) throw new Error('请输入批注内容。');
   const annotation: Annotation = { ...source, note, question: '', answer: '', status: 'noted', edited: false, updatedAt: now() };
+  if (source.status === 'noted' && source.note !== note && (source.subAnnotations?.length || source.followUps?.length))
+    annotation.answerRevisions = previousRevision(source,note);
   delete annotation.error;
   return replaceAnnotation(conversation, annotation);
 }
@@ -792,7 +794,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
       if (a.contextReport!==undefined) annotation.contextReport=readReaderReport(a.contextReport);
       if (a.answerRevisions!==undefined) annotation.answerRevisions=readRevisions(a.answerRevisions);
       if (a.followUps !== undefined) {
-        if (annotation.status !== 'answered' || a.mode === 'note') invalid('请先完成父批注的问答。');
+        if (a.mode === 'note' ? annotation.status !== 'noted' : annotation.status !== 'answered') invalid('请先完成父批注的问答。');
         annotation.followUps = readFollowUps(a.followUps, true);
       }
       if (a.mode !== undefined) annotation.mode = a.mode;
@@ -815,7 +817,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
           if (child.answerRevisions!==undefined) result.answerRevisions=readRevisions(child.answerRevisions);
           if (child.feedback!==undefined) { const feedback=obj(child.feedback,['kind','text'],'反馈'); if (!['dispute','intent_correction','verified_correction','preference'].includes(String(feedback.kind))) invalid('反馈类型无效。'); result.feedback={kind:feedback.kind as NonNullable<SubAnnotation['feedback']>['kind'],text:str(feedback.text,'反馈依据')}; }
           if (child.note !== undefined) {
-            if (result.question || result.answer || child.request !== undefined || child.followUps !== undefined) invalid('普通批注不应包含 AI 问答或请求状态。');
+            if (result.question || result.answer || child.request !== undefined) invalid('普通批注不应包含 AI 问答或请求状态。');
             result.note = str(child.note, '普通批注正文');
           }
           if (typeof child.blockIndex === 'number' && Number.isSafeInteger(child.blockIndex) && child.blockIndex >= 0) result.blockIndex = child.blockIndex;

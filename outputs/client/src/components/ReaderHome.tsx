@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
-import { ArrowRight, BookOpenText, ChevronDown, FolderOpen, MessageSquare, Plus, Search, Settings2 } from 'lucide-react';
+import { ArrowRight, ArrowUp, BookOpenText, ChevronDown, FolderClosed, FolderOpen, MessageSquare, Plus, Search, Settings2 } from 'lucide-react';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import type { Conversation, ModelSettings } from '../domain/types';
@@ -12,6 +12,7 @@ import { LanguageSelector } from './LanguageSelector';
 import { NativeSelect } from './NativeSelect';
 import { AppearanceButton } from './ReaderAppearancePanel';
 import { RecentReading } from './RecentReading';
+import { BookVignette } from './BookVignette';
 import { ShortcutButton, TranslationButton } from './Translation';
 import './documents.css';
 import './inquiry.css';
@@ -92,7 +93,10 @@ export function ReaderHome({ menu, recent, conversations, busy, loading, explore
     </header>
     <div className="reader-home-content">
       <div className="inquiry-home-intro">
-        <h1><BrandLogo size="1.8em" /><span>{t('从一个问题开始')}</span></h1>
+        <div className="inquiry-title">
+          <h1><BrandLogo size="1.8em" /><span>{t('从一个问题开始')}</span></h1>
+          <BookVignette />
+        </div>
         <form className="inquiry-search-form" onSubmit={event => {
           event.preventDefault();
           const action = homeQuestionAction(question, syncSearch);
@@ -102,19 +106,19 @@ export function ReaderHome({ menu, recent, conversations, busy, loading, explore
         }}>
           <input aria-label={t('主问题')} value={question} maxLength={INQUIRY_QUESTION_LIMIT} onChange={event => setQuestion(event.currentTarget.value)} placeholder={t('输入想探索的问题，或拖入 PDF / 电子书…')} />
           <div className="inquiry-home-submit">
+            <button type="button" className="home-open-local" disabled={busy} onClick={onOpenFile}><FolderOpen size={17} />{t('打开本地 PDF / 电子书')}</button>
             <button type="button" className="research-toggle" aria-pressed={syncSearch} disabled={busy || exploreBusy} onClick={() => setSyncSearch(value => !value)}>
               <Search size={14} />{t('同步检索文献')}
             </button>
             <button type="submit" className="primary-button" {...confirmShortcut} disabled={busy || exploreBusy || !question.trim()}>
-              {syncSearch ? <Search size={15} /> : <MessageSquare size={15} />}{t(syncSearch ? '探索' : '提问')}
+              {t(syncSearch ? '探索' : '提问')}{syncSearch ? <Search size={16} /> : <ArrowUp size={16} />}
             </button>
           </div>
         </form>
-        <button type="button" className="document-tool-button home-open-local" disabled={busy} onClick={onOpenFile}><FolderOpen size={16} />{t('打开本地 PDF / 电子书')}</button>
       </div>
       <div className="inquiry-home-columns">
         <section className="home-topics" aria-label={t('进行中的项目')}>
-          <header><h2>{t('进行中的项目')}</h2><div className="home-project-actions">
+          <header><h2><FolderClosed size={18} aria-hidden="true" />{t('进行中的项目')}</h2><div className="home-project-actions">
             {!!projects.length && <button type="button" className="document-tool-button" aria-label={t('整理项目')} aria-haspopup="dialog" onClick={onOrganizeProjects}>{t('整理')}</button>}
             <button type="button" className="document-tool-button" onClick={onNewProject} disabled={busy}><Plus size={14} />{t('新建')}</button>
           </div></header>

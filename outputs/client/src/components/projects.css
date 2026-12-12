@@ -10,7 +10,8 @@
 .project-list-children { margin: 2px 0 5px; margin-inline-start: 14px; padding-inline-start: 5px; border-inline-start: 1px solid var(--ls-border); }
 .project-new-chat { color: var(--ls-muted); }
 .project-chat-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; position: relative; border-radius: 7px; }
-.project-chat-row.active { background: var(--ls-hover); }
+.project-chat-row.active { background: var(--ui-pressed); }
+.project-chat-row.active .conversation-item { color: var(--ui-primary); font-weight: 550; }
 .project-chat-menu-trigger { opacity: 0; width: 27px; height: 28px; margin-inline-end: 2px; }
 .project-chat-row:is(:hover, :focus-within) .project-chat-menu-trigger, .project-chat-menu-trigger[aria-expanded="true"] { opacity: 1; }
 .project-heading-row .project-chat-menu-trigger { opacity: .75; }

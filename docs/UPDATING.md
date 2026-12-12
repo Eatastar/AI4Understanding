@@ -1,5 +1,9 @@
 # 升级并删除旧版：一步一步操作 / Update and remove the old app
 
+**从 preview.96 或更早版本升级**　请在旧版中先导出完整备份，另存一份。preview.97 开始支持在手写笔记上连续追问。preview.96 的校验器无法读取带有这类新追问的记录。需要回退时请保留新版资料，并使用升级前的备份。该备份不包含升级后的新增内容。
+
+**Upgrading from preview.96 or earlier**　Export a full backup in the old app and keep a separate copy. Starting with preview.97, personal notes can have follow-up conversations. The preview.96 validator cannot read notes containing these new follow-ups. For a rollback, keep the newer library intact and use your pre-upgrade backup. It will only contain the work you had saved at that time.
+
 ## macOS 和 Linux 试用版 / macOS and Linux previews
 
 先在「备份与恢复」导出一份完整备份，再正常退出。Mac 用户下载适合芯片的 ZIP，解压后替换「应用程序」里的 `AI4Understanding.app`。Ubuntu 用户安装同架构的新版 `.deb`。重新打开并确认资料无误后，再清理旧的下载文件。换电脑或操作系统时，请使用完整备份迁移，并在新环境中重新配置模型连接。

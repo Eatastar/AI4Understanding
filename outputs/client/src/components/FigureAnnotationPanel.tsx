@@ -36,6 +36,7 @@ function useURL(blob: Blob | undefined) {
 export function FigureAnnotationPanel(props: Props) {
   useLocale();
   const { annotation, pdf, settings } = props, figure = annotation.figure!;
+  const [reading] = useState(() => annotation.status === 'answered');
   const strokes = annotation.reask?.figureStrokes || figure.strokes;
   const sourceKey = figureSourceKey(figure), imageKey = figureImageKey(figure, strokes);
   const [base, setBase] = useState<{ key: string; image: FigureImage }>();
@@ -89,7 +90,7 @@ export function FigureAnnotationPanel(props: Props) {
     else { setResetLayoutKey(value => value + 1); props.onDockChange(true); }
   };
   const placement = props.docked ? bounds : floatingBounds;
-  const defaults = defaultPopupBounds(innerWidth, innerHeight);
+  const defaults = defaultPopupBounds(innerWidth, innerHeight, undefined, reading);
   const dockAction = <button type="button" className="annotation-icon-button figure-dock-toggle" aria-pressed={props.docked} aria-label={t(props.docked ? '取消停靠，释放阅读空间' : '停靠到阅读器')} title={t(props.docked ? '取消停靠，释放阅读空间' : '停靠到阅读器')} onClick={toggleDock}>{props.docked ? <PinOff size={15} /> : <Pin size={15} />}</button>;
   const ask = () => {
     if (!currentImage || imageError || busy) return;

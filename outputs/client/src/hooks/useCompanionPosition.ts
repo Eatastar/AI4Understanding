@@ -3,7 +3,7 @@ import { readPopupViewport } from '../components/MovableAnnotationPopup';
 import { SUB_ANNOTATION_ANCHORS_CHANGED, subAnnotationSourceRects } from './useSubAnnotationHighlights';
 import {
   COMPANION_GAP, POPUP_MARGIN, companionArrowTop, companionAttachment, defaultPopupBounds, findCompanionOpening, placeCompanion, snapCompanion,
-  type CompanionAttachment, type PopupPosition, type PopupRect,
+  type CompanionAttachment, type PopupPosition, type PopupRect, type PopupSize,
 } from '../components/popup-position';
 
 export function subAnnotationMarker(card: HTMLElement | null, id: string) {
@@ -16,15 +16,14 @@ interface MarkerGeometry {
   visibleBottom: number;
 }
 
-export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HTMLElement | null>, popup: RefObject<HTMLDivElement | null>, id: string) {
+export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HTMLElement | null>, popup: RefObject<HTMLDivElement | null>, id: string, reading = false) {
   const [attachment, setAttachment] = useState<CompanionAttachment>();
   const [dragPosition, setDragPosition] = useState<PopupPosition>();
   const [viewport, setViewport] = useState(readPopupViewport);
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const [marker, setMarker] = useState<MarkerGeometry>();
-  const moveBounds = { width: viewport.width, height: viewport.height };
-  const { width, maxHeight } = defaultPopupBounds(viewport.width, viewport.height);
+  const { width, maxHeight } = defaultPopupBounds(viewport.width, viewport.height, undefined, reading);
   const size = { width: measuredWidth || width, height: Math.min(measuredHeight || 112, Math.max(1, viewport.height - 2 * POPUP_MARGIN)) };
 
   useLayoutEffect(() => {
@@ -85,14 +84,14 @@ export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HT
   }, [parentCard, popup, id]);
 
   const side = dragPosition ? 'free' : attachment?.side ?? 'right';
-  const position = dragPosition ?? placeCompanion(parent, size, attachment ?? { side: 'right', offset: 24 }, moveBounds);
+  const position = dragPosition ?? placeCompanion(parent, size, attachment ?? { side: 'right', offset: 24 }, viewport);
   const arrowTop = companionArrowTop(parent, { ...position, ...size }, side, marker);
-  const move = (next: PopupPosition, stage: 'drag' | 'release' | 'keyboard') => {
+  const move = (next: PopupPosition, stage: 'drag' | 'release' | 'keyboard', resizedTo?: PopupSize) => {
     if (stage === 'drag') { setDragPosition(next); return; }
     // Store manual coordinates relative to the direct parent too. The entire
     // branch can therefore move together even after a card was repositioned.
     setAttachment(stage === 'release'
-      ? snapCompanion(parent, { ...next, ...size }, moveBounds)
+      ? snapCompanion(parent, { ...next, ...(resizedTo ?? size) }, viewport)
       : companionAttachment(parent, next, 'free'));
     setDragPosition(undefined);
   };

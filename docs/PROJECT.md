@@ -1,14 +1,44 @@
-# AI-Embedded Paper PDF Reader 项目总纲 / Project outline
+# AI4Understanding 项目总纲 / Project outline
+
+**当前产品范围 · 2026-12-12**　AI4U 围绕聊天、阅读和个人 Wiki 展开。一次完整体验从读懂一句话开始，经过局部追问、整理和写作，最后能够回到出处并在空白资料库中恢复。项目、文献检索和导读保持可选。
+
+AI4U brings chat, close reading and a personal Wiki together. Readers should be able to ask about a passage, follow a line of thought, write in their own words, return to the source and recover the work in a fresh library. Projects and literature search remain optional.
+
+## 交互约定
+
+| 场景 | 默认行为 | 独立状态与例外 |
+| --- | --- | --- |
+| 聊天 | 普通提问可独立开始。用户主动选择要引用的资料 | 折叠和搜索保留勾选。选择一项只引用该项，选择整支需要明确操作 |
+| 阅读与批注 | 划选原文后直接提问或写笔记。可在回答或笔记上划选、继续提问 | 同窗追问保持层级。划选创建子批注时才增加层级。换答案后保留旧版本绑定 |
+| 新批注、子批注、临时译文 | 各自按内容打开，上限受当前视口约束 | 调过的尺寸仅作用于本次窗口。临时译文不套用批注阅读尺寸 |
+| 回答与重开 | 流式回答可长高，达到可用高度后内部滚动。重开已有问答或笔记采用阅读尺寸 | 手动改宽不锁高度。手动改高后尊重用户选择。上翻查看前文时不抢滚动 |
+| 参考资料与 Wiki | 暂存卡片可长期保留。确认材料后进入编辑器。参考框控制本次使用的材料 | 参考框默认按内容收放，拖动只改位置，手动改尺寸后单独记忆布局。往返同一任务时合并新资料并保留正文、指令和取消勾选状态。单独新建条目时隔离 |
+| AI 辅助编辑 | 用户发起生成，确认后在光标或选区应用，可撤销 | 关闭正文参考后仍发送明确选择的编辑目标。候选列表里的其他资料不随请求发送 |
+
+模型负责理解与推理。客户端负责上下文范围、预算、来源定位和保存。保持自然的批注回答，保留用户选区和既有引用，不恢复强制逐句引用或针对个别论文的提示词。PDF 公式选区在排版、连接与预算允许时可能附一张原图，详见[数据与模型请求](PRIVACY.md)。
+
+## 维护入口
+
+- [待办和回归验收](ROADMAP.md)记录当前优先级。客户端版本以 [package.json](../outputs/client/package.json) 为准，公开下载以仓库主页为准。本地测试版不自动成为公开版本。
+- [升级与回退](UPDATING.md)说明备份和旧版兼容性。[性能说明](PERFORMANCE.md)记录资源管理的历史基线。发布前核对[仓库文件边界](REPOSITORY_POLICY.md)。
+- 窗口的初始大小、自动增长、手动调整和重开由同一组行为用例约束。修改其中一项时，同时复测其他三项。不要把高度上限写成固定窗口高度。
+
+<details>
+<summary>历史设计与验证记录 · 原 AI 嵌入式阅读器至 0.1.45</summary>
+
+下文保留当时的版本、设计和取舍，便于追溯来源。遇到冲突时以本页上方的交互约定和当前客户端行为为准。
+
+## 原阅读器项目总纲 / Original project outline
 
 架构与内存整改、测试范围及后续边界见 [性能说明 / Performance](PERFORMANCE.md)；保留数据的更新与回退步骤见 [更新说明 / Updates](UPDATING.md)。
 
 See [performance and architecture](PERFORMANCE.md) for resource ownership and verification, and [updates](UPDATING.md) for data-preserving upgrade and rollback steps.
 
-当前源码：客户端 0.1.45，构建 20261111.5，2026年11月11日。此文档记录产品设计和模块职责，不包含个人聊天、论文内容或模型配置。
+当时源码：客户端 0.1.45，构建 20261111.5，2026年11月11日。此文档记录产品设计和模块职责，不包含个人聊天、论文内容或模型配置。
 
 首个公开正式版沿用 v0.1.11 和现有构建，使用 MIT 许可证。公开范围包括已核对的源码及通用 Windows 发行包；历史检查范围见 [公开发布说明](OPEN_SOURCE_RELEASE.md)，本地数据和请求边界见 [隐私说明](PRIVACY.md)。
 
-Current source: **0.1.45 / 20261111.5**. A local PDF and ebook reader for close reading of papers and books, with optional AI questions, quick translation and personal notes. Public introductions and release notes are bilingual. Users can select one of eight interface languages in the app; interface language sets the default AI answer and translation languages without rewriting their documents, messages, notes or custom preferences.
+Historical snapshot: **0.1.45 / 20261111.5**. A local PDF and ebook reader for close reading of papers and books, with optional AI questions, quick translation and personal notes. Public introductions and release notes are bilingual. Users can select one of eight interface languages in the app; interface language sets the default AI answer and translation languages without rewriting their documents, messages, notes or custom preferences.
 
 PDF 显示保留有像素上限的整页底图；可视区域按屏幕密度重绘独立高清层，每页高清缓冲最多 800 万像素，仅在可见时保留。滚动复用边缘缓存并丢弃过期任务，页面移出视野或关闭时释放。高清层不接收鼠标事件，文字选取、引用跳转、批注及临时翻译继续使用原文字层。
 
@@ -346,3 +376,5 @@ The ebook zoom adapter fixes logical content width and uses native CSS zoom, reu
 `ReaderToolbar` 在电子书中提供 Aa 排版入口。`EbookReader` 根据视口和排版设置确定逻辑宽度，缩放控制器只改变显示倍率。每本书沿用已保存的字号、行距和正文宽度，旧版的手动锁定不再生效。快译关闭后只在内存中记住一个原文选段和锚点，同一快捷键可在原文仍可见时重译；切换来源、保存译文或退出时清除。资料库和备份格式不变。
 
 `ReaderToolbar` exposes Aa Typography only for ebooks. `EbookReader` derives the logical width from the viewport and typography, and the zoom controller changes only the display scale. Existing font size, spacing and width are preserved per book, while legacy locks are no longer applied. Dismissing quick translation remembers one passage and anchor in memory; the same shortcut translates it again while it remains visible. Leaving the source, saving the translation or exiting clears it. Database and backup formats are unchanged.
+
+</details>

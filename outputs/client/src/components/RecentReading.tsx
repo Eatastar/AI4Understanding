@@ -1,4 +1,4 @@
-import { FileText } from 'lucide-react';
+import { FileText, History } from 'lucide-react';
 import { confirmationScope, confirmShortcut } from '../hooks/confirmation-shortcut';
 import { useMemo, useState } from 'react';
 import { fileAnnotationCounter, type LocalDocumentGroup, type LocalDocumentReference } from '../domain/local-library';
@@ -53,7 +53,7 @@ export function RecentReading({ visible, hidden, conversations, busy, loading, o
 
   return <section className="reader-recent" {...confirmationScope} aria-label={t("本地阅读记录")}>
     <header>
-      <h2>{t("最近阅读")}</h2>
+      <h2><History size={18} aria-hidden="true" />{t("最近阅读")}</h2>
       <div className="reader-recent-header-actions">
         <span className="reader-recent-count">{loading ? t("正在整理…") : t("{0} 份文件", [groups.length])}</span>
         {(view || visible.length > 0 || hidden.length > 0) && <button type="button" className="document-tool-button"

@@ -15,12 +15,71 @@ import { addSubAnnotation, boundParentTurn, deleteSubAnnotation, removeAnnotatio
 import type { Annotation, Conversation, Workspace } from '../src/domain/types';
 import { changeAnnotationReask, completeAnnotation, createAnnotation, createAssistantMessage, createConversation, createSiblingAnnotation, createUserMessage, mergeImportedWorkspace, prepareAnnotationRequest, updateAnnotationCopy, validateImport } from '../src/domain/workspace';
 import { unpackWorkspace, WorkspaceCodec } from '../src/domain/workspace-codec';
+import { saveNoteAnnotation } from '../src/domain/workspace';
+import { defaultPopupBounds } from '../src/components/popup-position';
 
 const snapshot = (conversation: Conversation): Workspace => ({ schemaVersion: 1, conversations: [conversation], activeConversationId: conversation.id });
 function roundTrip(conversation: Conversation): Conversation {
   const { header, rows } = new WorkspaceCodec().pack(snapshot(conversation));
   return validateImport(unpackWorkspace({ ...header, records: rows })).conversations[0];
 }
+
+test('saved note supports selection and follow-ups without converting or replacing the note', () => {
+  const {conversation,parent}=fixture();
+  const raw=createAnnotation(conversation,{messageId:parent.messageId,versionId:parent.versionId,quote:parent.quote,anchor:parent.anchor,color:parent.color,mode:'note'});
+  const base={...conversation,annotations:[parent,raw]};
+  assert.throws(()=>prepareSubAnnotationFollowUp(base,raw.id,undefined,'draft'));
+  const note='My hand-written observation about the two supports.';
+  let c=saveNoteAnnotation(base,raw.id,note);
+  const t=prepareSubAnnotationFollowUp(c,raw.id,undefined,'explain my note');
+  assert.match(JSON.stringify(t.messages),/My hand-written observation/);
+  assert(!t.messages.some(m=>m.role==='assistant' && m.content===note));
+  assert(!JSON.stringify(t.messages).includes(parent.answer));
+  const target={annotationId:raw.id,followUpId:t.followUpId};
+  c=finishSubAnnotationFollowUp(t.conversation,target,'First reply');
+  const next=prepareSubAnnotationFollowUp(c,raw.id,undefined,'continue');
+  assert.match(JSON.stringify(next.messages),/First reply/);
+  const sub=addSubAnnotation(c,raw.id,{quotedText:'two supports',parentAnswerHash:contentHash(note)});
+  const request=prepareSubAnnotationRequest(sub.conversation,raw.id,sub.id,'only this part');
+  assert.match(JSON.stringify(request.messages),/My hand-written observation/);
+  c=finishSubAnnotationRequest(request.conversation,raw.id,sub.id,{answer:'Selection answer'});
+  c=roundTrip(c);
+  const before=c.annotations.find(a=>a.id===raw.id)!;
+  assert.equal(before.note,note);assert.equal(before.status,'noted');assert.equal(before.answer,'');
+  assert.equal(before.followUps![0].answer,'First reply');
+  assert.equal(before.subAnnotations![0].answer,'Selection answer');
+  c=roundTrip(saveNoteAnnotation(c,raw.id,'My revised thought'));
+  const after=c.annotations.find(a=>a.id===raw.id)!;
+  assert.equal(boundParentTurn(after,after.subAnnotations![0]).version,'old');
+  assert.equal(followUpsForAnswer(after).length,0);
+  assert.equal(followUpsForAnswer(after,'',note,'note').length,1);
+  const retry=prepareSubAnnotationFollowUp(c,raw.id,undefined,'try again','',t.followUpId,undefined,'relevant',true);
+  assert.match(JSON.stringify(retry.messages),/My hand-written observation/);
+  assert.doesNotMatch(JSON.stringify(retry.messages),/My revised thought/);
+  assert.equal(removeAnnotationExchange(c,target).annotations.find(a=>a.id===raw.id)!.note,'My revised thought');
+});
+
+test('a hand-written child note keeps its own follow-up, nested selection and exact version', () => {
+  const {conversation,parent}=fixture();
+  const text='Personal child reasoning.';
+  const note=addSubAnnotation(conversation,parent.id,{quotedText:parent.answer.slice(0,5),parentAnswerHash:contentHash(parent.answer)},text);
+  const turn=prepareSubAnnotationFollowUp(note.conversation,parent.id,note.id,'continue the child note');
+  assert.match(JSON.stringify(turn.messages),/Personal child reasoning/);
+  let c=finishSubAnnotationFollowUp(turn.conversation,{annotationId:parent.id,childId:note.id,followUpId:turn.followUpId},'Child follow-up reply');
+  const grand=addSubAnnotation(c,parent.id,{parentSubId:note.id,quotedText:'reasoning',parentAnswerHash:contentHash(text)});
+  const deep=prepareSubAnnotationRequest(grand.conversation,parent.id,grand.id,'explain reasoning');
+  c=roundTrip(finishSubAnnotationRequest(deep.conversation,parent.id,grand.id,{answer:'Nested reply'}));
+  assert.equal(c.annotations[0].subAnnotations?.find(ch=>ch.id===note.id)?.followUps?.[0].answer,'Child follow-up reply');
+  const revised=roundTrip(editSubAnnotation(c,parent.id,note.id,{note:'Revised child.'}));
+  assert.match(JSON.stringify(prepareSubAnnotationFollowUp(revised,parent.id,note.id,'retry','',turn.followUpId,undefined,'relevant',true).messages),/Personal child reasoning/);
+  assert.doesNotMatch(JSON.stringify(prepareSubAnnotationFollowUp(revised,parent.id,note.id,'retry','',turn.followUpId,undefined,'relevant',true).messages),/Revised child/);
+});
+
+test('saved annotation reading size is larger, bounded, and independent of new drafts', () => {
+  assert.deepEqual(defaultPopupBounds(1140,762),{width:390,maxHeight:360});
+  assert.deepEqual(defaultPopupBounds(1140,762,undefined,true),{width:500,maxHeight:594});
+  assert.deepEqual(defaultPopupBounds(320,400,undefined,true),{width:296,maxHeight:312});
+});
 function fixture() {
   const conversation = createConversation('Synthetic companion');
   const page = { messageId: 'math-page', versionId: 'math-version', pageNumber: 1, text: 'Original proof anchor. Local document context for the proof.' };

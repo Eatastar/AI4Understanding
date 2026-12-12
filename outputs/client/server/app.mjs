@@ -141,7 +141,7 @@ async function serveFile(req, res, pathname, distDir) {
 }
 
 /** Keys are held by the private profile manager; public responses contain metadata only. */
-export function createAppServer({ env = process.env, distDir = resolve('dist'), fetch: customFetch, demoDuration = 1000, timeoutMs = 120000, accessToken = '', allowDevOrigins = true, profileStore, webSearchStore, inquiryFetch, inquiryDownload = downloadInquiryPdf, transport = 'node', onRequestLog } = {}) {
+export function createAppServer({ env = process.env, distDir = resolve('dist'), fetch: customFetch, demoDuration = 1000, timeoutMs = 120000, accessToken = '', allowDevOrigins = true, profileStore, webSearchStore, inquiryFetch, inquiryDownload = downloadInquiryPdf, transport = 'node', onRequestLog, localBrowserRequest } = {}) {
   const expectedAccessToken = Buffer.from(accessToken);
   const profiles = createProfileManager({ store: profileStore, initialSettings: {
     mode: 'demo',
@@ -179,6 +179,9 @@ export function createAppServer({ env = process.env, distDir = resolve('dist'), 
       if (!allowedHosts.has(req.headers.host)) throw new RequestError(403, '仅允许从本机客户端访问。');
       if (req.headers.origin && !new Set([...allowedHosts].map(host => `http://${host}`)).has(req.headers.origin)) throw new RequestError(403, '请求来源不受信任，请从本机客户端打开。');
       const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+      // The standalone browser edition authenticates its entire origin before
+      // handing regular reader requests back to the existing application.
+      if (localBrowserRequest && await localBrowserRequest(req, res, pathname, port)) return;
       if (pathname === '/api/health' && req.method === 'GET') return json(res, 200, { app: 'margin-chat', version: '0.1.0', instanceId: env.MARGIN_CLIENT_INSTANCE_ID || null });
       if (pathname === '/api/shutdown' && req.method === 'POST') {
         const body = await readJson(req, 1024);

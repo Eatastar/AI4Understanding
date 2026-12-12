@@ -25,6 +25,7 @@ const staticFiles = [
   ...['epub.js', 'mobi.js', 'epubcfi.js', 'vendor/zip.js', 'vendor/fflate.js', 'vendor/zip-LICENSE', 'vendor/fflate-LICENSE', 'LICENSE', 'ORIGIN.json'].map(name => app + 'vendor/foliate-js/' + name),
   ...['.gitignore', '.gitattributes', '.env.example', 'README.md', 'package.json', 'pnpm-lock.yaml',
     'pnpm-workspace.yaml', 'index.html', 'tsconfig.json', 'vite.config.ts', '启动客户端.cmd', '停止客户端.cmd',
+    'server/local-reader.cjs', 'scripts/local-reader-browser.js', 'scripts/open-local-reader.cjs',
     'public/assets/ai4u-logo.svg', 'shared/reader-budget.d.mts'].map(name => app + name),
 ];
 const directories = new Map([

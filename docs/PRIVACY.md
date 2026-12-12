@@ -1,12 +1,12 @@
 # 本地数据与模型请求 / Local data and model requests
 
-AI-Embedded Paper PDF Reader 在本机保存阅读资料、聊天、批注和 API 连接配置。API 地址与密钥由你自行配置，不上传到项目方服务器；项目没有自建的密钥托管服务、云端文件库、账号服务或使用情况收集接口。
+AI4Understanding 在本机保存阅读资料、聊天、批注、暂存资料、个人 Wiki 和 API 连接配置。API 地址与密钥由你自行配置，不上传到项目方服务器。项目没有自建的密钥托管服务、云端文件库、账号服务或使用情况收集接口。
 
 ## 什么保存在本机
 
-- 导入文件的原始字节、提取文字、聊天、批注与阅读位置。
+- 导入文件的原始字节、提取文字、聊天、批注、追问、星标、阅读位置、暂存资料和 Wiki 条目及历史。
 - 各模型连接的名称、接口地址、模型名与回答偏好。
-- 手动导出的聊天备份和桌面自动备份；备份含对话与原文件，应按个人资料保管。
+- 手动导出的完整备份和桌面自动备份。完整备份可包含原文件和知识库内容，请按个人资料保管。单独导出的 Wiki 或暂存资料不一定包含对应原文件。
 - 桌面版通过系统凭证服务保存模型密钥。系统加密不可用时，连接配置仍可保存，密钥只在本次运行的内存中保留。Linux 的 `basic_text` 回退也按加密不可用处理。
 
 模型配置和凭证独立于聊天数据库，聊天备份不包含模型凭证字段。桌面数据保存在当前系统账户的应用数据目录，与程序目录分开。删除或移动源码和程序文件，不会自动删除个人数据。
@@ -15,9 +15,13 @@ AI-Embedded Paper PDF Reader 在本机保存阅读资料、聊天、批注和 AP
 
 打开、翻页、换色、搜索、写普通批注、保存模型配置和切换模型均不调用 AI。
 
-聊天发送尚未删除的有效主对话及所选文档资料，默认不读取批注；点击输入框下方工具栏“引用批注”后，只把手动选择的问答或笔记加入该次问题。PDF 批注只引用所属文档、选段和本次问题，不带聊天及其他批注；在 AI 回答上提问时，仅引用批注绑定的那一版原回答。
+聊天会使用当前对话和所选文档。通过「引用资料」加入批注时，可选择一项或整个分支。候选列表、搜索结果和星标不会自动加入请求。
 
-文档范围继续支持自动、全文或按需引用：自动模式下，小文件发送全文提取文字，超过 25 MiB、300 页或 12 万提取字符时在本机检索，每份文档最多引用 2.4 万片段字符，选段和问题另计。普通文字提问不会上传原 PDF 或页面图片；主动图片提问的发送范围见下文。资料不足时明确提示，全文仍受请求和模型容量限制。批注失败重试保留本次问题、回答偏好和文档范围，从同一份不可变来源重新组装请求，不保存整段聊天快照。
+批注问答使用选区、所属原文和问题。追问可以使用当前分支所需的上级内容、所选回答片段和相关纠正。历史回答上的子批注按绑定的回答版本取材，不自动读取其他聊天、其他文献或无关批注。
+
+Wiki 参考框里的勾选框决定本次 AI 编辑使用哪些参考资料。生成时会按需查询模型能力，再发送指令、编辑目标、所选资料及必要的关联上下文。指令中指定且能定位的原文也可随请求发送。「参考当前 Wiki 已有正文」默认开启，含未保存的修改。取消后只排除编辑目标之外的正文。单纯打开编辑器、移动参考框或勾选资料不会生成草稿。
+
+文档可以使用自动、全文或按需引用。自动模式下，小文件可使用全文提取文字。大文档与请求预算受限时，阅读器会在本机选取相关文字。不会把整个 PDF 文件发送给模型。PDF 选区问答在排版、预算和连接允许时可能自动附一张选区原图，详见下文「PDF 选区的『问 AI』」和「图片批注问答」。
 
 引用批注会在发送时保存一份可查看的内容副本，之后编辑或删除原批注不会静默改写已经发送的聊天；删除对应聊天轮次会删除这份副本。每轮回答下方的“删除本轮”会直接删除本轮问题、全部回答版本及这些回答上的批注，不进入回收站；PDF 原文批注和文件保留。同时清除剩余失败回答的旧请求快照，后续聊天中对被删回答批注的手动引用也会移除，重试不会通过这些缓存带回已删内容。以前的自动备份、迁移存档和导出文件可能仍含旧内容。
 
@@ -53,11 +57,15 @@ Windows 桌面版通过 Electron / Chromium 网络组件读取系统代理设置
 
 ## English
 
-The app stores original document bytes, extracted text, conversations, annotations, reading position and API connection settings locally. You supply the endpoints and keys; the app does not upload them to a project-operated server. The project runs no credential hosting, cloud document library, account service or usage collection endpoint. Model connections and credentials are separate from the conversation database. The desktop app encrypts saved keys through the operating system's credential service. Without encryption, including Linux's `basic_text` fallback, the app saves connection metadata and keeps keys only in session memory. Conversation backups include original attachments and notes, but no model credential fields. Interface language is an independent local preference and is not included in these backups.
+The app stores original document bytes, extracted text, conversations, annotations, follow-ups, starred items, collected materials, Wiki entries and their history, reading position and API connection settings locally. You supply the endpoints and keys; the app does not upload them to a project-operated server. The project runs no credential hosting, cloud document library, account service or usage collection endpoint. Model connections and credentials are separate from the conversation database. The desktop app encrypts saved keys through the operating system's credential service. Without encryption, including Linux's `basic_text` fallback, the app saves connection metadata and keeps keys only in session memory. Full backups can include original attachments, notes and Wiki data. Standalone Wiki and material exports may omit the original files. Backups exclude model credential fields. Interface language is an independent local preference and is not included in these backups.
 
-Reading, turning pages, recoloring, searching, writing personal notes and saving/switching connections make no AI requests. Chat sends the remaining valid main conversation and document material, without automatically reading annotations. Reference annotations in the composer toolbar adds only the Q&A or notes you select to that question. A PDF annotation uses only its own document, selection and current question, without chat or other annotations. An annotation on an AI answer uses only its bound original answer version.
+Reading, turning pages, recoloring, local search and writing personal notes make no AI requests. Chat uses the active conversation and selected documents. You can include an individual annotation or an entire branch. Searching, starring or viewing candidates does not add them to a request.
 
-Document scope still supports Auto, Full text and Relevant excerpts. Auto sends full extracted text for small files; above 25 MiB, 300 pages or 120,000 extracted characters, local retrieval sends at most 24,000 excerpt characters per document, with the selection and question additional. Ordinary text questions do not upload original PDFs or page images; explicit image questions are described below. Missing evidence is disclosed, and full text remains subject to request/model limits. Failed annotation retries retain the question, answer preference and document scope and rebuild from the same immutable source, without storing a full-chat snapshot.
+Annotation questions use the selected passage and the source it belongs to. Follow-ups may include the selected answer excerpt, relevant corrections and the context needed from the current branch. Annotations on earlier answers keep their original version binding. Unrelated chats, documents and annotations are excluded.
+
+In the Wiki editor, checkboxes control the references used for the next AI edit. When you request a draft, the app may query model capabilities before sending your instructions, editing target, checked materials and necessary context. Passages you explicitly request can be included when located. By default, surrounding Wiki text includes unsaved edits. Uncheck the body option to omit the surrounding text while keeping the editing target. Opening the editor or choosing materials does not generate a draft.
+
+Document scope supports Auto, Full text and Relevant excerpts. Small documents can supply their full extracted text. The reader can select relevant passages locally for large documents or limited budgets. The original PDF file is not sent to the model. Questions about PDF selections may automatically include a single cropped image when the layout, budget and connection allow it. See the sections on PDF selections and image annotations below.
 
 An explicit annotation reference stores a visible copy at sending time. Later edits or deletion of the source annotation do not silently rewrite an already sent discussion; deleting its chat round removes the copy. Delete round under each answer permanently removes that question, all answer versions and annotations attached to those answers, without Trash. PDF annotations and files remain. Remaining failed-answer snapshots and later manual references to the removed answer annotations are also cleared, so retries cannot restore deleted content through these caches. Earlier automatic backups, migration archives and exports may still contain old content.
 
@@ -109,9 +117,9 @@ Drawing, previewing and switching connections make no model request. Image bytes
 
 The language picker uses one subtle border, replacing the brown focus frame. Spanish, Japanese, Traditional Chinese, German, Arabic and French join Simplified Chinese and English. Core controls are localized; some help and technical diagnostics fall back to English. Arabic uses a right-to-left interface while PDFs, figures, formulas, code and source content retain their own direction. Language preferences stay local and do not translate or rewrite papers, conversations or annotation content.
 
-浮窗大小只在界面内存中使用，不复制批注正文、图像或模型凭证，不进入聊天备份。
+批注和临时译文的手动尺寸只作用于本次窗口。批注字号、Wiki 参考框的位置和大小是单独的本机界面偏好。尺寸设置不复制批注内容或模型凭证。
 
-Popup sizes stay only in UI memory, without copying annotation text, images or credentials or entering conversation backups.
+Manual sizes for annotations and temporary translations apply to the current popup. Annotation text size and the Wiki reference panel’s position and size are separate local preferences. Layout settings do not copy annotations or model credentials.
 
 
 ## 请求语言偏好 / Request language preferences

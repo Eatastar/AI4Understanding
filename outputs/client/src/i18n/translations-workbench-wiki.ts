@@ -3,7 +3,7 @@ export const workbenchWiki = String.raw`
 个人知识库|Base de conocimiento personal|個人ナレッジベース|Persönliche Wissensdatenbank|قاعدة المعرفة الشخصية|Base de connaissances personnelle
 从一个问题开始|Empieza con una pregunta|問いから始める|Mit einer Frage beginnen|ابدأ بسؤال|Commencez par une question
 主问题|Pregunta principal|主な問い|Leitfrage|السؤال الرئيسي|Question principale
-输入想探索的问题，或拖入 PDF / 电子书…|Escribe tu pregunta o arrastra un PDF o un libro electrónico…|調べたいことを入力するか、PDF・電子書籍をドロップ…|Eine Frage eingeben oder ein PDF bzw. E-Book hierher ziehen…|اكتب سؤالك أو اسحب ملف PDF أو كتابًا إلكترونيًا إلى هنا…|Saisissez votre question ou déposez un PDF ou un livre numérique…
+输入想探索的问题，或拖入 PDF / 电子书…|Pregunta o arrastra un PDF o un libro electrónico…|質問を入力、またはPDF・電子書籍をドロップ…|Frage stellen oder PDF bzw. E-Book ablegen…|اكتب سؤالك أو اسحب ملف PDF أو كتابًا إلكترونيًا…|Posez une question ou glissez un PDF ou un ebook…
 同步检索文献|Buscar artículos al preguntar|質問と同時に文献を検索|Beim Fragen Literatur suchen|ابحث عن أبحاث مع إرسال السؤال|Rechercher aussi des publications
 探索|Explorar|調べる|Erkunden|استكشف|Explorer
 打开本地 PDF / 电子书|Abrir un PDF o un libro electrónico|PDF・電子書籍を開く|PDF oder E-Book öffnen|فتح ملف PDF أو كتاب إلكتروني|Ouvrir un PDF ou un livre numérique

@@ -56,7 +56,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const [note, setNote] = useState(annotation.note || '');
   const [followUpDraft, setFollowUpDraft] = useState('');
   const followUpStream = useAnnotationStream(annotation.id);
-  const turns = useMemo(() => followUpsForAnswer(annotation), [annotation.followUps, annotation.question, annotation.answer]);
+  const turns = useMemo(() => followUpsForAnswer(annotation), [annotation.followUps, annotation.question, annotation.answer, annotation.note]);
   const turnIndexes = useMemo(() => new Map(annotation.followUps?.map((turn, i) => [turn.id, i + 1])), [annotation.followUps]);
   const scrollRef = useRef<HTMLDivElement>(null);
   useInlineMathOverflow(scrollRef, '.annotation-markdown .katex');
@@ -105,6 +105,12 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
     : <MathMarkdown streaming={isGenerating}>{text}</MathMarkdown>;
   const answerBody = (selectable: boolean) => <CitedAnswer key={annotation.contextReport?.requestId} annotation={annotation}
     report={annotation.status === 'answered' ? annotation.contextReport : undefined} answer={annotation.answer}>{plainAnswer(selectable)}</CitedAnswer>;
+  const history = <AnswerHistory annotation={annotation} renderFollowUps={(question, answer, kind) =>
+    <FollowUpTurns annotation={annotation} turns={followUpsForAnswer(annotation, question, answer, kind)}
+      renderAnswer={turn => plainAnswer(false, turn.answer, turnIndexes.get(turn.id))} />} />;
+  const followUpRows = <FollowUpTurns annotation={annotation} turns={turns} stream={followUpStream} disabled={disabled}
+    renderAnswer={turn => plainAnswer(true, turn.answer, turnIndexes.get(turn.id))}
+    onRetry={turn => askFollowUp(turn.question, turn.id)} />;
   const pendingEdit = useRef<Partial<Annotation> | null>(null);
   pendingEdit.current = editing && (isNote ? Boolean(note.trim()) && note !== (annotation.note || '') : question !== annotation.question || answer !== annotation.answer)
     ? isNote ? { note } : { question, answer } : null;
@@ -303,24 +309,21 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
         ) : isNote ? (
           <div className="annotation-response annotation-note-response">
             <div className="annotation-section-label">{t("我的批注")} {singleStar}{annotation.edited && <span className="annotation-edited-label">{t("已编辑")}</span>}</div>
-            {annotation.note ? <MathMarkdown>{annotation.note}</MathMarkdown> : <p className="annotation-waiting">{t("还没有批注内容。")}</p>}
+            {annotation.note ? plainAnswer(true, annotation.note) : <p className="annotation-waiting">{t("还没有批注内容。")}</p>}
             <div className="annotation-response-actions"><span>{t("已保存在本地")}</span><button type="button" className="annotation-text-button" onClick={startEditing}><Pencil size={13} />{t("编辑")}</button></div>
+            {history}{followUpRows}
           </div>
         ) : (
           <div className="annotation-response">
             <p className="annotation-question-text">{annotation.originalQuestion && canRetry ? annotation.originalQuestion : annotation.question} {singleStar}</p>
             {isGenerating && <div className="annotation-section-label annotation-answer-label"><LoaderCircle size={13} className="annotation-spin" />{t("正在回答")}</div>}
             {annotation.answer || annotation.subAnnotations?.length ? answerBody(true) : isGenerating ? <p className="annotation-waiting">{t('正在结合原文思考…')}</p> : null}
-            {annotation.status==='answered' && <AnswerHistory annotation={annotation} renderFollowUps={(question, answer) =>
-              <FollowUpTurns annotation={annotation} turns={followUpsForAnswer(annotation, question, answer)}
-                renderAnswer={turn => plainAnswer(false, turn.answer, turnIndexes.get(turn.id))} />} />}
+            {annotation.status==='answered' && history}
             {canRetry && <div className="annotation-error" role="status"><p>{t(annotation.error || "上次回答未完成，可以重试原问题。")}</p><button type="button" className="annotation-text-button" disabled={sendDisabled} onClick={onAsk}><RotateCcw size={13} />{t("重试原问题")}</button></div>}
             {annotation.qaRemoved && <button type="button" className="annotation-text-button" onClick={() => onReask('start')}>{t("在此选区重新提问")}</button>}
             {!annotation.qaRemoved && !isGenerating && !canRetry && <div className="annotation-response-actions"><span>{t(annotation.edited ? "已编辑" : "内容已自动保存")}</span><div className="annotation-reask-actions"><button type="button" className="annotation-text-button" disabled={conversationBusy} onClick={startEditing}><Pencil size={13} />{t("编辑")}</button>{annotationActions && <ExchangeControls disabled={sendDisabled || conversationBusy} onEdit={() => onReask('start')}
               onRegenerate={() => { onReask('start'); onAsk(); }} onDelete={() => annotationActions.removeExchange(annotation)} />}</div></div>}
-            <FollowUpTurns annotation={annotation} turns={turns} stream={followUpStream} disabled={disabled}
-              renderAnswer={turn => plainAnswer(true, turn.answer, turnIndexes.get(turn.id))}
-              onRetry={turn => askFollowUp(turn.question, turn.id)} />
+            {followUpRows}
             {isGenerating && <><div className="annotation-response-actions"><span>{t("关闭窗口后仍会继续回答")}</span><button type="button" className="annotation-text-button" onClick={onStop}><Square size={12} />{t("停止回答")}</button></div><p className="annotation-footnote">{t("停止后可以用原问题和首次上下文重试。")}</p></>}
           </div>
         )}

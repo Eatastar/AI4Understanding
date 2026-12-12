@@ -1,7 +1,45 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { constrainPopup, resizePopup, selectionToolbarPosition, defaultPopupBounds, popupHeightLimit } from '../src/components/popup-position';
+import { annotationPopupPosition, besideSelection, constrainPopup, resizePopup, selectionToolbarPosition, defaultPopupBounds, popupHeightLimit } from '../src/components/popup-position';
 import { shouldFollowStream } from '../src/hooks/useStreamingScroll';
+
+test('a note or translation keeps the source visible on either side and above or below a wide line', () => {
+  const viewport = { width: 970, height: 740, top: 56 };
+  const source = { left: 485, right: 596, top: 598, bottom: 623 };
+  const note = annotationPopupPosition(source, viewport, 360);
+  assert.ok(note.left >= 12 && note.left + note.width < source.left);
+  const left = { ...source, left: 90, right: 170 };
+  assert.ok(annotationPopupPosition(left, viewport).left > left.right);
+  for (const height of [87, 360, 510]) {
+    const size = { width: 390, height };
+    const wide = { left: 90, right: 900, top: 654, bottom: 679 };
+    const above = besideSelection(wide, viewport, size);
+    assert.ok(above.top >= viewport.top && above.top + height < wide.top);
+    const below = besideSelection({ ...wide, top: 60, bottom: 82 }, viewport, size);
+    assert.ok(below.top > 82 && below.top + height <= viewport.height - 12);
+  }
+});
+
+test('wrapped controls raise the manual minimum, without exceeding a small viewport', () => {
+  const view = { width: 760, height: 550, top: 56 };
+  const rect = { left: 45, top: 75, width: 260, height: 440 };
+  const resized = resizePopup(rect, 'n', { left: 0, top: 400 }, view, 352);
+  assert.equal(resized.height, 352);
+  assert.equal(resized.top + resized.height, rect.top + rect.height);
+  assert.equal(popupHeightLimit(view, 275, undefined, 180, 352), 352);
+  assert.equal(popupHeightLimit(view, 275, 550, 420, 352), 420);
+  assert.equal(popupHeightLimit({ ...view, height: 310 }, 275, undefined, 180, 352), 242);
+});
+
+test('resizing a one-line translation horizontally preserves its natural height and top', () => {
+  const view = { width: 1140, height: 762, top: 56 };
+  const rect = { left: 300, top: 662, width: 390, height: 87 };
+  for (const edge of ['e', 'w'] as const) {
+    const result = resizePopup(rect, edge, { left: 50, top: 30 }, view);
+    assert.equal(result.top, rect.top);
+    assert.equal(result.height, rect.height);
+  }
+});
 
 test('default reader popups leave the paper visible on both large and narrow viewports', () => {
   assert.deepEqual(defaultPopupBounds(1200, 900), { width: 390, maxHeight: 360 });

@@ -6,11 +6,11 @@ import { MathMarkdown } from '../components/MathMarkdown';
 import { confirmationScope } from '../hooks/confirmation-shortcut';
 import { t } from '../i18n/locale';
 import { WIKI_REFERENCE_DRAG } from './wiki-editor';
-import { clampReferenceFrame, loadReferencePreferences, referenceFraction, referenceFrame, saveReferencePreferences, type ReferenceFrame } from './reference-preferences';
+import { clampReferenceFrame, loadReferencePreferences, referenceFraction, referenceFrame, referencePanelStyle, saveReferencePreferences, type ReferenceFrame } from './reference-preferences';
 import type { ReferenceItem } from './wiki-types';
 
 const viewportSize = () => ({ width: Math.max(1, window.innerWidth), height: Math.max(1, window.innerHeight) });
-type PointerGesture = { id: number; kind: 'move' | 'resize'; x: number; y: number; frame: ReferenceFrame };
+type PointerGesture = { id: number; kind: 'move' | 'resize'; x: number; y: number; frame: ReferenceFrame; changed?: boolean };
 
 export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClose, onInsert, toggleAI, onRemove, hasSource, onOpen }: {
   items: readonly ReferenceItem[]; starred: ReadonlySet<string>; aiSources: ReadonlySet<string>;
@@ -34,6 +34,8 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
   const root = useRef<HTMLElement>(null);
   const drag = useRef<PointerGesture | null>(null);
   const frame = dragFrame ?? referenceFrame(preferences.frame, viewport);
+  const fitContent = !preferences.frame || preferences.fitContent === true;
+  const style = referencePanelStyle(frame, viewport, fitContent && !(dragFrame && drag.current?.kind === 'resize'));
   const frameRef = useRef(frame);
   frameRef.current = frame;
   useEffect(() => {
@@ -45,6 +47,8 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
       const gesture = drag.current;
       if (!gesture || gesture.id !== event.pointerId) return;
       const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+      if (!gesture.changed && Math.hypot(dx, dy) < 3) return;
+      gesture.changed = true;
       const start = gesture.frame, size = viewportSize();
       const next = gesture.kind === 'move'
         ? { ...start, left: start.left + dx, top: start.top + dy }
@@ -55,10 +59,13 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
       setDragFrame(placed);
     };
     const finish = (event: PointerEvent) => {
-      if (drag.current?.id !== event.pointerId) return;
+      const gesture = drag.current;
+      if (gesture?.id !== event.pointerId) return;
       drag.current = null;
+      if (!gesture.changed) return;
       const size = viewportSize();
-      update({ frame: referenceFraction(clampReferenceFrame(frameRef.current, size), size) }, true);
+      const fitContent = gesture.kind === 'move' && (!current.current.frame || current.current.fitContent === true);
+      update({ frame: referenceFraction(clampReferenceFrame(frameRef.current, size), size), fitContent }, true);
       setDragFrame(undefined);
     };
     window.addEventListener('resize', resize);
@@ -130,10 +137,11 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
     if (kind === 'move' && event.target instanceof Element && event.target.closest('button')) return;
     event.preventDefault();
     setFocused(true);
-    drag.current = { kind, id: event.pointerId, x: event.clientX, y: event.clientY, frame };
+    const height = root.current?.getBoundingClientRect().height ?? frame.height;
+    drag.current = { kind, id: event.pointerId, x: event.clientX, y: event.clientY, frame: { ...frame, height } };
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Window listeners handle gestures within the viewport. */ }
   };
-  return <aside ref={root} className="wiki-reference-panel" aria-label={t('参考资料')} style={frame} onFocusCapture={() => setFocused(true)} {...confirmationScope}
+  return <aside ref={root} className="wiki-reference-panel" aria-label={t('参考资料')} style={style} onFocusCapture={() => setFocused(true)} {...confirmationScope}
     data-mode={preferences.mode} data-dimmed={dim || undefined} data-peek={dim && peek || undefined} data-moving={dragFrame ? true : undefined}>
     <header className="wiki-reference-header" onPointerDown={event => start('move', event)}>
       <GripHorizontal size={14} aria-hidden="true" /><strong>{t('参考资料')}</strong>

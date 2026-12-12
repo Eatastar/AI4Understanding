@@ -1666,8 +1666,8 @@ export default function App() {
         }));
       }, { id: parsed.document.id, bytes: parsed.bytes });
       library.index.remember(parsed.document, parsed.bytes);
-      if (!target?.stayOnOverview) openReaderReference({ conversationId: project.id, document: parsed.document }, mode, returnPane);
-      notify(target?.stayOnOverview ? '文献已添加到项目。' : '文件已在本机打开，可以直接阅读和批注。');
+      if (target?.stayOnOverview) notify('文献已添加到项目。');
+      else openReaderReference({ conversationId: project.id, document: parsed.document }, mode, returnPane);
     } catch (e) { notify(controller.signal.aborted ? '已取消打开文件。' : errorText(e)); }
     finally { fileOperation.current = false; fileController.current = null; setFileBusy(false); setFileProgress(null); if (uploadInput.current) uploadInput.current.value = ''; if (readerInput.current) readerInput.current.value = ''; }
   }

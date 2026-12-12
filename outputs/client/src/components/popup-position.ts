@@ -7,22 +7,33 @@ export type PopupEdges = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 export const ANNOTATION_POPUP_WIDTH = 390;
 export const POPUP_MARGIN = 12;
 export const COMPANION_GAP = 9;
-export function defaultPopupBounds(viewportWidth: number, viewportHeight: number, preferredWidth = ANNOTATION_POPUP_WIDTH) {
+export function defaultPopupBounds(viewportWidth: number, viewportHeight: number, preferredWidth?: number, reading = false) {
   return {
-    width: Math.max(1, Math.min(preferredWidth, viewportWidth - 2 * POPUP_MARGIN)),
-    maxHeight: Math.max(1, Math.min(360, Math.floor(viewportHeight / 2))),
+    width: Math.max(1, Math.min(preferredWidth ?? (reading ? 500 : ANNOTATION_POPUP_WIDTH), viewportWidth - 2 * POPUP_MARGIN)),
+    maxHeight: Math.max(1, Math.min(reading ? 680 : 360, Math.floor(viewportHeight * (reading ? 0.78 : 0.5)))),
   };
 }
 export type CompanionSide = 'right' | 'left' | 'above' | 'below';
 export type CompanionAttachment = { side: CompanionSide; offset: number } | ({ side: 'free' } & PopupPosition);
 
-export function annotationPopupPosition(rect: PopupEdges | null, viewport: PopupSize, height = 440, preferredWidth = ANNOTATION_POPUP_WIDTH) {
-  const { width, maxHeight } = defaultPopupBounds(viewport.width, viewport.height, preferredWidth);
+/** Keep the selected words visible if a side of the selection has room. */
+export function besideSelection(rect: PopupEdges, viewport: PopupViewport, size: PopupSize): PopupPosition {
+  const right = rect.right + 14, left = rect.left - size.width - 14;
+  const fitsRight = right + size.width <= viewport.width - POPUP_MARGIN;
+  if (fitsRight || left >= POPUP_MARGIN) {
+    return constrainPopup({ left: fitsRight ? right : left, top: rect.top - 16 }, size, viewport);
+  }
+  const below = rect.bottom + POPUP_MARGIN, above = rect.top - POPUP_MARGIN - size.height;
+  const roomBelow = viewport.height - POPUP_MARGIN - below;
+  const roomAbove = rect.top - POPUP_MARGIN - firstPopupTop(viewport);
+  const top = roomBelow >= size.height || roomBelow >= roomAbove ? below : above;
+  return constrainPopup({ left: rect.left, top }, size, viewport);
+}
+
+export function annotationPopupPosition(rect: PopupEdges | null, viewport: PopupViewport, height?: number, preferredWidth?: number, reading = false) {
+  const { width, maxHeight } = defaultPopupBounds(viewport.width, viewport.height, preferredWidth, reading);
   if (!rect) return { width, maxHeight, left: Math.max(12, (viewport.width - width) / 2), top: 32 };
-  const right = rect.right + width + 28 < viewport.width;
-  const left = right ? rect.right + 18 : Math.max(12, Math.min(viewport.width - width - 12, rect.left));
-  const idealTop = right ? rect.top - 24 : rect.bottom + 12;
-  return { width, maxHeight, left, top: Math.max(16, Math.min(idealTop, viewport.height - Math.min(height, maxHeight) - 16)) };
+  return { width, maxHeight, ...besideSelection(rect, viewport, { width, height: height ?? maxHeight }) };
 }
 
 export function selectionToolbarPosition(selection: PopupEdges, area: PopupEdges, size: PopupSize): PopupPosition {
@@ -45,18 +56,20 @@ export function firstPopupTop(viewport: PopupViewport): number {
   return Math.max(POPUP_MARGIN, Math.min(viewport.top ?? POPUP_MARGIN, viewport.height - POPUP_MARGIN - 1));
 }
 
-export function popupHeightLimit(viewport: PopupViewport, openingLimit: number, answerLimit?: number, manualHeight?: number) {
-  return Math.max(1, Math.min(manualHeight ?? answerLimit ?? openingLimit, viewport.height - firstPopupTop(viewport) - POPUP_MARGIN));
+export function popupHeightLimit(viewport: PopupViewport, openingLimit: number, answerLimit?: number, manualHeight?: number, contentMinimum = 0) {
+  const requested = Math.max(contentMinimum, manualHeight ?? answerLimit ?? openingLimit);
+  return Math.max(1, Math.min(requested, viewport.height - firstPopupTop(viewport) - POPUP_MARGIN));
 }
 
 /** Physical edges stay aligned with the source, including in RTL interfaces. */
-export function resizePopup(rect: PopupRect, edge: ResizeEdge, delta: PopupPosition, viewport: PopupViewport): PopupRect {
+export function resizePopup(rect: PopupRect, edge: ResizeEdge, delta: PopupPosition, viewport: PopupViewport, contentMinimum = 0): PopupRect {
   const margin = POPUP_MARGIN;
   const firstTop = firstPopupTop(viewport);
   const maxWidth = Math.max(1, viewport.width - margin * 2);
   const maxHeight = Math.max(1, viewport.height - firstTop - margin);
   const minWidth = Math.min(260, maxWidth);
-  const minHeight = Math.min(180, maxHeight);
+  // A width-only drag must not move a short, auto-height translation upwards.
+  const minHeight = Math.min(edge === 'e' || edge === 'w' ? rect.height : Math.max(180, contentMinimum), maxHeight);
   let left = rect.left, top = rect.top, right = rect.left + rect.width, bottom = rect.top + rect.height;
   if (edge.includes('w')) left = Math.max(margin, Math.min(right - minWidth, left + delta.left));
   if (edge.includes('e')) right = Math.min(viewport.width - margin, Math.max(left + minWidth, right + delta.left));

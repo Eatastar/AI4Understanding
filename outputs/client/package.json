@@ -2,8 +2,8 @@
   "name": "ai-embedded-paper-pdf-reader-client",
   "productName": "AI4Understanding",
   "shortName": "AI4U",
-  "version": "0.1.46-preview.96",
-  "buildId": "20261207.2",
+  "version": "0.1.46-preview.99",
+  "buildId": "20261212.3",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -12,6 +12,7 @@
     "build": "node scripts/copy-pdfjs-assets.mjs && tsc -b && vite build",
     "start": "node server/index.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
+    "test:popups": "electron scripts/check-annotation-windows.mjs",
     "benchmark:storage": "node --import tsx scripts/benchmark-storage.ts",
     "benchmark:memory": "node scripts/benchmark-memory.mjs",
     "build:desktop": "pnpm run build && node scripts/build-desktop.mjs",
@@ -56,5 +57,5 @@
     "typescript": "7.0.2",
     "vite": "8.3.4"
   },
-  "buildTime": "2026-12-07T15:11:35Z"
+  "buildTime": "2026-12-12T09:00:00Z"
 }

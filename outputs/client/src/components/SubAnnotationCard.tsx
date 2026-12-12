@@ -45,8 +45,9 @@ function SubAnnotationCard({ annotation, parentCard, parentRect, parentId, level
   const popup = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLElement>(null);
   const lastArrow = useRef(23);
-  const { position, side, arrowTop, move } = useCompanionPosition(parentRect, parentCard, popup, selection.id);
   const child = annotation.subAnnotations?.find(node => node.id === selection.id);
+  const [reading] = useState(() => !selection.draft && !!(child?.note || child?.answer || child?.followUps?.length));
+  const { position, side, arrowTop, move } = useCompanionPosition(parentRect, parentCard, popup, selection.id, reading);
   const quote = selection.draft?.quotedText ?? child?.quotedText;
   const { setHoveredChild } = actions;
   useEffect(() => () => setHoveredChild(selection.id, annotation.id, false), [setHoveredChild, selection.id, annotation.id]);
@@ -171,7 +172,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       if (editor.answer.trim() && actions.editChild(annotation, selection.id, { question: value, answer: editor.answer })) setEditor(null);
       return;
     }
-    const accepted = answered && !editor
+    const accepted = saved && !editor
       ? actions.askInAnnotation(annotation, { childId: selection.id, question: value, followUp: true })
       : actions.askInAnnotation(annotation, { childId: selection.id, question: value, draft: selection.draft });
     if (accepted) {
@@ -218,8 +219,8 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
         <p className="sub-annotation-question">{child.question} {singleStar}</p>
         <CitedAnswer key={child.contextReport?.requestId} annotation={annotation} report={child.contextReport} answer={child.answer}>{renderBody(child.answer, 0)}</CitedAnswer>
       </div>}
-      {child && <AnswerHistory annotation={annotation} ownerId={child.id} revisions={child.answerRevisions ?? []} renderFollowUps={(q,a) =>
-        <FollowUpTurns annotation={annotation} childId={child.id} turns={followUpsForAnswer(child,q,a)} stream={stream} disabled={disabled || pending}
+      {child && <AnswerHistory annotation={annotation} ownerId={child.id} revisions={child.answerRevisions ?? []} renderFollowUps={(q,a,kind) =>
+        <FollowUpTurns annotation={annotation} childId={child.id} turns={followUpsForAnswer(child,q,a,kind)} stream={stream} disabled={disabled || pending}
           renderAnswer={turn=>renderBody(turn.answer,(child.followUps?.findIndex(t=>t.id===turn.id) ?? -1)+1,false,false)}/>}/>}
       <FollowUpTurns annotation={annotation} childId={child?.id} turns={child && followUpsForAnswer(child)} stream={stream} disabled={disabled || pending}
         renderAnswer={turn => renderBody(turn.answer,(child?.followUps?.findIndex(t=>t.id===turn.id) ?? -1)+1)} onRetry={turn => {
@@ -241,7 +242,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       </div>}
     </div>
     <footer className="sub-annotation-card-footer">
-      {answered && !editor ? <FollowUpComposer value={draftText} onChange={setDraftText} onSend={submit} disabled={disabled}
+      {saved && !editor ? <FollowUpComposer value={draftText} onChange={setDraftText} onSend={submit} disabled={disabled}
         onStop={pending && child ? () => actions.streams.stop(child.id) : undefined} /> : showComposer && <form className="sub-annotation-composer" data-writing-note={writingNote || undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
         <textarea ref={input} rows={writingNote ? 3 : 1} value={value} aria-label={t(inputLabel)}
           placeholder={t(prompt)} onChange={event => changeText(event.target.value)}

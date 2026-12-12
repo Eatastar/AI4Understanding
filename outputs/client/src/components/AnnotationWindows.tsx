@@ -6,8 +6,8 @@ import type { Annotation, Conversation, DocumentAttachment } from '../domain/typ
 import { subAnnotationMarker } from '../hooks/useCompanionPosition';
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationCard } from './AnnotationCard';
-import { MovableAnnotationPopup } from './MovableAnnotationPopup';
-import { annotationPopupPosition } from './popup-position';
+import { MovableAnnotationPopup, readPopupViewport } from './MovableAnnotationPopup';
+import { annotationPopupPosition, defaultPopupBounds } from './popup-position';
 import { SubAnnotationWindows } from './SubAnnotationCard';
 
 type Reader = { source: DocumentAttachment; ownerId: string; annotations: Annotation[]; disabled: boolean };
@@ -99,7 +99,8 @@ function SourceAnnotationWindow({ source, slots, actions }: {
   const card = useRef<HTMLElement>(null);
   const moved = useRef(false);
   const lastAnchor = useRef<DOMRect | null>(null);
-  const [position, setPosition] = useState(() => annotationPopupPosition(anchors.measure(sourceKey, groupId), { width: innerWidth, height: innerHeight }));
+  const [reading] = useState(() => annotation.status === 'noted' || annotation.status === 'answered');
+  const [position, setPosition] = useState(() => annotationPopupPosition(anchors.measure(sourceKey, groupId), readPopupViewport(), undefined, undefined, reading));
   useLayoutEffect(() => {
     let frame = 0;
     const place = () => {
@@ -107,22 +108,28 @@ function SourceAnnotationWindow({ source, slots, actions }: {
       if (moved.current) return;
       const rect = anchors.measure(sourceKey, groupId);
       if (rect) lastAnchor.current = rect;
-      const next = annotationPopupPosition(lastAnchor.current, { width: innerWidth, height: innerHeight }, popup.current?.offsetHeight || 440);
+      const next = annotationPopupPosition(lastAnchor.current, readPopupViewport(), popup.current?.offsetHeight || undefined, undefined, reading);
       setPosition(previous => previous.left === next.left && previous.top === next.top && previous.width === next.width
         && previous.maxHeight === next.maxHeight ? previous : next);
     };
     const schedule = () => { if (!frame && !moved.current) frame = requestAnimationFrame(place); };
+    const resize = () => {
+      // Manual placement detaches the position, not the viewport's size limits.
+      if (!moved.current) return schedule();
+      const bounds = defaultPopupBounds(innerWidth, innerHeight, undefined, reading);
+      setPosition(previous => ({ ...previous, ...bounds }));
+    };
     const unsubscribe = anchors.subscribe(sourceKey, schedule);
     const observer = new ResizeObserver(schedule);
     if (popup.current) observer.observe(popup.current);
     window.addEventListener('scroll', schedule, true);
-    window.addEventListener('resize', schedule);
+    window.addEventListener('resize', resize);
     place();
     return () => {
       unsubscribe(); observer.disconnect(); cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', schedule, true); window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true); window.removeEventListener('resize', resize);
     };
-  }, [anchors, sourceKey, groupId]);
+  }, [anchors, sourceKey, groupId, reading]);
   const { id, conversationId: owner } = annotation;
   const reference = (childId?: string) => actions.onReference(id, source.document?.id, childId);
   return <MovableAnnotationPopup popupRef={popup} id={`annotation-window-${id}`} style={{ ...position, zIndex: windowOrder.get(id) }}

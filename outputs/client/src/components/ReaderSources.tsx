@@ -40,7 +40,7 @@ export function CitedAnswer({ annotation, report, answer, children }: {
     </details>}
   </>;
 }
-export function AnswerHistory({annotation, ownerId = annotation.id, revisions = annotation.answerRevisions, renderFollowUps}:{annotation:Annotation; ownerId?:string; revisions?: Annotation['answerRevisions']; renderFollowUps?: (question: string, answer: string) => ReactNode}) {
+export function AnswerHistory({annotation, ownerId = annotation.id, revisions = annotation.answerRevisions, renderFollowUps}:{annotation:Annotation; ownerId?:string; revisions?: Annotation['answerRevisions']; renderFollowUps?: (question: string, answer: string, kind:'note'|'answer') => ReactNode}) {
   const [show,setShow]=useState(false);
   const actions=useContext(AnnotationActions), focus=actions?.sourceTurn;
   const root=useRef<HTMLDetailsElement>(null);
@@ -59,7 +59,7 @@ export function AnswerHistory({annotation, ownerId = annotation.id, revisions = 
   return <details ref={root} className="reader-sources" onToggle={event=>setShow(event.currentTarget.open)}><summary>{t('历史回答')} · {revisions.length}</summary>
     {show && revisions.map((r,i)=><details key={i} data-answer-revision={answerRevisionId(r.kind,r.question,r.answer)}><summary>{r.question||t('旧版回答')}</summary>
       <CitedAnswer annotation={annotation} report={r.contextReport} answer={r.answer}><MathMarkdown>{r.answer}</MathMarkdown></CitedAnswer>
-      {renderFollowUps?.(r.question, r.answer)}
+      {renderFollowUps?.(r.question, r.answer, r.kind)}
     </details>)}
   </details>;
 }

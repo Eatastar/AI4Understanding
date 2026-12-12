@@ -28,11 +28,11 @@ export function subAnnotationBlock(child: Pick<SubAnnotation, 'blockIndex' | 'pa
 }
 
 export function canAddSubAnnotation(parent: Annotation): boolean {
-  return isSubAnnotationParent(parent) && Boolean(parent.answer.trim());
+  return isSubAnnotationParent(parent) && Boolean((parent.note ?? parent.answer).trim());
 }
 
 function isSubAnnotationParent(parent: Annotation): boolean {
-  return parent.deletedAt === undefined && !parent.figure && parent.mode !== 'note' && parent.status === 'answered';
+  return parent.deletedAt === undefined && !parent.figure && (parent.mode === 'note' ? parent.status === 'noted' && !!parent.note?.trim() : parent.status === 'answered');
 }
 
 function requireParent(conversation: Conversation, parentId: string): Annotation {
@@ -143,7 +143,11 @@ function branchFor(parent:Annotation,child:SubAnnotation,history?:readonly SubAn
     const disputed=node.feedback?.kind==='dispute' || node.feedback?.kind==='verified_correction';
     return {question,answer:disputed?node.quotedText:answer,kind:disputed?'selection' as const:kind,hash,excerpt:node.quotedText,mandatory:!!node.feedback};
   });
-  if (history) for (const turn of [child,...history]) if (turn.answer) records.push({question:turn.question,answer:turn.answer,kind:'answer',hash:contentHash(turn.answer)});
+  if (history) {
+    const text=child.note ?? child.answer;
+    if (text) records.push({question:child.question,answer:text,kind:child.note===undefined?'answer':'note',hash:contentHash(text)});
+    for (const turn of history) if (turn.answer) records.push({question:turn.question,answer:turn.answer,kind:'answer',hash:contentHash(turn.answer)});
+  }
   return {rootQuestion:records[0]?.question||parent.originalQuestion||parent.question,selected:child.quotedText,records,feedback:nodes.flatMap((n,i)=>n.feedback?[{...n.feedback,revision:records[i].hash}]:[])};
 }
 function focusedBreadcrumb(parent: Annotation, child: SubAnnotation) {
@@ -153,7 +157,7 @@ function focusedBreadcrumb(parent: Annotation, child: SubAnnotation) {
 }
 
 export function buildSubAnnotationContext(conversation: Conversation, parent: Annotation, child: SubAnnotation, question: string, preference = '', history?: readonly SubAnnotationFollowUp[]) {
-  const messages = buildAnnotationContext(conversation, { ...parent, question }, preference, { mode: 'relevant' });
+  const messages = buildAnnotationContext(conversation, { ...parent, mode:'ask', question }, preference, { mode: 'relevant' });
   const upper=boundParentTurn(parent,child);
   const upperNote=upper.kind==='note'?upper.answer:undefined;
   const upperText=upper.answer;
@@ -168,7 +172,8 @@ export function buildSubAnnotationContext(conversation: Conversation, parent: An
     `当前划选片段：\n${child.quotedText}`,
   ];
   if (history) {
-    if (child.answer) prompt.push(`当前子批注的初始问题：\n${child.question}\n\n初始回答：\n${child.answer}`);
+    if (child.note !== undefined) prompt.push(`当前子批注的读者笔记：\n${child.note}`);
+    else if (child.answer) prompt.push(`当前子批注的初始问题：\n${child.question}\n\n初始回答：\n${child.answer}`);
     for (const [index, turn] of history.entries()) prompt.push(`第 ${index + 1} 轮续问：\n${turn.question}\n\n回答：\n${turn.answer}`);
   }
   prompt.push(`${history ? '本次续问' : '本次子批注问题'}：\n${question}`);
@@ -206,20 +211,24 @@ export function prepareSubAnnotationFollowUp(conversation: Conversation, parentI
   const existing = followUpId ? turns.find(turn => turn.id === followUpId && !turn.removed) : undefined;
   if (existing?.answer && !replace) throw new Error('这轮追问已完成。');
   if (followUpId && !existing) throw new Error('这条续问已变化，请重新选择。');
-  if (!existing && !owner.answer.trim()) throw new Error('请先完成父批注的问答。');
+  if (!existing && !(owner.note ?? owner.answer).trim()) throw new Error('请先完成父批注的问答。');
   const previous = [...currentFollowUpIndexes(owner, turns)].reverse().find(index => turns[index-1].answer);
   const timestamp = Date.now();
   const turn = existing ?? {id: makeId(), question:text, answer:'', createdAt:timestamp, updatedAt:timestamp,
     parentRevisionId:revisionOf(owner), priorTurn:previous ?? 0, ...(previous ? {priorRevision:revisionOf(turns[previous-1])} : {})};
   const {initial, history} = followUpContext(owner, turn, turns);
-  const originalChild = child && {...child, question:initial.question, answer:initial.answer};
+  const note = initial.kind === 'note';
+  const originalChild = child && {...child, question:initial.question, answer:note?'':initial.answer, note:note?initial.answer:undefined};
   const branch: ReaderBranch = originalChild ? branchFor(parent, originalChild, history) : {
     rootQuestion: initial.question,
-    records: [initial, ...history].map(({ question, answer }) => ({ question, answer, kind: 'answer', hash: contentHash(answer) })),
+    records: [{...initial,kind:note?'note':'answer',hash:contentHash(initial.answer)},
+      ...history.map(({ question, answer }) => ({ question, answer, kind: 'answer' as const, hash: contentHash(answer) }))],
   };
   const plan = annotationReaderPlan(conversation,{...parent,question:text},preference,mode,policy,branch);
   const messages = plan?.messages ?? (originalChild ? buildSubAnnotationContext(conversation, parent, originalChild, text, preference, history) : [
-    ...buildAnnotationContext(conversation, {...parent,question:initial.question}, preference, {mode}), {role:'assistant' as const,content:initial.answer},
+    ...(note ? [...buildAnnotationContext(conversation,{...parent,mode:'ask',question:text},preference,{mode}).slice(0,-1),
+      {role:'user' as const,content:JSON.stringify({selectedQuote:parent.quote,readerNote:initial.answer})}]
+      : [...buildAnnotationContext(conversation,{...parent,mode:'ask',question:initial.question},preference,{mode}),{role:'assistant' as const,content:initial.answer}]),
     ...history.flatMap(item => [{role:'user' as const,content:item.question},{role:'assistant' as const,content:item.answer}]),
     {role:'user' as const,content:text},
   ]);
@@ -274,10 +283,10 @@ export function finishSubAnnotationFollowUp(conversation: Conversation, target: 
 /** Removing one exchange keeps the anchor and stable branch positions. Only dependent answers need a snapshot. */
 export function removeAnnotationExchange(conversation: Conversation, target: SubAnnotationTarget): Conversation {
   const parent = conversation.annotations.find(a => a.id === target.annotationId && a.deletedAt === undefined);
-  if (!parent || parent.mode === 'note' || isParentAnswerGenerating(parent)) return conversation;
+  if (!parent || isParentAnswerGenerating(parent)) return conversation;
   const child = target.childId ? requireChild(parent, target.childId) : undefined;
   const owner = child ?? parent;
-  if (child?.note !== undefined || child?.request?.status === 'generating') return conversation;
+  if ((!target.followUpId && owner.note !== undefined) || child?.request?.status === 'generating') return conversation;
   const turns = bindFollowUps(owner);
   const index = target.followUpId ? turns.findIndex(t => t.id === target.followUpId) + 1 : 0;
   if (target.followUpId && !index) return conversation;

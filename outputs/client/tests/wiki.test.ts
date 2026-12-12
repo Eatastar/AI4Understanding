@@ -16,7 +16,7 @@ import { answerRevisionId } from '../src/domain/answer-revisions';
 import { contentHash } from '../src/domain/context-pool';
 import { wikiInstructionSources, wikiRequestReferences, type WikiSourceDocument } from '../src/knowledge/annotation-materials';
 import { wikiMarkdownContent } from '../src/knowledge/wiki-markdown';
-import { clampReferenceFrame, referenceFraction, referenceFrame } from '../src/knowledge/reference-preferences';
+import { clampReferenceFrame, referenceFraction, referenceFrame, referencePanelStyle } from '../src/knowledge/reference-preferences';
 import type { WikiDraft, WikiRepository } from '../src/knowledge/wiki-types';
 import type { Annotation, Conversation, Workspace } from '../src/domain/types';
 
@@ -239,6 +239,19 @@ test('the reader adapter maps real legacy anchors, notes, AI and web records wit
   assert.equal(current[1].title, 'PDF exact');
   assert.equal(sourceCitation(current[1]).label, selection.label);
   assert.equal(JSON.stringify(workspace), before);
+});
+
+test('sparse Wiki references use natural height until an explicit resize, including after moving', () => {
+  const viewport = { width: 1280, height: 820 };
+  const initial = referenceFrame(undefined, viewport);
+  const natural = referencePanelStyle(initial, viewport, true);
+  assert.ok('maxHeight' in natural && !('height' in natural));
+  assert.ok(natural.maxHeight <= viewport.height / 2);
+  const moved = { ...initial, top: 620, height: 108 };
+  const limit = referencePanelStyle(moved, viewport, true);
+  assert.ok('maxHeight' in limit && limit.top + limit.maxHeight <= viewport.height - 8);
+  const manual = { ...initial, height: 485 };
+  assert.deepEqual(referencePanelStyle(manual, viewport, false), manual);
 });
 
 test('reference panel geometry stays within resized windows and can be restored from fractions', () => {

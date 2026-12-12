@@ -14,8 +14,8 @@ import { streamTranslation } from '../adapters/model';
 import type { TranslationRequest } from '../adapters/model';
 import { SettingsDialog } from './SettingsDialog';
 import { NativeSelect } from './NativeSelect';
-import { MovableAnnotationPopup } from './MovableAnnotationPopup';
-import { defaultPopupBounds } from './popup-position';
+import { MovableAnnotationPopup, readPopupViewport } from './MovableAnnotationPopup';
+import { besideSelection, defaultPopupBounds } from './popup-position';
 import { MathMarkdown } from './MathMarkdown';
 import { ShortcutField, ShortcutSettings } from './ShortcutSettings';
 import './translation.css';
@@ -195,11 +195,7 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
     const place = () => {
       const bounds = defaultPopupBounds(innerWidth, innerHeight);
       const width = popup.current?.offsetWidth || bounds.width, height = popup.current?.offsetHeight || 0;
-      const rect = result.source.rect;
-      const right = rect.right + 14, left = rect.left - width - 14;
-      const x = right + width <= window.innerWidth - 12 ? right : left >= 12 ? left : Math.min(window.innerWidth - width - 12, Math.max(12, rect.left));
-      const y = right + width <= window.innerWidth - 12 || left >= 12 ? rect.top - 8 : rect.bottom + 12;
-      const top = Math.max(16, Math.min(y, window.innerHeight - height - 16));
+      const { left: x, top } = besideSelection(result.source.rect, readPopupViewport(), { width, height });
       setPosition(old => old.left === x && old.top === top && old.width === bounds.width && old.maxHeight === bounds.maxHeight
         ? old : { ...bounds, left: x, top });
     };
@@ -212,7 +208,7 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
   return <TranslationContext.Provider value={value}>{children}
     {settingsOpen && <TranslationSettings settings={settings} value={preferences} onSave={changePreferences} onClose={() => setSettingsOpen(false)} onSaveProfile={onSaveProfile} onDeleteProfile={onDeleteProfile} />}
     {shortcutsOpen && <ShortcutSettings value={preferences} onSave={changePreferences} onClose={() => setShortcutsOpen(false)} />}
-    {result && createPortal(<MovableAnnotationPopup key={result.id} popupRef={popup} style={position} keepBelowToolbar><section className="annotation-card translation-result" role="dialog" aria-label={t('临时译文')} data-testid="translation-result">
+    {result && createPortal(<MovableAnnotationPopup key={result.id} popupRef={popup} style={position}><section className="annotation-card translation-result" role="dialog" aria-label={t('临时译文')} data-testid="translation-result">
       <header className="annotation-card-header" tabIndex={0} aria-label={t('拖动翻译面板')}><div className="translation-model"><GripHorizontal size={14} /><span title={result.model}>{result.model}</span></div><div className="annotation-card-header-actions">
         <button type="button" className="annotation-icon-button" aria-label={t('复制译文')} title={t('复制译文')} disabled={!result.text || result.status !== 'complete'} onClick={() => { void navigator.clipboard?.writeText(result.text).then(() => onNotify('译文已复制。')).catch(() => setManualCopy(true)); if (!navigator.clipboard) setManualCopy(true); }}><Copy size={15} /></button>
         <button type="button" className="annotation-icon-button" aria-label={t('保留为普通批注')} title={t('保留为普通批注')} {...confirmShortcut} disabled={result.status !== 'complete'} onClick={() => {

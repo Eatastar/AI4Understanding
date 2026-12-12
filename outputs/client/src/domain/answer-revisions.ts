@@ -5,12 +5,13 @@ import { readReaderReport, type ReaderReport, type AnswerRevision } from './read
 interface AnswerOwner { contextReport?:ReaderReport; question:string; answer:string; note?:string; answerRevisions?:AnswerRevision[] }
 export const answerRevisionId=(kind:'answer'|'note',question:string,text:string)=>contentHash(JSON.stringify([kind,question,text]));
 type Owner = Annotation | SubAnnotation;
-export const revisionOf = (value: Pick<AnswerOwner, 'question'|'answer'>) => answerRevisionId('answer', value.question, value.answer);
+export const revisionOf = (value: Pick<AnswerOwner, 'question'|'answer'|'note'> & {kind?:'answer'|'note'}) =>
+  answerRevisionId(value.note !== undefined ? 'note' : value.kind ?? 'answer', value.question, value.note ?? value.answer);
 export const unknownRevision = contentHash('unbound legacy follow-up');
 const originalBinding = (owner: Owner) => owner.answerRevisions?.length && !('conversationId' in owner) ? unknownRevision : revisionOf(owner);
 
-export function followUpsForAnswer(owner: Owner, question = owner.question, answer = owner.answer) {
-  const revision = answerRevisionId('answer', question, answer);
+export function followUpsForAnswer(owner: Owner, question = owner.question, answer = owner.note ?? owner.answer, kind: 'answer'|'note' = owner.note === undefined ? 'answer' : 'note') {
+  const revision = answerRevisionId(kind, question, answer);
   return (owner.followUps ?? []).filter(turn => !turn.removed && (turn.parentRevisionId ?? originalBinding(owner)) === revision);
 }
 
@@ -27,8 +28,10 @@ export function bindFollowUps(owner: Owner): SubAnnotationFollowUp[] {
   });
 }
 
-export function answerAtRevision(owner: AnswerOwner, revision?: string) {
-  if (revision && owner.answer && revisionOf(owner) === revision) return {question:owner.question, answer:owner.answer};
+export function answerAtRevision(owner: AnswerOwner, revision?: string): {question:string; answer:string; kind?:'note'|'answer'} | undefined {
+  if (revision && (owner.note ?? owner.answer) && revisionOf(owner) === revision) {
+    return owner.note === undefined ? {question:owner.question,answer:owner.answer} : {question:owner.question,answer:owner.note,kind:'note'};
+  }
   return owner.answerRevisions?.find(answer => revisionOf(answer) === revision);
 }
 

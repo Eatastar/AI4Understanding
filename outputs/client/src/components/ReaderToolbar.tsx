@@ -82,7 +82,7 @@ export function ReaderToolbar(props: Props) {
       <div className="reader-toolbar-document">
         {props.focused && props.projectReturn && <button type="button" className="document-tool-button reader-project-return"
           aria-label={t('返回项目：{0}', [props.projectReturn.title])} title={t('返回项目：{0}', [props.projectReturn.title])} onClick={props.projectReturn.onReturn}>
-          <ArrowLeft size={15} /><span>{props.projectReturn.title}</span>
+          <ArrowLeft size={15} />{props.projectReturn.title !== props.name && <span>{props.projectReturn.title}</span>}
         </button>}
         {props.onOpenFile && <button type="button" className="document-icon-button" aria-label={t("打开 PDF / 电子书")} title={t("打开 PDF / 电子书")} onClick={props.onOpenFile}><FolderOpen size={18} /></button>}
         <button type="button" className="document-icon-button" aria-label={t("文档导航")} title={t("目录、搜索与批注")} aria-expanded={props.navigationOpen} onClick={props.onToggleNavigation}><PanelLeft size={18} /></button>

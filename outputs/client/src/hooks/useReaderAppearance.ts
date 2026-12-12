@@ -9,13 +9,14 @@ export function useReaderAppearance() {
   useLayoutEffect(() => { applyAnnotationFont(annotationFontSize()); }, []);
   const latest = useRef(appearance);
   latest.current = appearance;
-  const { paper, ink } = appearance;
+  const { paper, ink, preset } = appearance;
   const scheme = colorLuminance(paper) < .179 ? 'dark' : 'light';
   useLayoutEffect(() => {
     const style = document.documentElement.style;
+    document.documentElement.dataset.appearance = preset;
     for (const [name, value] of Object.entries(readerTheme(paper, ink))) style.setProperty(name, value);
     style.colorScheme = scheme;
-  }, [paper, ink, scheme]);
+  }, [paper, ink, scheme, preset]);
   useEffect(() => {
     const timer = setTimeout(() => {
       setSaved(saveReaderAppearance(appearance));
