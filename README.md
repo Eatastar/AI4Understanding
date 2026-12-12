@@ -1,16 +1,25 @@
-# AI for Understanding
+<h1 align="center">
+  <img src="./outputs/client/public/assets/ai4u-logo.svg" alt="AI4U" width="52" height="52" align="middle">
+  AI for Understanding
+</h1>
 
-<img src="./outputs/client/public/assets/ai4u-logo.svg" alt="AI4U" width="80" height="80" align="right">
+<p align="center">
+  在原文旁提问，选中回答里的一句话继续追问。把想明白的内容写进自己的 Wiki。<br>
+  Ask about a passage. Select a sentence in the reply to dig deeper. Write what you learn in your own wiki.
+</p>
 
-AI4Understanding 是基于「AI 嵌入式论文 PDF 阅读器」开发的开源项目，希望把个人精读和知识整理的体验做到商用水准。
+<div align="center">
 
-AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader. Our goal is a tool for close reading and personal knowledge management that meets commercial standards.
+**下载试用版 / Download the preview** · [0.1.46-preview.99][release]
 
-## 下载试用版 / Download the preview
+| Windows · ZIP | macOS · ZIP | Linux · DEB |
+| :---: | :---: | :---: |
+| [x64][windows-zip] | [Apple silicon][mac-arm64] · [Intel][mac-x64] | [x64][linux-x64] · [ARM64][linux-arm64] |
 
-| Windows | macOS | Linux（Ubuntu） |
-| --- | --- | --- |
-| [x64 · ZIP][windows-zip] | [Apple 芯片 / Apple silicon · ZIP][mac-arm64] · [Intel · ZIP][mac-x64] | [x64 / amd64 · DEB][linux-x64] · [ARM64 · DEB][linux-arm64] |
+</div>
+
+<details>
+<summary>安装与启动 / Installation and launch</summary>
 
 **Windows**　右键点击 ZIP，选择「全部解压」，打开解压后的文件夹，双击 **`AI4Understanding.exe`**。请保留解压出来的文件在同一文件夹中。
 
@@ -20,10 +29,6 @@ AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader
 
 **macOS**　Check **Apple menu → About This Mac**. Choose the arm64 ZIP for Apple silicon or the x64 ZIP for Intel. Unzip it, drag `AI4Understanding.app` into **Applications**, then double-click it. This preview has not been notarized by Apple.
 
-**首次打开受阻时**　如果 macOS 提示无法验证开发者或无法检查应用是否含有恶意软件，先关闭提示。确认 ZIP 来自本项目的 GitHub Release 后，打开 **苹果菜单 → 系统设置 → 隐私与安全性**，向下滚动到「安全性」，找到 AI4Understanding，点 **「仍要打开」**，再点「打开」确认。如果系统提示应用已损坏或会损坏电脑，请停止打开。[Apple 的安全说明](https://support.apple.com/zh-cn/102445)
-
-**If macOS blocks the first launch**　If macOS says it can’t verify the developer or check the app for malware, dismiss the alert. Once you’ve confirmed the ZIP came from this project’s GitHub release, go to **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security**, find AI4Understanding, click **Open Anyway**, then click **Open** to confirm. If macOS says the app is damaged or will harm your computer, don’t open it. [Apple’s safety guidance](https://support.apple.com/en-us/102445)
-
 **Linux**　在 Ubuntu 上下载对应架构的 `.deb`，用软件安装程序打开，安装后从应用菜单启动 **AI4Understanding**。不确定架构时，可在终端运行 `dpkg --print-architecture`。两个包均已在 Ubuntu 24.04 上验证。
 
 **Linux**　On Ubuntu, open the `.deb` for your architecture with the software installer, then launch **AI4Understanding** from the applications menu. If you’re unsure which package to choose, run `dpkg --print-architecture`. Both packages were tested on Ubuntu 24.04.
@@ -32,7 +37,52 @@ AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader
 
 All three platforms run **0.1.46-preview.99**. Try the local demo, or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. [Release notes and SHA-256 checksums][release]
 
+</details>
+
+<details>
+<summary>macOS 首次打开受阻（未经 Apple 公证）/ First launch on macOS (not notarized)</summary>
+
+**首次打开受阻时**　如果 macOS 提示无法验证开发者或无法检查应用是否含有恶意软件，先关闭提示。确认 ZIP 来自本项目的 GitHub Release 后，打开 **苹果菜单 → 系统设置 → 隐私与安全性**，向下滚动到「安全性」，找到 AI4Understanding，点 **「仍要打开」**，再点「打开」确认。如果系统提示应用已损坏或会损坏电脑，请停止打开。[Apple 的安全说明](https://support.apple.com/zh-cn/102445)
+
+**If macOS blocks the first launch**　If macOS says it can’t verify the developer or check the app for malware, dismiss the alert. Once you’ve confirmed the ZIP came from this project’s GitHub release, go to **Apple menu → System Settings → Privacy & Security**. Scroll down to **Security**, find AI4Understanding, click **Open Anyway**, then click **Open** to confirm. If macOS says the app is damaged or will harm your computer, don’t open it. [Apple’s safety guidance](https://support.apple.com/en-us/102445)
+
+</details>
+
+## 目前可以做什么 / What you can try
+
+![在原文旁提问并继续追问 / Asking follow-up questions beside the selected passage](docs/images/ai4u-reader99-en.png)
+
+### 阅读 / Read
+
+打开本地 PDF 或电子书，在原文旁提问、翻译和批注。对回答继续追问，或标记重点，方便之后回看。
+
+Open a local PDF or ebook to ask questions, translate passages and add notes beside the text. Follow up on answers and star important exchanges for later.
+
+### 个人 Wiki / Personal wiki
+
+将原文、回答和批注带入 Wiki，在悬浮参考框中选择资料，与 AI 一起整理并编辑自己的理解。条目支持公式和知识链接，也可以通过来源返回原文。
+
+Bring passages, answers and annotations into the wiki. Select materials in the floating reference panel, work with AI on your notes, and edit them in your own words. Entries support equations and links to other knowledge, and source links take you back to the text.
+
+![在 Wiki 中对照参考资料编辑公式和笔记 / Editing equations and notes alongside references in the wiki](docs/images/ai4u-wiki99-en.png)
+
+### 聊天 / Chat
+
+自由讨论知识，引用选中的批注或回答继续追问。
+
+Discuss ideas freely, or bring selected annotations and answers into a conversation for further questions.
+
+![在工作台提出关于纸桥的问题 / Asking a question about a paper bridge in the workbench](docs/images/ai4u-workbench99-en.png)
+
+当前试用版与原版 AI 阅读器功能相近，许多交互细节仍较粗糙。以下截图来自 .99 的英文界面，使用虚构的纸桥实验和示例问答。
+
+This early preview is close to the original AI reader in scope, and many interactions still need polish. The screenshots show the English interface in .99 with a fictional paper bridge experiment and sample questions and answers.
+
 ## 为什么做这款软件 / Why this project exists
+
+AI4Understanding 是基于「AI 嵌入式论文 PDF 阅读器」开发的开源项目，希望把个人精读和知识整理的体验做到商用水准。
+
+AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader. Our goal is a tool for close reading and personal knowledge management that meets commercial standards.
 
 如今ai的发展让我们的文献阅读越来越便捷，但是有时候，我们总还是想要慢下来，为了我们的好奇心和求知欲，为了我们的品味与审美，来认真阅读、学习一些东西。我想个人对知识的理解是我们作为人类而言最宝贵的体验与财富，我们总是会被自然本质的魅力所吸引，而不住地想去理解它，这款产品就是以此为目标诞生的。
 
@@ -46,35 +96,7 @@ I’ve struggled to find software that really helps me learn and make sense of t
 
 And for the record, GPT-6.2 is a real pain to use.
 
-## 目前可以做什么 / What you can try
-
-当前试用版与原版 AI 阅读器功能相近，许多交互细节仍较粗糙。以下截图来自 .99 的英文界面，使用虚构的纸桥实验和示例问答。
-
-This early preview is close to the original AI reader in scope, and many interactions still need polish. The screenshots show the English interface in .99 with a fictional paper bridge experiment and sample questions and answers.
-
-### 聊天 / Chat
-
-自由讨论知识，引用选中的批注或回答继续追问。
-
-Discuss ideas freely, or bring selected annotations and answers into a conversation for further questions.
-
-![在工作台提出关于纸桥的问题 / Asking a question about a paper bridge in the workbench](docs/images/ai4u-workbench99-en.png)
-
-### 阅读 / Read
-
-打开本地 PDF 或电子书，在原文旁提问、翻译和批注。对回答继续追问，或标记重点，方便之后回看。
-
-Open a local PDF or ebook to ask questions, translate passages and add notes beside the text. Follow up on answers and star important exchanges for later.
-
-![在原文旁提问并继续追问 / Asking follow-up questions beside the selected passage](docs/images/ai4u-reader99-en.png)
-
-### 个人 Wiki / Personal wiki
-
-将原文、回答和批注带入 Wiki，在悬浮参考框中选择资料，与 AI 一起整理并编辑自己的理解。条目支持公式和知识链接，也可以通过来源返回原文。
-
-Bring passages, answers and annotations into the wiki. Select materials in the floating reference panel, work with AI on your notes, and edit them in your own words. Entries support equations and links to other knowledge, and source links take you back to the text.
-
-![在 Wiki 中对照参考资料编辑公式和笔记 / Editing equations and notes alongside references in the wiki](docs/images/ai4u-wiki99-en.png)
+---
 
 [更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MIT License](LICENSE)
 
