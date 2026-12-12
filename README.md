@@ -28,9 +28,9 @@ AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader
 
 **Linux**　On Ubuntu, open the `.deb` for your architecture with the software installer, then launch **AI4Understanding** from the applications menu. If you’re unsure which package to choose, run `dpkg --print-architecture`. Both packages were tested on Ubuntu 24.04.
 
-三个平台提供同一版 **0.1.46-preview.96**。首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。[发布说明与 SHA-256 校验文件][release]
+三个平台提供同一版 **0.1.46-preview.99**。首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。[发布说明与 SHA-256 校验文件][release]
 
-All three platforms run **0.1.46-preview.96**. Try the local demo, or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. [Release notes and SHA-256 checksums][release]
+All three platforms run **0.1.46-preview.99**. Try the local demo, or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. [Release notes and SHA-256 checksums][release]
 
 ## 为什么做这款软件 / Why this project exists
 
@@ -48,9 +48,9 @@ And for the record, GPT-6.2 is a real pain to use.
 
 ## 目前可以做什么 / What you can try
 
-当前试用版与原版 AI 阅读器功能相近，许多交互细节仍较粗糙。
+当前试用版与原版 AI 阅读器功能相近，许多交互细节仍较粗糙。以下截图来自 .99 的英文界面，使用虚构的纸桥实验和示例问答。
 
-This early preview is close to the original AI reader in scope, and many interactions still need polish.
+This early preview is close to the original AI reader in scope, and many interactions still need polish. The screenshots show the English interface in .99 with a fictional paper bridge experiment and sample questions and answers.
 
 ### 聊天 / Chat
 
@@ -58,17 +58,15 @@ This early preview is close to the original AI reader in scope, and many interac
 
 Discuss ideas freely, or bring selected annotations and answers into a conversation for further questions.
 
+![在工作台提出关于纸桥的问题 / Asking a question about a paper bridge in the workbench](docs/images/ai4u-workbench99-en.png)
+
 ### 阅读 / Read
 
 打开本地 PDF 或电子书，在原文旁提问、翻译和批注。对回答继续追问，或标记重点，方便之后回看。
 
 Open a local PDF or ebook to ask questions, translate passages and add notes beside the text. Follow up on answers and star important exchanges for later.
 
-![示例：在原文旁提问并继续追问 / Example: ask and follow up beside the passage](docs/images/ai4u-reader94-en.png)
-
-截图来自 .94 客户端，使用虚构文档和演示内容。
-
-Screenshot from the .94 client using a fictional document and demonstration content.
+![在原文旁提问并继续追问 / Asking follow-up questions beside the selected passage](docs/images/ai4u-reader99-en.png)
 
 ### 个人 Wiki / Personal wiki
 
@@ -76,13 +74,13 @@ Screenshot from the .94 client using a fictional document and demonstration cont
 
 Bring passages, answers and annotations into the wiki. Select materials in the floating reference panel, work with AI on your notes, and edit them in your own words. Entries support equations and links to other knowledge, and source links take you back to the text.
 
-![示例：在 Wiki 编辑器中整理资料 / Example: organize references in the wiki editor](docs/images/ai4u-wiki94-en.png)
+![在 Wiki 中对照参考资料编辑公式和笔记 / Editing equations and notes alongside references in the wiki](docs/images/ai4u-wiki99-en.png)
 
 [更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MIT License](LICENSE)
 
-[windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.96/AI4Understanding-0.1.46-preview.96-Windows-x64.zip
-[mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.96/AI4Understanding-0.1.46-preview.96-macOS-arm64.zip
-[mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.96/AI4Understanding-0.1.46-preview.96-macOS-x64.zip
-[linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.96/AI4Understanding-0.1.46-preview.96-Linux-x64.deb
-[linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.96/AI4Understanding-0.1.46-preview.96-Linux-arm64.deb
-[release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.96
+[windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-Windows-x64.zip
+[mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-macOS-arm64.zip
+[mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-macOS-x64.zip
+[linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-Linux-x64.deb
+[linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-Linux-arm64.deb
+[release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.99

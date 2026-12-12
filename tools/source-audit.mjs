@@ -11,8 +11,9 @@ const demoImageHashes = new Map([
   ['docs/images/reference-annotations.png', 'ab60c8d84c383c4b97d3401cc3cd6d5f5f9fb84b5965730cf8141f8772537914'],
   ['docs/images/side-by-side-discussion.png', '725145791556aaea2d0ab597757c4907dea8e8534855ce0ff04732f393121ce8'],
   ['docs/images/quick-translation.png', '273137f888e4497aa9321debb7224421dd778df76da7f96b2529f686c3318f21'],
-  ['docs/images/ai4u-reader94-en.png', 'e71f15381a351f61e527a75c4220520abfeff4c9ce7357fc1bf9f390dbcf95ab'],
-  ['docs/images/ai4u-wiki94-en.png', '90044cdee67a5eb7be9107a76bfb48b12926eb54055edc71c76042d04c454e54'],
+  ['docs/images/ai4u-workbench99-en.png', 'be41d8d7dded30f054c8c503b86f4d80a3be7fbf71e8d7ba62ac506bdaebbc0b'],
+  ['docs/images/ai4u-reader99-en.png', '9f9ebeceaa6e8b3b21c59ae6ab4c71604fc555f3cb2b2c83ca253a5a7fc7d086'],
+  ['docs/images/ai4u-wiki99-en.png', '46fb08e8c19be0a28cace5372391a8f64c881d270061444f8c94f133341f476c'],
 ]);
 const demoImages = new Set(demoImageHashes.keys());
 const staticFiles = [
