@@ -51,7 +51,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [Linux-x64, Linux-arm64, macOS-x64, macOS-arm64]
-    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-24.04","Linux-arm64":"ubuntu-24.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-15"}')[matrix.target] }}
+    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-26.04","Linux-arm64":"ubuntu-26.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-15"}')[matrix.target] }}
     timeout-minutes: 25
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
@@ -70,7 +70,7 @@ jobs:
         name: Install WebKit development libraries and isolated display
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsecret-1-dev libssl-dev pkg-config xvfb xauth dbus-x11 gnome-keyring
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsecret-1-dev libsecret-tools libssl-dev pkg-config xvfb xauth dbus-x11 gnome-keyring
       - name: Compile and test the Rust service and native host
         working-directory: native
         run: |
@@ -86,6 +86,9 @@ jobs:
               export XDG_RUNTIME_DIR="$(mktemp -d)"
               export LIBGL_ALWAYS_SOFTWARE=1
               head -c 32 /dev/urandom | base64 | gnome-keyring-daemon --unlock --components=secrets
+              gnome-keyring-daemon --start --components=secrets
+              printf "sample" | timeout 15 secret-tool store --label=AI4U-test purpose ai4u-smoke
+              test "$(secret-tool lookup purpose ai4u-smoke)" = sample
               python3 tools/rust-preview.py pack "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
             '
           else

@@ -123,7 +123,7 @@ def mac(src, out, tmp, arch):
         CFBundleVersion=VERSION, CFBundleShortVersionString=VERSION,
         NSHighResolutionCapable=True, LSMinimumSystemVersion="15.0", NSPrincipalClass="NSApplication",
         NSAppTransportSecurity={"NSAllowsLocalNetworking":True})))
-    run("lipo","-verify_arch","arm64" if arch=="arm64" else "x86_64",exe)
+    run("lipo",exe,"-verify_arch","arm64" if arch=="arm64" else "x86_64")
     run("otool","-L",exe)
     run("codesign","--force","--sign","-","--timestamp=none",app)
     run("codesign","--verify","--deep","--strict",app)
@@ -155,9 +155,12 @@ def linux(src, out, tmp, arch):
     control=deb/"DEBIAN/control"
     control.parent.mkdir()
     cpu = "arm64" if arch=="arm64" else "amd64"
+    libc = subprocess.check_output(["getconf","GNU_LIBC_VERSION"],text=True).split()[-1]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+",libc):
+        raise RuntimeError("Unknown glibc version")
     control.write_text(f"Package: ai4understanding-rust\nVersion: {VERSION}\nArchitecture: {cpu}\n"
         "Maintainer: Eatastar <noreply@github.com>\nSection: education\nPriority: optional\n"
-        "Depends: libc6 (>= 2.39), libgcc-s1, libwebkit2gtk-4.1-0 (>= 2.48), libgtk-3-0, libsecret-1-0, libssl3t64, ca-certificates\n"
+        f"Depends: libc6 (>= {libc}), libgcc-s1, libwebkit2gtk-4.1-0 (>= 2.48), libgtk-3-0t64, libsecret-1-0, libssl3t64, ca-certificates\n"
         "Recommends: gnome-keyring, fonts-noto-cjk\n"
         "Description: AI4Understanding reading and personal wiki preview (Rust)\n")
     package=out/f"{NAME}-{VERSION}-Linux-{arch}.deb"

@@ -394,6 +394,25 @@ mod tests {
         assert!(crypt(&key, &mut sealed, false).is_err());
         assert!(crypt(&key, &mut [], false).is_err());
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unavailable_vault_never_stores_plaintext() {
+        if env::var_os("AI4U_CHECK_UNAVAILABLE_VAULT").is_some() {
+            assert!(store::seal("model", "synthetic").is_err());
+            return;
+        }
+        let status = std::process::Command::new(env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("unix::tests::unavailable_vault_never_stores_plaintext")
+            .env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                "unix:path=/nonexistent/ai4u-test",
+            )
+            .env("AI4U_CHECK_UNAVAILABLE_VAULT", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
     #[test]
     fn native_grants_are_exact_and_single_use() {
         let name = c"/tmp/sample.pdf";

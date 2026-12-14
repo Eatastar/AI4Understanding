@@ -1,3 +1,4 @@
+#[cfg(windows)]
 use crate::LabResult;
 #[cfg(unix)]
 use crate::unix::protect;
