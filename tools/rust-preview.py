@@ -50,14 +50,14 @@ def share(dest):
     print("Shared UI", VERSION, len(manifest), digest(dest/"manifest.json"))
 
 
-def payload(src, dst):
+def payload(src, dst, target_triple=None):
     manifest = json.loads((src/"manifest.json").read_text())
     actual = {p.relative_to(src).as_posix():digest(p) for p in src.rglob("*") if p.is_file() and p != src/"manifest.json"}
     if not actual or manifest != actual or any(p.is_symlink() for p in src.rglob("*")):
         raise ValueError("Payload verification failed")
     print("Verified UI", VERSION, len(manifest), digest(src/"manifest.json"))
     shutil.copytree(src, dst)
-    triple = next(s.split(": ")[1] for s in subprocess.check_output(["rustc","-vV"],text=True).splitlines() if s.startswith("host:"))
+    triple = target_triple or next(s.split(": ")[1] for s in subprocess.check_output(["rustc","-vV"],text=True).splitlines() if s.startswith("host:"))
     meta = json.loads(subprocess.check_output(["cargo","metadata","--locked","--filter-platform",triple,
         "--manifest-path",NATIVE/"Cargo.toml","--format-version","1"]))
     notices([Path(p["manifest_path"]).parent for p in meta["packages"] if p["source"]], dst/"RUST-NOTICES.txt")
@@ -104,15 +104,16 @@ def smoke(exe, dist, tmp):
         raise RuntimeError("WebKit PDF, encrypted binding, Wiki or close test failed")
 
 
-def mac(src, out, tmp, arch):
+def mac(src, out, tmp, arch, cross=False):
     app = tmp/(NAME+".app")
     contents = app/"Contents"
     resources = contents/"Resources"
     resources.mkdir(parents=True)
     exe = contents/"MacOS"/NAME
     exe.parent.mkdir()
-    shutil.copy2(NATIVE/"target/release/ai4u-native",exe)
-    payload(src, resources/"app")
+    build = NATIVE/"target/aarch64-apple-darwin/release" if cross else NATIVE/"target/release"
+    shutil.copy2(build/"ai4u-native",exe)
+    payload(src, resources/"app", "aarch64-apple-darwin" if cross else None)
     iconset = tmp/"AI4U.iconset"
     iconset.mkdir()
     for size in [16,32,128,256,512]:
@@ -137,7 +138,15 @@ def mac(src, out, tmp, arch):
     check = tmp/"test"
     run("ditto","-x","-k",package,check)
     run("codesign","--verify","--deep","--strict",check/app.name)
-    smoke(check/exe.relative_to(tmp),check/app.name/"Contents/Resources/app/dist",tmp)
+    unpacked = check/exe.relative_to(tmp)
+    if cross:
+        if digest(unpacked) != digest(exe) or arch != "arm64":
+            raise RuntimeError("Unexpected cross-build contents")
+        run("lipo",unpacked,"-verify_arch","arm64")
+        run("vtool","-show-build",unpacked)
+        print("Cross-built on Intel. ARM64 archive and signature checked. Not launched.")
+    else:
+        smoke(unpacked,check/app.name/"Contents/Resources/app/dist",tmp)
     return package
 
 
@@ -188,10 +197,11 @@ def main():
     out.mkdir(parents=True,exist_ok=True)
     arch = {"x86_64":"x64","arm64":"arm64","aarch64":"arm64"}[platform.machine()]
     system = {"Linux":"Linux","Darwin":"macOS"}[platform.system()]
-    if action!="pack" or target!=f"{system}-{arch}":
+    cross = action == "pack-arm64-cross" and system == "macOS" and arch == "x64" and target == "macOS-arm64"
+    if not cross and (action!="pack" or target!=f"{system}-{arch}"):
         raise ValueError("Use a native runner for each build")
     with tempfile.TemporaryDirectory() as tmp:
-        f = (linux if system=="Linux" else mac)(src,out,Path(tmp),arch)
+        f = mac(src,out,Path(tmp),"arm64",cross=True) if cross else (linux if system=="Linux" else mac)(src,out,Path(tmp),arch)
         checksum = digest(f)
         f.with_name(f.name+".sha256").write_text(f"{checksum}  {f.name}\n")
         print(f.name, f.stat().st_size, checksum)

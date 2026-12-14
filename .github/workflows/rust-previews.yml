@@ -1,8 +1,8 @@
-name: Build Rust previews
+name: Cross-build Apple silicon preview on an Intel Mac
 on:
   workflow_dispatch:
   push:
-    branches: ['rust-preview-0.2.11']
+    branches: ['rust-preview-0.2.11-arm-cross']
 
 permissions:
   contents: read
@@ -51,8 +51,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [Linux-x64, Linux-arm64, macOS-x64, macOS-arm64]
-    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-26.04","Linux-arm64":"ubuntu-26.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-15"}')[matrix.target] }}
+        target: [macOS-arm64]
+    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-26.04","Linux-arm64":"ubuntu-26.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-15-intel"}')[matrix.target] }}
     timeout-minutes: 25
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
@@ -67,34 +67,19 @@ jobs:
           artifact-ids: ${{ needs.web.outputs.payload }}
           path: ${{ runner.temp }}/ui
           merge-multiple: true
-      - if: runner.os == 'Linux'
-        name: Install WebKit development libraries and isolated display
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsecret-1-dev libsecret-tools libssl-dev pkg-config xvfb xauth dbus-x11 gnome-keyring
-      - name: Compile and test the Rust service and native host
+      - name: Cross-compile Apple silicon release and link tests
         working-directory: native
         run: |
+          set -eu
+          test "$(uname -m)" = x86_64
           rustc -Vv
-          cargo test --locked --release
-          cargo build --locked --release
-      - name: Package and test a disposable copy of the native application
-        shell: bash
+          rustup target add aarch64-apple-darwin
+          cargo build --locked --release --target aarch64-apple-darwin
+          cargo test --locked --release --target aarch64-apple-darwin --no-run
+      - name: Verify ARM64 package and ad hoc signature without launching
         run: |
           set -eu
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a dbus-run-session -- bash -eu -c '
-              export XDG_RUNTIME_DIR="$(mktemp -d)"
-              export LIBGL_ALWAYS_SOFTWARE=1
-              head -c 32 /dev/urandom | base64 | gnome-keyring-daemon --unlock --components=secrets
-              gnome-keyring-daemon --start --components=secrets
-              printf "sample" | timeout 15 secret-tool store --label=AI4U-test purpose ai4u-smoke
-              test "$(secret-tool lookup purpose ai4u-smoke)" = sample
-              python3 tools/rust-preview.py pack "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
-            '
-          else
-            python3 tools/rust-preview.py pack "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
-          fi
+          python3 tools/rust-preview.py pack-arm64-cross "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Rust-${{ matrix.target }}
