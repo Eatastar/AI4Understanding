@@ -2,7 +2,7 @@ name: Build Rust previews
 on:
   workflow_dispatch:
   push:
-    branches: ['rust-preview-0.2.11']
+    branches: ['rust-preview-0.2.11-arm64']
 
 permissions:
   contents: read
@@ -51,8 +51,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [Linux-x64, Linux-arm64, macOS-x64, macOS-arm64]
-    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-26.04","Linux-arm64":"ubuntu-26.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-15"}')[matrix.target] }}
+        target: [macOS-arm64]
+    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-26.04","Linux-arm64":"ubuntu-26.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-26"}')[matrix.target] }}
     timeout-minutes: 25
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
