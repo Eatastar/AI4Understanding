@@ -7,7 +7,8 @@ AI4Understanding 在本机保存阅读资料、聊天、批注、暂存资料、
 - 文件关联或附件副本、提取文字、聊天、批注、追问、星标、阅读位置、暂存资料和 Wiki 条目及历史。
 - 各模型连接的名称、接口地址、模型名与回答偏好。
 - 手动导出的完整备份和桌面自动备份。完整备份可包含原文件和知识库内容，请按个人资料保管。单独导出的 Wiki 或暂存资料不一定包含对应原文件。
-- 桌面版通过系统凭证服务保存模型密钥。系统加密不可用时，连接配置仍可保存，密钥只在本次运行的内存中保留。Linux 的 `basic_text` 回退也按加密不可用处理。
+- Electron 版通过系统凭证服务保存模型密钥。系统加密不可用时，连接配置仍可保存，密钥只在本次运行的内存中保留。Linux 的 `basic_text` 回退也按加密不可用处理。
+- Rust 版在 macOS 和 Linux 上使用系统钥匙串保管本机加密密钥，用它加密模型凭证和文件关联。钥匙串不可用时无法保存新密钥。新文献无法安全建立关联时会保留内置副本。
 
 模型配置和凭证独立于聊天数据库，聊天备份不包含模型凭证字段。桌面数据保存在当前系统账户的应用数据目录，与程序目录分开。删除或移动源码和程序文件，不会自动删除个人数据。
 
@@ -61,7 +62,7 @@ Windows 桌面版通过 Electron / Chromium 网络组件读取系统代理设置
 
 ## English
 
-The app stores original document bytes, extracted text, conversations, annotations, follow-ups, starred items, collected materials, Wiki entries and their history, reading position and API connection settings locally. You supply the endpoints and keys; the app does not upload them to a project-operated server. The project runs no credential hosting, cloud document library, account service or usage collection endpoint. Model connections and credentials are separate from the conversation database. The desktop app encrypts saved keys through the operating system's credential service. Without encryption, including Linux's `basic_text` fallback, the app saves connection metadata and keeps keys only in session memory. Full backups can include original attachments, notes and Wiki data. Standalone Wiki and material exports may omit the original files. Backups exclude model credential fields. Interface language is an independent local preference and is not included in these backups.
+The app stores original document bytes, extracted text, conversations, annotations, follow-ups, starred items, collected materials, Wiki entries and their history, reading position and API connection settings locally. You supply the endpoints and keys; the app does not upload them to a project-operated server. The project runs no credential hosting, cloud document library, account service or usage collection endpoint. Model connections and credentials are separate from the conversation database. The Electron app encrypts saved keys through the operating system's credential service. Without encryption, including Linux's `basic_text` fallback, the app saves connection metadata and keeps keys only in session memory. On macOS and Linux, the Rust app uses Keychain or Secret Service to protect the key that encrypts model credentials and local file links. Without access to that service, it cannot save a new API key. New documents that cannot be linked securely are stored as copies. Full backups can include original attachments, notes and Wiki data. Standalone Wiki and material exports may omit the original files. Backups exclude model credential fields. Interface language is an independent local preference and is not included in these backups.
 
 Reading, turning pages, recoloring, local search and writing personal notes make no AI requests. Chat uses the active conversation and selected documents. You can include an individual annotation or an entire branch. Searching, starring or viewing candidates does not add them to a request.
 

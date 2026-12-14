@@ -1,5 +1,9 @@
 # 升级并删除旧版：一步一步操作 / Update and remove the old app
 
+**改用 Rust 0.2.6**　macOS 和 Linux 试用版使用独立的资料库。先从旧版导出一份完整备份，再在新版空白资料库中导入，检查文献、批注和 Wiki。保留旧版和原件，直到确认资料无误。模型连接需要重新配置。
+
+**Switching to Rust 0.2.6**　The macOS and Linux previews use a separate library. Export a full backup from the old app, import it into the empty Rust library, and check your documents, annotations and wiki. Keep the old app and your original files until you’ve verified the import. Set up your model connection again.
+
 **preview.103 自动备份本地原件**　在工作台打开「菜单 → 设置」，此项默认开启。关闭后，新建的本机恢复点仍包含聊天、批注、Wiki、暂存资料、阅读进度和内置附件。关联的本地文件只记录内容指纹、大小及阅读所需的资料。请保管好原文件。切换设置不会清理已有备份。两类恢复点各自轮换，各保留最近 5 份普通备份和 2 份升级前备份。
 
 **Automatically back up linked originals in preview.103**　Open **Menu → Settings** on the home screen. This option is on by default. Turn it off to keep backing up chats, annotations, Wiki pages, saved cards, reading positions and embedded attachments while omitting the original bytes of linked files. Keep the originals safe. Changing the setting leaves existing backups intact. Each type retains its own five most recent regular backups and two pre-update backups.

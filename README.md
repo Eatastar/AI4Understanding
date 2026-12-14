@@ -10,13 +10,18 @@
 
 <div align="center">
 
-**下载试用版 / Download the preview** · [0.1.46-preview.99][release]
+**下载试用版 / Download the preview**
 
-| Windows · ZIP | macOS · ZIP | Linux · DEB |
-| :---: | :---: | :---: |
-| [x64][windows-zip] | [Apple silicon][mac-arm64] · [Intel][mac-x64] | [x64][linux-x64] · [ARM64][linux-arm64] |
+| 版本 / Version | Windows · ZIP | macOS · ZIP | Linux · DEB |
+| :--- | :---: | :---: | :---: |
+| [Rust 0.2.6][rust-release] | — | [Apple silicon][rust-mac-arm64] · [Intel][rust-mac-x64] | [x64][rust-linux-x64] · [ARM64][rust-linux-arm64] |
+| [Electron .99][release] | [x64][windows-zip] | [Apple silicon][mac-arm64] · [Intel][mac-x64] | [x64][linux-x64] · [ARM64][linux-arm64] |
 
 </div>
+
+Rust 版使用系统 WebKit，适用于 **macOS 15 及以上**和 **Ubuntu 26.04 LTS**。Windows 或 Ubuntu 24.04 请选 .99。两个版本的资料库相互独立。换版本前请先导出完整备份，模型连接需要重新配置。
+
+The Rust preview uses the system WebKit engine on **macOS 15 or later** and **Ubuntu 26.04 LTS**. Choose .99 for Windows or Ubuntu 24.04. The two editions keep separate libraries. Export a full backup before switching and set up your model connection again in the new edition.
 
 <details>
 <summary>安装与启动 / Installation and launch</summary>
@@ -25,17 +30,17 @@
 
 **Windows**　Right-click the ZIP, choose **Extract All**, then open the extracted folder and double-click **`AI4Understanding.exe`**. Keep the extracted files together.
 
-**macOS**　在苹果菜单的「关于本机」查看芯片型号。Apple 芯片选 arm64 ZIP，Intel 芯片选 x64 ZIP。解压后，将 `AI4Understanding.app` 拖入「应用程序」，再双击打开。本试用版未经 Apple 公证。
+**macOS**　在苹果菜单的「关于本机」查看芯片型号。Apple 芯片选 arm64 ZIP，Intel 芯片选 x64 ZIP。解压后，将 `AI4Understanding.app` 拖入「应用程序」，再双击打开。如需保留旧版，请放在不同文件夹。本试用版未经 Apple 公证。
 
-**macOS**　Check **Apple menu → About This Mac**. Choose the arm64 ZIP for Apple silicon or the x64 ZIP for Intel. Unzip it, drag `AI4Understanding.app` into **Applications**, then double-click it. This preview has not been notarized by Apple.
+**macOS**　Check **Apple menu → About This Mac**. Choose the arm64 ZIP for Apple silicon or the x64 ZIP for Intel. Unzip it, drag `AI4Understanding.app` into **Applications**, then double-click it. To keep both versions, use separate folders. This preview has not been notarized by Apple.
 
-**Linux**　在 Ubuntu 上下载对应架构的 `.deb`，用软件安装程序打开，安装后从应用菜单启动 **AI4Understanding**。不确定架构时，可在终端运行 `dpkg --print-architecture`。两个包均已在 Ubuntu 24.04 上验证。
+**Linux**　在 Ubuntu 上用软件安装程序打开对应架构的 DEB。安装完成后，从应用菜单启动 **AI4Understanding (Rust)** 或 **AI4Understanding**。可用 `dpkg --print-architecture` 查看架构，`amd64` 对应 x64。
 
-**Linux**　On Ubuntu, open the `.deb` for your architecture with the software installer, then launch **AI4Understanding** from the applications menu. If you’re unsure which package to choose, run `dpkg --print-architecture`. Both packages were tested on Ubuntu 24.04.
+**Linux**　Open the DEB in Ubuntu’s software installer, then launch **AI4Understanding (Rust)** or **AI4Understanding** from the applications menu. Check your architecture with `dpkg --print-architecture` and choose x64 if the result is `amd64`.
 
-三个平台提供同一版 **0.1.46-preview.99**。首次打开可试用本地演示，或在工作台右上角的模型菜单选择「配置 API」连接自己的模型。[发布说明与 SHA-256 校验文件][release]
+首次打开可试用本地演示，或在工作台的模型菜单选择「配置 API」。发布说明与 SHA-256 校验文件见 [Rust 0.2.6][rust-release] 和 [Electron .99][release]。
 
-All three platforms run **0.1.46-preview.99**. Try the local demo, or choose **Configure API** in the workbench’s upper-right model menu to connect your provider. [Release notes and SHA-256 checksums][release]
+Try the local demo or choose **Configure API** from the model menu on the workbench. Release notes and SHA-256 checksums are available for [Rust 0.2.6][rust-release] and [Electron .99][release].
 
 </details>
 
@@ -106,3 +111,8 @@ And for the record, GPT-6.2 is a real pain to use.
 [linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-Linux-x64.deb
 [linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-Linux-arm64.deb
 [release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.99
+[rust-release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.2.6
+[rust-mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.6/AI4Understanding-0.2.6-macOS-arm64.zip
+[rust-mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.6/AI4Understanding-0.2.6-macOS-x64.zip
+[rust-linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.6/AI4Understanding-0.2.6-Linux-arm64.deb
+[rust-linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.6/AI4Understanding-0.2.6-Linux-x64.deb
