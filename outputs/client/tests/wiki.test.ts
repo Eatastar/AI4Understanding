@@ -5,6 +5,9 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getSchema, type JSONContent } from '@tiptap/core';
+import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { history, undo, redo } from '@tiptap/pm/history';
+import type { EditorView } from '@tiptap/pm/view';
 import { wikiCitationFooter } from '../src/knowledge/wiki-citation-footer';
 import { wikiEditorExtensions } from '../src/knowledge/wiki-editor';
 import { cardReference, legacyReaderReferences, referencesForEntry } from '../src/knowledge/legacy-reader-adapter';
@@ -14,8 +17,8 @@ import { relatedWikiMaterials } from '../src/knowledge/wiki-related';
 import { selectedWikiMaterial, selectWikiReference } from '../src/knowledge/legacy-reader-adapter';
 import { answerRevisionId } from '../src/domain/answer-revisions';
 import { contentHash } from '../src/domain/context-pool';
-import { wikiInstructionSources, wikiRequestReferences, type WikiSourceDocument } from '../src/knowledge/annotation-materials';
-import { wikiMarkdownContent } from '../src/knowledge/wiki-markdown';
+import { selectedReferenceMarkdown, wikiInstructionSources, wikiRequestReferences, type WikiSourceDocument } from '../src/knowledge/annotation-materials';
+import { insertWikiMarkdown, wikiMarkdownContent } from '../src/knowledge/wiki-markdown';
 import { clampReferenceFrame, referenceFraction, referenceFrame, referencePanelStyle } from '../src/knowledge/reference-preferences';
 import type { WikiDraft, WikiRepository } from '../src/knowledge/wiki-types';
 import type { Annotation, Conversation, Workspace } from '../src/domain/types';
@@ -25,6 +28,41 @@ const { createWikiStore } = createRequire(import.meta.url)('../desktop/wiki-stor
 };
 const paragraph = (value: string, id = 'first'): JSONContent => ({ type: 'paragraph', attrs: { blockId: id }, content: [{ type: 'text', text: value }] });
 const document = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content });
+test('external AI copy excludes unselected references and internal ancestors even when the panel preview has both', () => {
+  const item = {id:'sub', kind:'annotation' as const, title:'title', content:'private ancestor\nquestion\nanswer',
+    exchange:{text:'question\nanswer',ancestors:['private ancestor']},sourceTitle:'D:\\private\\Paper.pdf',
+    sourceId:'private-id',createdAt:0,linkedPageIds:[],locator:{page:3,quote:'excerpt',documentId:'private-document'}};
+  const text = selectedReferenceMarkdown([item,{...item,id:'other',exchange:undefined,content:'not checked'}],new Set(['sub']));
+  assert.match(text,/Paper.pdf · p. 3\n\n> excerpt\n\nquestion\nanswer/);
+  assert.doesNotMatch(text,/private|not checked/);
+  assert.equal(selectedReferenceMarkdown([item],new Set()), '');
+});
+
+test('import inserts separate editable blocks after selected text, without overwriting it, in one undo step', () => {
+  const schema = getSchema(wikiEditorExtensions(() => {}));
+  const original = schema.nodeFromJSON(document(paragraph('start'),paragraph('end','last')));
+  let state = EditorState.create({schema, doc:original, selection:TextSelection.create(original,1,6),plugins:[history()]});
+  const dispatch = (tr: Transaction) => { state=state.apply(tr); };
+  const view={get state(){return state;},editable:true,dispatch} as EditorView;
+  assert.deepEqual(insertWikiMarkdown(view, '# Heading\n\nFormula $a^2$\n\n$$\nb^2\n$$',false,'file.md'), {title:''});
+  assert.equal(state.doc.firstChild?.textContent, 'start');
+  assert.equal(state.doc.lastChild?.textContent, 'end');
+  assert.equal(state.doc.child(1).type.name,'heading');
+  assert.equal(state.doc.child(2).lastChild?.type.name,'inlineMath');
+  assert.equal(state.doc.child(3).type.name,'blockMath');
+  const added = state.doc;
+  assert(undo(state, dispatch)); assert(state.doc.eq(original));
+  assert(redo(state, dispatch)); assert(state.doc.eq(added));
+  for (const invalid of ['  ', '\0bad', 'a'.repeat(2_000_001)]) {
+    assert.equal(insertWikiMarkdown(view,invalid,false),undefined);
+    assert(state.doc.eq(added));
+  }
+  state=EditorState.create({schema});
+  assert.deepEqual(insertWikiMarkdown(view, '\uFEFF# A title\n\nContent', true, 'other.md'),{title:'A title'});
+  assert.equal(state.doc.textContent,'Content');
+  state=EditorState.create({schema});
+  assert.deepEqual(insertWikiMarkdown(view, 'Plain text', true, 'other.markdown'),{title:'other'});
+});
 test('reading groups only trailing citation nodes and keeps legacy source order, snapshots and document positions', () => {
   const schema = getSchema(wikiEditorExtensions(() => {}));
   const text = (value: string) => ({ type: 'text', text: value });

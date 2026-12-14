@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useEditorState } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
-import { Bold, Heading2, Italic, Link2, List, Redo2, Sigma, Undo2 } from 'lucide-react';
+import { Bold, FileUp, Heading2, Italic, Link2, List, Redo2, Sigma, Undo2 } from 'lucide-react';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { NativeSelect } from '../components/NativeSelect';
 import { t } from '../i18n/locale';
@@ -15,8 +15,8 @@ export const relationLabels: Record<WikiRelation, string> = {
 };
 export interface EntryLinkInput { pageId: string; label: string; relation: WikiRelation; toBlockId?: string }
 
-export function WikiToolbar({ editor, onFormula, onLink, onAI, panelOpen,onReferences }: {
-  editor: Editor; panelOpen:boolean;onReferences:()=>void; onAI: ()=>void; onFormula: (kind: FormulaEdit['kind']) => void; onLink: () => void;
+export function WikiToolbar({ editor, onImport, onFormula, onLink, onAI, panelOpen,onReferences }: {
+  editor: Editor; onImport: () => void; panelOpen:boolean;onReferences:()=>void; onAI: ()=>void; onFormula: (kind: FormulaEdit['kind']) => void; onLink: () => void;
 }) {
   const state = useEditorState({
     editor, selector: ({ editor }) => ({
@@ -36,6 +36,7 @@ export function WikiToolbar({ editor, onFormula, onLink, onAI, panelOpen,onRefer
     <div>
       <button type="button" aria-pressed={panelOpen} onClick={onReferences}>{t('参考资料')}</button>
       <button type="button" onClick={onAI}>{t('AI 辅助编辑')}</button>
+      <button type="button" className="wiki-open-import" onClick={onImport}><FileUp size={15}/>{t('导入 Markdown')}</button>
       <button type="button" onClick={onLink}><Link2 size={15} />{t('条目链接')}</button>
       <button type="button" onClick={() => onFormula('inline')}><Sigma size={15} />{t('行内公式')}</button>
       <button type="button" onClick={() => onFormula('block')}><Sigma size={15} />{t('块级公式')}</button>

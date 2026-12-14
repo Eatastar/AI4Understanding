@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAnnotation, createConversation, createUserMessage, createAssistantMessage, prepareAnnotationRequest, completeAnnotation, updateAnnotationRequest, updateFigureStrokes, changeAnnotationReask, validateImport, mergeImportedWorkspace, buildAnnotationContext } from '../src/domain/workspace';
+import { createAnnotation, createConversation, createUserMessage, createAssistantMessage, prepareAnnotationRequest, completeAnnotation, updateAnnotationRequest, updateFigureStrokes, changeAnnotationReask, validateImport, mergeImportedWorkspace, buildAnnotationContext, updateAnnotationCopy, saveNoteAnnotation } from '../src/domain/workspace';
+import { annotationMarkdown, documentExport, exportIds } from '../src/domain/annotation-export';
 import { readFigure, readFigureStrokes, compactFigureStroke, figureSourceKey, type FigureSelection } from '../src/domain/figure';
 import { WorkspaceCodec, unpackWorkspace } from '../src/domain/workspace-codec';
 import { FigureCache } from '../src/domain/figure-cache';
@@ -16,6 +17,60 @@ function fixture() {
   c.annotations = [a, other]; return { c, a, figure };
 }
 const strokes = [{ tool: 'ellipse' as const, color: '#d64a3a', width: .004, points: [{ x: .3, y: .2 }, { x: .8, y: .6 }] }];
+test('image drafts carry text and markings in both directions; local notes have no request state', () => {
+  const { c, a } = fixture();
+  const marked = updateFigureStrokes(c, a.id, strokes);
+  const draft = updateAnnotationCopy(marked, a.id, { mode: 'note', note: a.question });
+  assert.equal(draft.annotations[0].question, '');
+  assert.equal(draft.annotations[0].note, a.question);
+  assert.throws(() => prepareAnnotationRequest(draft, a.id), /普通批注/);
+  const ask = updateAnnotationCopy(draft, a.id, { mode: 'ask', question: draft.annotations[0].note });
+  assert.equal(ask.annotations[0].question, a.question);
+  assert.equal(ask.annotations[0].note, undefined);
+  assert.deepEqual(ask.annotations[0].figure?.strokes, strokes);
+  assert.throws(() => saveNoteAnnotation(draft, a.id, '   '), /批注内容/);
+  const saved = saveNoteAnnotation(draft, a.id, 'local observations');
+  assert.throws(() => prepareAnnotationRequest(saved, a.id), /普通批注/);
+  assert.throws(() => updateAnnotationCopy(saved, a.id, { mode: 'ask' }), /切换/);
+  const revised = saveNoteAnnotation(updateFigureStrokes(saved, a.id, []), a.id, 'revised observations');
+  const note = revised.annotations[0];
+  assert.equal(note.status, 'noted');
+  assert.equal(note.reask, undefined);
+  assert.equal(note.context, undefined);
+  assert.deepEqual(note.figure, a.figure);
+  assert.equal(note.note, 'revised observations');
+});
+test('starred image notes survive restore and export without answers, image bytes or unrelated text', () => {
+  const { c, a } = fixture();
+  const draft = updateAnnotationCopy(c, a.id, { mode: 'note', note: 'observations' });
+  const saved = updateFigureStrokes(saveNoteAnnotation(draft, a.id, 'only these observations'), a.id, strokes);
+  saved.annotations[0] = { ...saved.annotations[0], starred: true };
+  const workspace: Workspace = { schemaVersion: 1, activeConversationId: c.id, conversations: [saved] };
+  const packed = new WorkspaceCodec().pack(workspace);
+  const restored = validateImport(unpackWorkspace({ ...packed.header, records: packed.rows }));
+  const added = mergeImportedWorkspace(workspace, restored).conversations.at(-1)!;
+  const doc = added.documents![0];
+  assert.deepEqual(added.annotations[0].figure, { ...a.figure, documentId: doc.id, strokes });
+  const data = documentExport(doc, added.annotations);
+  const selected = exportIds(data.choices, 'starred', new Set());
+  assert.equal(selected.size, 1);
+  const markdown = annotationMarkdown(data, selected, false);
+  assert.match(markdown, /★/);
+  assert.match(markdown, /only these observations/);
+  assert.match(markdown, /x 10% · y 20%/);
+  assert.doesNotMatch(markdown, /data:image|flatten|PRIVATE_MAIN|OTHER_ANNOTATION|DOCUMENT_PAGE/);
+});
+test('keeping unchanged marks preserves both successful and failed image questions', () => {
+  const { c, a } = fixture();
+  const request = prepareAnnotationRequest(updateFigureStrokes(c, a.id, strokes), a.id);
+  const answered = completeAnnotation(request.conversation, a.id, 'Original');
+  assert.equal(updateFigureStrokes(answered, a.id, structuredClone(strokes)), answered);
+  const draft = updateFigureStrokes(answered, a.id, []);
+  const failed = updateAnnotationRequest(prepareAnnotationRequest(draft, a.id).conversation, a.id, '', { error: 'failure', interrupted: false });
+  assert.equal(updateFigureStrokes(failed, a.id, []), failed);
+  const interrupted = updateAnnotationRequest(request.conversation, a.id, 'partial', { error: 'interrupted', interrupted: true });
+  assert.equal(updateFigureStrokes(interrupted, a.id, strokes), interrupted);
+});
 test('figure questions include document text and reader-mark guidance but no main chat or other notes', () => {
   const { c, a } = fixture(); const text = JSON.stringify(buildAnnotationContext(c, a, 'STYLE', { mode: 'full' }));
   assert.ok(text.includes('DOCUMENT_PAGE_1_FULL_TEXT') && text.includes('DOCUMENT_PAGE_2_FULL_TEXT'));

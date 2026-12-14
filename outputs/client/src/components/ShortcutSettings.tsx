@@ -31,13 +31,13 @@ export function ShortcutSettings({ value, onSave, onClose }: { value: Translatio
     <header className="dialog-header"><h2 id={title}>{t('快捷键')}</h2><button type="button" className="icon-button" aria-label={t('关闭')} onClick={onClose}><X size={18} /></button></header>
     <form onSubmit={event => {
       event.preventDefault();
-      if (sameShortcut(draft.shortcut, draft.figureShortcut)) { setError('划词翻译和框选提问需要使用不同的快捷键。'); return; }
+      if (sameShortcut(draft.shortcut, draft.figureShortcut)) { setError('划词翻译和截图批注需要使用不同的快捷键。'); return; }
       onSave(draft);
       onClose();
     }}>
       <ShortcutField label={t('翻译快捷键')} value={draft.shortcut} onChange={shortcut => setDraft(previous => ({ ...previous, shortcut }))} onError={setError} />
       <p className="field-help">{t('选中文字后按快捷键翻译。')}</p>
-      <ShortcutField label={t('框选提问快捷键')} value={draft.figureShortcut} onChange={figureShortcut => setDraft(previous => ({ ...previous, figureShortcut }))} onError={setError} />
+      <ShortcutField label={t('截图批注快捷键')} value={draft.figureShortcut} onChange={figureShortcut => setDraft(previous => ({ ...previous, figureShortcut }))} onError={setError} />
       <p className="field-help">{t('阅读 PDF 原排版或桌面版电子书时，按快捷键开始框选。')}</p>
       {error && <p className="form-error" role="alert">{t(error)}</p>}
       <footer className="dialog-footer"><button type="button" className="profile-text-button" onClick={() => { setDraft({ ...draft, shortcut: DEFAULT_TRANSLATION_SHORTCUT, figureShortcut: DEFAULT_FIGURE_SHORTCUT }); setError(''); }}>{t('恢复默认快捷键')}</button><button type="submit" className="primary-button" {...confirmShortcut}>{t('保存')}</button></footer>

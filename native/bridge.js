@@ -139,6 +139,19 @@ host.addEventListener('message', async ({ data }) => {
 });
 window.learnSomething = {
   wiki, backups, localFiles, captureEbookSelection,
+  async exportAnnotations(name, markdown, pdf, images = []) {
+    // A single local write avoids WebView blocking the second automatic download.
+    // Linked documents are verified and read by Rust. Embedded PDF bytes stay binary.
+    const header = JSON.stringify({ name, markdown, pdf: !!pdf, link: pdf?.link, images: images.map(image => image.size) });
+    const body = new Blob([header, '\n', ...images, ...(pdf?.bytes ? [pdf.bytes] : [])]);
+    if (body.size > (150 + 32) * 1024 * 1024) return { tooLarge: true };
+    const result = await fetch('/__local/annotations/export', {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
+      body,
+    });
+    if (!result.ok) throw new Error('export');
+    return result.json();
+  },
   setLocale(locale) { host.postMessage({ cmd: 'locale', locale }); },
   setTheme({paper, scheme}) { host.postMessage({ cmd: 'theme', paper, scheme }); },
   knowledge: group('knowledge', ['list', 'save', 'remove', 'importCards']),

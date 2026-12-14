@@ -77,21 +77,25 @@ export function ChatAnnotationPicker({ conversation, selected, focusReference, s
   </MaterialPickerDialog>;
 }
 
-export function MaterialPickerDialog({title,onClose,action,onApply,selectedCount,onClear,footerOption,error,children}:{
-  title:string; onClose:()=>void; action:string; onApply:()=>void; selectedCount:number; onClear:()=>void;
-  footerOption?:ReactNode; error?:string; children:ReactNode;
+export function MaterialPickerDialog({title,onClose,action,onApply,selectedCount,onClear,footerOption,secondaryAction,error,children,disabled,busy,toolbar,className}:{
+  title:ReactNode; onClose:()=>void; action:string; onApply:()=>void; selectedCount:number; onClear?:()=>void;
+  disabled?:boolean; busy?:boolean;
+  toolbar?:ReactNode; className?:string;
+  footerOption?:ReactNode; secondaryAction?:ReactNode; error?:string; children:ReactNode;
 }) {
   const dialog=useRef<HTMLDialogElement>(null), label=useId();
   useEffect(()=>{dialog.current?.showModal();},[]);
-  return <dialog ref={dialog} className="settings-dialog chat-annotation-picker" aria-labelledby={label} onCancel={event=>{event.preventDefault();onClose();}}>
-    <header className="dialog-header"><h2 id={label}>{title}</h2><button type="button" className="icon-button" aria-label={t('关闭批注选择')} onClick={onClose}><X size={19}/></button></header>
-    <div className="chat-annotation-picker-body">{children}</div>
+  return <dialog ref={dialog} className={['settings-dialog chat-annotation-picker',className].filter(Boolean).join(' ')} aria-labelledby={label} onCancel={event=>{event.preventDefault();if(!busy)onClose();}}>
+    <header className="dialog-header"><h2 id={label}>{title}</h2><button type="button" className="icon-button" disabled={busy} aria-label={t('关闭批注选择')} onClick={onClose}><X size={19}/></button></header>
+    {toolbar}
+    <div className="chat-annotation-picker-body" inert={busy}>{children}</div>
     {error && <p className="recovery-message" role="alert">{t(error)}</p>}
     <footer className="chat-annotation-picker-actions"><div className="chat-annotation-picked"><span aria-live="polite">{t('已选 {0} 项资料',[selectedCount])}</span>
-        <button type="button" className="picker-clear" disabled={!selectedCount} onClick={onClear}>{t('清空选择')}</button></div>
+        {onClear && <button type="button" className="picker-clear" disabled={!selectedCount || busy} onClick={onClear}>{t('清空选择')}</button>}</div>
       {footerOption}
-      <div className="chat-annotation-confirm"><button type="button" className="secondary-button" onClick={onClose}>{t('取消')}</button>
-        <button type="button" className="primary-button" {...confirmShortcut} onClick={onApply}>{action}</button></div></footer>
+      <div className="chat-annotation-confirm"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{t('取消')}</button>
+        {secondaryAction}
+        <button type="button" className="primary-button" {...confirmShortcut} disabled={disabled || busy} onClick={onApply}>{action}</button></div></footer>
   </dialog>;
 }
 
@@ -140,7 +144,7 @@ function flatten(roots:readonly AnnotationReferenceBranch[]) {
 
 export function AnnotationSelectionTree({choices, ids, setIds, sources, startId, sourceLabel, filter}: {
   choices: AnnotationChoice[]; ids: ReadonlySet<string>; setIds: React.Dispatch<React.SetStateAction<Set<string>>>;
-  sources: Conversation[]; startId?: string; sourceLabel: (row: AnnotationChoice) => string;
+  sources: Pick<Conversation, 'documents' | 'messages'>[]; startId?: string; sourceLabel: (row: AnnotationChoice) => string;
   filter?: {query:string; onlyStarred:boolean};
 }) {
   const roots = useMemo(() => annotationReferenceBranches(choices, sources), [choices, sources]);
@@ -212,14 +216,18 @@ export function AnnotationSelectionTree({choices, ids, setIds, sources, startId,
     setPreviews(new Set());
   }
   const total = choices.filter(row => !row.unavailable);
-  return <ReferenceSection title={t('批注')} selected={total.filter(row => ids.has(row.id)).length} total={total.length} className="chat-annotation-section">
-    <div className="chat-annotation-tools">
-      {!filter && <><input type="search" className="chat-annotation-search" aria-label={t('搜索批注内容')} placeholder={t('搜索批注内容')} value={query}
+  const branchControls = <>
+    <button type="button" disabled={!branches.length} onClick={expandAll}>{t('全部展开')}</button>
+    <button type="button" disabled={!previews.size && !branches.length} onClick={collapseAll}>{t('全部折叠')}</button>
+  </>;
+  return <ReferenceSection title={t('批注')} selected={total.filter(row => ids.has(row.id)).length} total={total.length}
+    className="chat-annotation-section" actions={filter && (branches.length || previews.size) ? branchControls : undefined}>
+    {!filter && <div className="chat-annotation-tools">
+      <input type="search" className="chat-annotation-search" aria-label={t('搜索批注内容')} placeholder={t('搜索批注内容')} value={query}
         onChange={e => { setQuery(e.target.value); }} />
-      <button type="button" aria-pressed={onlyStarred} onClick={()=>{setOnlyStarred(!onlyStarred);}}>{t('仅看重点')}</button></>}
-      <button type="button" disabled={!branches.length} onClick={expandAll}>{t('全部展开')}</button>
-      <button type="button" disabled={!previews.size && !branches.length} onClick={collapseAll}>{t('全部折叠')}</button>
-    </div>
+      <button type="button" aria-pressed={onlyStarred} onClick={()=>{setOnlyStarred(!onlyStarred);}}>{t('仅看重点')}</button>
+      {branchControls}
+    </div>}
     <ul className="chat-annotation-list" ref={list}>
       {filtered.map(branch => <AnnotationReferenceItem key={branch.id} branch={branch} tree={tree} depth={0}/>)}
     </ul>
@@ -228,12 +236,14 @@ export function AnnotationSelectionTree({choices, ids, setIds, sources, startId,
 }
 
 
-export function ReferenceSection({ title, selected, total, className, initiallyOpen = true, children }: {
-  title: string; selected: number; total: number; className: string; initiallyOpen?: boolean; children: ReactNode;
+export function ReferenceSection({ title, selected, total, className, initiallyOpen = true, children, actions }: {
+  title: string; selected: number; total: number; className: string; initiallyOpen?: boolean; children: ReactNode; actions?:ReactNode;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   return <details className={'chat-reference-section ' + className} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><ChevronDown size={15} aria-hidden="true" /><strong>{title}</strong><small>{selected} / {total}</small></summary>
+    <summary><ChevronDown size={15} aria-hidden="true" /><strong>{title}</strong><small>{selected} / {total}</small>
+      {open && actions && <span className="chat-annotation-tools">{actions}</span>}
+    </summary>
     {open && <div className="chat-reference-section-body" role="group" aria-label={title}>{children}</div>}
   </details>;
 }

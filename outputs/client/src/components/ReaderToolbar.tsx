@@ -89,10 +89,10 @@ export function ReaderToolbar(props: Props) {
   const figureInToolbar = props.focused || !ebook;
   const figureControl = props.view === 'original' && props.onToggleFigure && (
     <button type="button" className={figureInToolbar ? 'reader-figure-button' : 'document-tool-button'} disabled={props.figureBusy} aria-pressed={props.figureSelecting}
-      aria-label={t(props.figureSelecting ? '取消框选图片' : '框选图片提问')} aria-keyshortcuts={shortcutAriaLabel(shortcut)}
-      title={`${t(props.figureSelecting ? '取消框选图片' : '框选整图，再圈出疑问')} · ${shortcutLabel(shortcut)}`}
+      aria-label={t(props.figureSelecting ? '取消框选图片' : '截图批注')} aria-keyshortcuts={shortcutAriaLabel(shortcut)}
+      title={`${t(props.figureSelecting ? '取消框选图片' : '框选后问 AI 或写批注')} · ${shortcutLabel(shortcut)}`}
       onClick={() => { if (!figureInToolbar) closePanel(); props.onToggleFigure?.(); }}>
-      <Crop size={15} /><span>{t(props.figureSelecting ? '取消框选' : figureInToolbar ? '框选图片' : '框选图片提问')}</span>
+      <Crop size={15} /><span>{t(props.figureSelecting ? '取消框选' : '截图批注')}</span>
     </button>
   );
   return <div className="reader-toolbar-region">

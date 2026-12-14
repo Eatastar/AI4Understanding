@@ -56,6 +56,25 @@ test('批注筛选支持类型、页码、旧回答和重新提问草稿，不�
   assert.equal(filterDocumentNotes(notes, 'all', null, 'hidden-context-only').length, 0);
 });
 
+test('侧栏整理按子批注和各轮追问筛选，保留原文分组且跳过已删除轮次', () => {
+  const turn = { id: 'follow', question: 'Why scale?', answer: 'Root reply', createdAt: 2, updatedAt: 2 };
+  const notes = documentNotes(source, [note('original', 0, {
+    followUps: [turn, { ...turn, id: 'gone', removed: true, question: 'removed-only' }],
+    subAnnotations: [
+      { ...turn, id: 'child', quotedText: 'my note', question: '子级', answer: '子回答' },
+      { ...turn, id: 'nested', parentSubId: 'child', quotedText: '子回答', question: '三级问题', answer: '三级回答',
+        followUps: [{ ...turn, id: 'later', question: '连续追问', answer: '最后一轮' }] }
+    ]
+  })]);
+  const find = (term: string) => filterDocumentNotes(notes, 'all', null, term);
+  assert.deepEqual([...find('why scale')[0].matchingIds!], ['follow']);
+  assert.deepEqual([...find('三级问题')[0].matchingIds!], ['nested']);
+  assert.deepEqual([...find('最后一轮')[0].matchingIds!], ['later']);
+  assert.equal(find('removed-only').length, 0);
+  assert.equal(find('geodesic')[0], notes[0]);
+  assert.equal(find('')[0], notes[0]);
+});
+
 test('连续阅读位置独立保存，兼容旧分页偏好并限制异常值', () => {
   const values = new Map<string, string>(), storage = { getItem: (key: string) => values.get(key) || null, setItem: (key: string, value: string) => { values.set(key, value); } };
   const next = { pageIndex: 1, zoom: 1.25, view: 'original' as const, scrollX: .2, scrollY: .5, layout: 'continuous' as const, pageOffset: .72 };

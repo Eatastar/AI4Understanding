@@ -223,7 +223,7 @@ export function PdfAnnotatedPage({ pdf, pageNumber, availableWidth, zoom, appear
         <canvas ref={canvasRef} className="document-page-canvas" aria-label={t("PDF 第 {0} 页原页面", [pageNumber])} role="img" />
         <canvas ref={detailRef} className="document-page-detail" aria-hidden="true" />
         <div ref={textRef} />
-        {textScale > 0 && onSelectFigure && <FigureSelectionLayer enabled={figureSelecting} annotations={annotationProps.annotations} openedId={annotationProps.openAnnotationId} onSelect={onSelectFigure} onOpen={annotationProps.onOpen} onNotify={annotationProps.onNotify} />}
+        {textScale > 0 && onSelectFigure && <FigureSelectionLayer enabled={figureSelecting} annotations={annotationProps.annotations} openedId={annotationProps.openAnnotationId} onSelect={onSelectFigure} onOpen={annotationProps.onOpen} />}
         {textScale > 0 && <div className="pdf-link-accessibility">{links.map(link => <button type="button" key={link.id} className="pdf-link-keyboard" style={link.rect} aria-label={link.url ? t('打开链接：{0}', [link.url]) : t('跳转到文内引用：{0}', [link.label])} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onPdfLink(link); } }} />)}</div>}
       </div>
     } /></div>

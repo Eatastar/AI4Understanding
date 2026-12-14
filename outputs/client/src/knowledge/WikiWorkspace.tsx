@@ -11,7 +11,7 @@ import { WikiPageView, wikiError } from './WikiPageView';
 import type { WikiHandoff, ReferenceItem, SourceCitation, WikiRecord, WikiRepository } from './wiki-types';
 import './wiki.css';
 
-type Screen = { kind: 'home' } | { kind: 'page'; material?: WikiHandoff; addition?:WikiHandoff; id?: string; blockId?: string; references?: WikiHandoff; instruction?: string; key: number };
+type Screen = { kind: 'home' } | { kind: 'page'; importing?: boolean; material?: WikiHandoff; addition?:WikiHandoff; id?: string; blockId?: string; references?: WikiHandoff; instruction?: string; key: number };
 interface Props {
   workspace: Workspace;
   cards: readonly KnowledgeCard[];
@@ -136,7 +136,7 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
       {error && <div className="wiki-column wiki-load-error" role="alert"><p>{error}</p>
         {!records && <button type="button" className="wiki-action" onClick={() => { setError(''); setAttempt(value => value + 1); }}>{t('重新加载')}</button>}
       </div>}
-      {records && (article ? <WikiPageView key={screen.key} entry={entry} blockId={screen.blockId} incoming={screen.material} addition={screen.addition} active={active} onEditing={reportEditing}
+      {records && (article ? <WikiPageView key={screen.key} importing={screen.importing} entry={entry} blockId={screen.blockId} incoming={screen.material} addition={screen.addition} active={active} onEditing={reportEditing}
         onDelete={deleteEntry} onDiscard={discardNew} initialReferences={screen.references} initialInstruction={screen.instruction}
         pendingAI={pendingAI} onPendingAI={setPendingAI}
         onTarget={(id,references,instruction) => openEntry(id,undefined,screen.material && {...screen.material,aiEnabled:references.aiEnabled},references,instruction)}
@@ -144,7 +144,7 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
         onStore={update} onOpenEntry={openEntry} onOpenCitation={citation => void transition(async () => {
           if (!await onOpenSource(citation)) throw new Error('来源暂不可用。请导入包含原始资料的完整备份。');
         }, false)} /> : <WikiHome onDelete={deleteEntry} records={records} onOpen={id=>openEntry(id)}
-        onCreate={() => setScreen({kind:'page',key:++serial.current})} />)}
+        onCreate={importing => setScreen({kind:'page', importing, key:++serial.current})} />)}
       {!records && !error && <p className="wiki-column wiki-muted wiki-loading" role="status">{t('正在打开个人知识库…')}</p>}
     </main>
   </section>;

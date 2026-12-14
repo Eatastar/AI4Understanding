@@ -82,7 +82,7 @@ export function ShortcutHint() {
     try { localStorage.setItem('learn.shortcuts.seen', '1'); } catch { /* Hide for this session. */ }
   };
   return <div className="reader-shortcut-hint">
-    <button type="button" onClick={() => { dismiss(); actions.openShortcuts(); }}><Keyboard size={15} />{t('划词翻译 {0} · 框选提问 {1}', [shortcutLabel(actions.preferences.shortcut), shortcutLabel(actions.preferences.figureShortcut)])}</button>
+    <button type="button" onClick={() => { dismiss(); actions.openShortcuts(); }}><Keyboard size={15} />{t('划词翻译 {0} · 截图批注 {1}', [shortcutLabel(actions.preferences.shortcut), shortcutLabel(actions.preferences.figureShortcut)])}</button>
     <button type="button" aria-label={t('关闭快捷键提示')} title={t('关闭快捷键提示')} onClick={dismiss}><X size={13} /></button>
   </div>;
 }
@@ -271,7 +271,7 @@ function TranslationSettings({ settings, value, onSave, onClose, onSaveProfile, 
   const selected = settings.profiles.find(profile => profile.id === draft.profileId);
   return <><dialog ref={dialog} className="settings-dialog translation-settings" style={readerStyle} aria-labelledby="translation-settings-title" onCancel={onClose}>
     <header className="dialog-header"><div><span className="eyebrow">QUICK TRANSLATION</span><h2 id="translation-settings-title">{t('划词翻译')}</h2><p className="profile-dialog-intro">{t('选中文字后右键翻译，或直接按快捷键。译文只在保留后成为普通批注。')}</p></div><button type="button" className="icon-button" aria-label={t('关闭翻译设置')} onClick={onClose}><X size={20} /></button></header>
-    <form onSubmit={event => { event.preventDefault(); if (!draft.prompt.trim() || !draft.targetLanguage.trim()) { setError('目标语言和翻译提示词不能为空。'); return; } if (sameShortcut(draft.shortcut, draft.figureShortcut)) { setError('划词翻译和框选提问需要使用不同的快捷键。'); return; } onSave(draft); onClose(); }}>
+    <form onSubmit={event => { event.preventDefault(); if (!draft.prompt.trim() || !draft.targetLanguage.trim()) { setError('目标语言和翻译提示词不能为空。'); return; } if (sameShortcut(draft.shortcut, draft.figureShortcut)) { setError('划词翻译和截图批注需要使用不同的快捷键。'); return; } onSave(draft); onClose(); }}>
       <label className="field-label">{t('翻译 API / 模型')}<NativeSelect value={selected?.id || ''} onChange={event => setDraft({ ...draft, profileId: event.target.value || null })}><option value="">{draft.profileId && !selected ? t('原翻译连接已删除，请重新选择') : t('请选择独立的翻译连接') }</option>{settings.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.model}</option>)}</NativeSelect></label>
       <div className="translation-connection-actions"><button type="button" className="document-tool-button" onClick={() => setManage({ profileId: null })}>{t('新建共享 API 连接')}</button><button type="button" className="document-tool-button" disabled={!settings.profiles.length} onClick={() => setManage({ profileId: draft.profileId ?? undefined })}>{t('管理共享连接')}</button></div>
       <p className="field-help">{t('连接与聊天、批注共用；此处选择只改变翻译模型，不切换聊天模型。')}</p>

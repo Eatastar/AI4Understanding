@@ -77,7 +77,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
     <AnnotationStar active={annotation.starred} onToggle={()=>annotationActions.toggleStar?.(annotation)}/>;
   const showStarScope = !isDraft && !!annotationActions?.setStars && (!annotation.qaRemoved || !!annotation.followUps?.length || !!annotation.subAnnotations?.length);
   const canSaveKnowledge = canReferenceAnnotation(annotation) && Boolean((isNote ? annotation.note : annotation.answer)?.trim()) && saveKnowledge;
-  const canChooseMode = isDraft && !annotation.context && !annotation.originalQuestion && !annotation.figure;
+  const canChooseMode = isDraft && annotation.context === undefined && annotation.originalQuestion === undefined && annotation.originalAnswer === undefined;
   const sendDisabled = disabled || requestDisabled;
   const slotCount = slots?.length ?? 0;
   const deleteLabel = slotCount > 1 ? '删除当前编号批注' : '删除批注与高亮';
@@ -232,17 +232,16 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
 
       <div className="annotation-card-scroll" ref={scrollRef} data-translating={translating || undefined}>
         {sourceContent || <AnnotationQuote key={annotation.id} annotation={annotation} source={sourceDocument} />}
-        {requestControls}
-        {annotation.figure && annotation.modelLabel && <p className="figure-answer-model">{t('上次回答模型：{0}', [annotation.modelLabel])}</p>}
-
         {canChooseMode && <div className="annotation-mode-switch" role="group" aria-label={t("批注类型")}>
           <button type="button" aria-pressed={!isNote} onClick={() => changeMode('ask')}>{t("问 AI")}</button>
           <button type="button" aria-pressed={isNote} onClick={() => changeMode('note')}>{t("只写批注")}</button>
         </div>}
+        {!isNote && requestControls}
+        {!isNote && annotation.figure && annotation.modelLabel && <p className="figure-answer-model">{t('上次回答模型：{0}', [annotation.modelLabel])}</p>}
 
         {isDraft && isNote ? (
           <div className="annotation-draft">
-            <label htmlFor={`annotation-note-${annotation.id}`}>{t("记录你对这段内容的想法")}</label>
+            <label htmlFor={`annotation-note-${annotation.id}`}>{t(annotation.figure ? "记录你对这张图的想法" : "记录你对这段内容的想法")}</label>
             <textarea
               ref={questionRef}
               id={`annotation-note-${annotation.id}`}
@@ -272,7 +271,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
               onChange={(event) => onUpdate({ question: event.target.value })}
             />
             <div className="annotation-draft-footer">
-              <span>{t(annotation.anchorGroupId ? '仅引用所属文档或原回答，不带聊天和其他批注。' : '仅引用所属原文，资料按阅读设置引用')}</span>
+              <span>{t(annotation.figure ? '提问会附上截图、圈画和相关原文' : annotation.anchorGroupId ? '仅引用所属文档或原回答，不带聊天和其他批注。' : '仅引用所属原文，资料按阅读设置引用')}</span>
               <button type="button" className="annotation-primary-button" {...confirmShortcut} disabled={!annotation.question.trim() || sendDisabled} onClick={onAsk}><Send size={14} />{t("提问")}</button>
             </div>
             <p className="annotation-shortcut"><CornerDownLeft size={11} />{t("Ctrl / ⌘ + Enter 发送 · 草稿自动保存")}</p>
@@ -281,10 +280,10 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
           <div className="annotation-reask">
             {!annotation.qaRemoved && <p className="annotation-footnote">{t("新回答成功后替换当前问答，原高亮继续保留。")}</p>}
             {reask.status === 'draft' ? <div className="annotation-draft">
-              <label htmlFor={`annotation-reask-${annotation.id}`}>{t("关于这段原文，你想重新问什么？")}</label>
+              <label htmlFor={`annotation-reask-${annotation.id}`}>{t(annotation.figure ? '关于这张图，你想了解什么？' : "关于这段原文，你想重新问什么？")}</label>
               <textarea ref={questionRef} id={`annotation-reask-${annotation.id}`} className="annotation-textarea" rows={4} value={reask.question} disabled={disabled} onChange={event => onUpdate({ reask: { ...reask, question: event.target.value } })} />
               <div className="annotation-edit-actions"><button className="annotation-text-button" onClick={() => onReask('cancel')}>{t("取消重新提问")}</button><button className="annotation-primary-button" {...confirmShortcut} disabled={sendDisabled || !reask.question.trim()} onClick={onAsk}><Send size={14} />{t(annotation.qaRemoved ? "发送问题" : "发送并替换")}</button></div>
-              <p className="annotation-footnote">{t('仅引用所属文档或原回答，不带聊天和其他批注。')}</p>
+              <p className="annotation-footnote">{t(annotation.figure ? '提问会附上截图、圈画和相关原文' : '仅引用所属文档或原回答，不带聊天和其他批注。')}</p>
             </div> : <div className="annotation-response">
               <p className="annotation-question-text">{reask.question}</p>
               <div className="annotation-section-label annotation-answer-label">{isGenerating ? <><LoaderCircle size={13} className="annotation-spin" />{t("正在重新回答")}</> : t("新的回答未完成")}</div>

@@ -1,4 +1,4 @@
-# AI4Understanding · Rust 0.2.7
+# AI4Understanding · Rust 0.2.11
 
 The Rust service and reader UI are shared across the desktop hosts. Windows uses WebView2, Linux uses GTK 3 with WebKitGTK 4.1, and macOS uses Cocoa with WKWebView. Node.js and pnpm build the static UI. They are not included in the native packages.
 

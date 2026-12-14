@@ -200,6 +200,16 @@ async fn dispatch(app: Arc<App>, request: Request<Body>) -> Res<Response> {
             _ => asset(&app.dist, path).await,
         };
     }
+    if path == "/__local/annotations/export" {
+        if header(h, "content-type") != "application/octet-stream" {
+            return Ok(denied());
+        }
+        let bytes = to_bytes(body, MAX_FILE as usize + 32 * 1024 * 1024)
+            .await.map_err(|_| "请求过大或已中断。")?;
+        return tokio::task::spawn_blocking(move || {
+            crate::annotation_export::save(&app.root, &bytes).map(json_response)
+        }).await.map_err(|_| "保存任务失败。")?;
+    }
     if !header(h, "content-type").starts_with("application/json") {
         return Ok(denied());
     }

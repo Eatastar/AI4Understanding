@@ -255,7 +255,5 @@ body:has(.annotation-popup-dragging), body:has(.annotation-popup-dragging) * { c
 .exchange-edit textarea { width:100%; font:inherit; font-size:var(--annotation-body-size,14px); }
 .exchange-controls button, .exchange-edit button { background:var(--ls-surface); color:var(--ls-text); border:1px solid var(--ls-border); border-radius:5px; padding:3px 5px; }
 
-.reader-exchange-choice { display:flex; align-items:baseline; gap:6px; font-size:12px; padding:3px 4px; cursor:pointer; }
-
 .annotation-quote { --source-preview-em:var(--annotation-body-size,14px); }
 .annotation-popup :is(.annotation-card,.sub-annotation-card) .annotation-markdown h2 { font-size:1.15em; }

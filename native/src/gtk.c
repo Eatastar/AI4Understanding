@@ -98,6 +98,10 @@ static gboolean choose(WebKitWebView *web, WebKitFileChooserRequest *request, gp
     return TRUE;
 }
 
+const char *ui_download_directory(void) {
+    return g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+}
+
 static gboolean save(WebKitDownload *download, const gchar *name, gpointer data) {
     GtkWidget *dialog = gtk_file_chooser_dialog_new("AI4Understanding", window, GTK_FILE_CHOOSER_ACTION_SAVE,
                                                    "_Cancel", GTK_RESPONSE_CANCEL, "_Save", GTK_RESPONSE_ACCEPT, NULL);

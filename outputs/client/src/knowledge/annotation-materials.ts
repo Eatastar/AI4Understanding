@@ -67,6 +67,22 @@ export function toggleExchangeStar(root:Annotation,childId?:string,turnId?:strin
   return {...root,subAnnotations:root.subAnnotations?.map(child=>child.id===childId?change(child):child)};
 }
 
+// Only the checked exchange and its primary excerpt are public. The AI editor's
+// context also contains ancestors, other turns and internal version bindings.
+export function selectedReferenceMarkdown(items: readonly ReferenceItem[], checked: ReadonlySet<string>) {
+  return items.filter(item => checked.has(item.id)).map(item => {
+    const source = item.locator?.documentId ? item.sourceTitle.split(/[\\/]/).pop() : '';
+    const location = [source, item.locator?.page && 'p. ' + item.locator.page].filter(Boolean).join(' · ');
+    const excerpt = item.exchange && item.locator?.documentId && item.locator.quote;
+    const text = item.exchange?.text ?? item.content;
+    const label = item.title.trim();
+    const title = !item.exchange && label && !text.startsWith(label) ? label : '';
+    const heading = [title, location].filter(Boolean).join(' · ');
+    return [heading && '## ' + heading,
+      excerpt && excerpt.split(/\r?\n/).map(line => '> ' + line).join('\n'), text].filter(Boolean).join('\n\n');
+  }).join('\n\n');
+}
+
 export function pageMaterial(file: DocumentAttachment, ownerId: string, page: DocumentPage): ReferenceItem {
   return {id:JSON.stringify(['page',file.id,page.pageNumber]),kind:'pdf_excerpt',title:page.title || 'p. '+page.pageNumber,
     content:page.text, sourceId:file.id,sourceTitle:file.name,createdAt:file.createdAt,linkedPageIds:[],

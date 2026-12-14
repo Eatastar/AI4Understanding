@@ -1,12 +1,12 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { ArrowUpRight, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowUpRight, FileUp, Plus, Search, Trash2 } from 'lucide-react';
 import { getLocale, t } from '../i18n/locale';
 import { wikiText } from './wiki-document';
 import { textPreview } from '../domain/text-preview';
 import type { WikiRecord } from './wiki-types';
 
 export function WikiHome({ records, onCreate, onOpen, onDelete }:  {
-  records: readonly WikiRecord[]; onCreate: () => void; onOpen: (id: string) => void; onDelete: (id:string)=>void;
+  records: readonly WikiRecord[]; onCreate: (importing?: boolean) => void; onOpen: (id: string) => void; onDelete: (id:string)=>void;
 }) {
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('');
@@ -27,7 +27,8 @@ export function WikiHome({ records, onCreate, onOpen, onDelete }:  {
   const date = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' });
   return <section className="wiki-home wiki-column" aria-labelledby="wiki-home-title">
     <header className="wiki-home-heading"><h1 id="wiki-home-title">{t('个人知识库')}</h1>
-      <button type="button" className="wiki-action wiki-action-primary" onClick={onCreate}><Plus size={17} />{t('新建条目')}</button>
+      <button type="button" className="wiki-action wiki-open-import" onClick={() => onCreate(true)}><FileUp size={16}/>{t('导入 Markdown')}</button>
+      <button type="button" className="wiki-action wiki-action-primary" onClick={() => onCreate()}><Plus size={17} />{t('新建条目')}</button>
     </header>
     <label className="wiki-search"><Search size={18} aria-hidden="true" />
       <input type="search" value={query} aria-label={t('搜索知识库条目')} placeholder={t('搜索标题、领域或正文')} onChange={event => setQuery(event.target.value)} />

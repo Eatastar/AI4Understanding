@@ -380,6 +380,8 @@ export function updateFigureStrokes(conversation: Conversation, annotationId: st
   if (!source?.figure) throw new Error('图片批注不存在。');
   if (isAnnotationGenerating(source)) throw new Error('请先停止回答，再调整圈画。');
   const strokes = readFigureStrokes(input);
+  // Opening the drawing editor and saving unchanged marks must not start a replacement or reset a failed request.
+  if (JSON.stringify(strokes) === JSON.stringify(source.reask?.figureStrokes ?? source.figure.strokes)) return conversation;
   if (source.status === 'answered') {
     const reask = { question: source.reask?.question ?? source.question, answer: '', status: 'draft' as const, figureStrokes: strokes };
     return replaceAnnotation(conversation, { ...source, reask, updatedAt: now() });

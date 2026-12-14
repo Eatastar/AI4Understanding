@@ -1,6 +1,7 @@
 import type { JSONContent } from '@tiptap/core';
 import { Slice, type Node as DocNode } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
+import { Selection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -9,6 +10,7 @@ import remarkMath from 'remark-math';
 import { normalizeMathDelimiters } from '../adapters/markdown';
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
+export const wikiMarkdownLimit = 2_000_000;
 type MarkdownNode = ReturnType<typeof parser.parse>['children'][number];
 type Marks = NonNullable<JSONContent['marks']>;
 
@@ -39,7 +41,7 @@ function protectedMathRanges(nodes: readonly MarkdownNode[], source: string) {
 
 /** Read Markdown into the same editable nodes used by the Wiki toolbar. */
 export function wikiMarkdownContent(input: string, explicit = false): JSONContent | undefined {
-  if (!input.trim() || input.length > 2_000_000) return undefined;
+  if (!input.trim() || input.length > wikiMarkdownLimit) return undefined;
   let source = input.replace(/\r\n?/gu, '\n');
   let root = parser.parse(source);
   if (source.includes('\\(') || source.includes('\\[') || source.includes('$$')) {
@@ -155,11 +157,77 @@ export function restoreClipboardMath(html: string, document: Document): string {
   return template.innerHTML;
 }
 
+/** A rendered answer can have two copies of each formula in text/plain.
+ * Prefer Markdown. Use explicit TeX from a detached template only as a fallback. */
+export function pastedAnswer(clipboard: DataTransfer, owner: Document): string | undefined {
+  const markdown = clipboard.getData('text/markdown');
+  if (markdown) return markdown;
+  const html = clipboard.getData('text/html');
+  if (!html.includes('application/x-tex') || !html.includes('katex')) return;
+  const template = owner.createElement('template');
+  template.innerHTML = restoreClipboardMath(html, owner);
+  const root = template.content;
+  root.querySelectorAll('script,style,noscript,template,[hidden]').forEach(node => node.remove());
+  const math = root.querySelectorAll<HTMLElement>('[data-type="inline-math"],[data-type="block-math"]');
+  if (!math.length) return;
+  for (const node of math) {
+    if (!node.dataset.latex) return;
+    const block = node.dataset.type === 'block-math';
+    node.replaceWith(block ? '\n\n$$\n' + node.dataset.latex + '\n$$\n\n' : '$' + node.dataset.latex + '$');
+  }
+  root.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+  for (const node of root.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,div,pre')) {
+    if (/^H[1-6]$/u.test(node.tagName)) node.prepend('#'.repeat(Number(node.tagName[1])) + ' ');
+    if (node.tagName === 'LI') node.prepend('- ');
+    node.append(node.tagName === 'LI' ? '\n' : '\n\n');
+  }
+  return root.textContent?.trim() || undefined;
+}
+
 export function wikiContentSlice(parsed: DocNode) {
   parsed.check();
   const start = parsed.firstChild?.type.name === 'paragraph' ? 1 : 0;
   const end = parsed.lastChild?.type.name === 'paragraph' ? 1 : 0;
   return new Slice(parsed.content, start, end);
+}
+
+/** Imported material occupies its own blocks. A selection never authorizes replacing text. */
+export function insertWikiMarkdown(view: EditorView, input: string, newEntry: boolean, fileName = '') {
+  if (!view.editable || input.includes('\0') || input.length > wikiMarkdownLimit) return;
+  const source = input.replace(/^\uFEFF/u, '');
+  // Some assistants return the entire answer in one fenced Markdown block.
+  const fence = /^\s*```(?:markdown|md)[ \t]*\r?\n([\s\S]*?)\r?\n```\s*$/iu.exec(source);
+  const body = wikiMarkdownContent(fence && !/^```/mu.test(fence[1]) ? fence[1] : source, true);
+  if (!body?.content?.length) return;
+  const { state } = view;
+  const { $to } = state.selection;
+  const blank = $to.depth === 1 && $to.parent.type.name === 'paragraph' && !$to.parent.content.size;
+  const emptyPage = blank && state.doc.childCount === 1;
+  let title = '';
+  if (newEntry && emptyPage) {
+    const first = body.content[0];
+    const heading = first.type === 'heading' && first.attrs?.level === 1
+      && first.content?.every(node => node.type === 'text' && !node.marks?.length)
+      && first.content.map(node => node.text).join('').trim();
+    if (heading && heading.length <= 240 && body.content.length > 1) {
+      title = heading;
+      body.content.shift();
+    } else title = fileName.replace(/\.(?:md|markdown)$/iu, '').slice(0, 240);
+  }
+  // Keep unpersistable pasted formulas and deeply nested lists out of the editor.
+  const fits = (node: JSONContent, depth = 0): boolean => depth <= 48
+    && (node.attrs?.latex?.length ?? 0) <= 100_000 && (node.content ?? []).every(child => fits(child, depth + 1));
+  if (!fits(body)) return;
+  const doc = state.schema.nodeFromJSON(body);
+  doc.check();
+  const pos = $to.depth ? $to.after(1) : $to.pos;
+  const tr = closeHistory(state.tr).replaceWith(blank ? $to.before(1) : pos, pos, doc.content);
+  if (!tr.docChanged) return;
+  tr.doc.check();
+  tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.map(pos, 1)), -1));
+  view.dispatch(tr.scrollIntoView());
+  view.dispatch(closeHistory(view.state.tr));
+  return { title };
 }
 
 export function pasteWikiMarkdown(view: EditorView, event: ClipboardEvent): boolean {

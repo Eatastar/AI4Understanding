@@ -1,8 +1,11 @@
 import { AnnotationStar } from './AnnotationStar';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Search, Star, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronDown, ChevronUp, CornerDownRight, Download, ListChecks, MessageCircle, Search, Star, X } from 'lucide-react';
+import { AnnotationExportDialog } from './AnnotationExportDialog';
+import { desktop } from '../adapters/desktop';
 import type { Annotation, DocumentAttachment } from '../domain/types';
 import { buildDocumentSearch, documentNotes, filterDocumentNotes, searchDocumentAsync } from '../domain/reader-navigation';
 import type { OutlineEntry, SearchHit } from '../domain/reader-navigation';
@@ -11,6 +14,8 @@ import { AnnotationActions } from './AnnotationActions';
 import { exchangeChoices, type ExchangeSelection } from '../knowledge/annotation-materials';
 type Tab = 'outline' | 'search' | 'notes';
 interface Props {
+  pdf?: PDFDocumentProxy;
+  onNotify?: (message: string) => void;
   onOutline?: (entry: OutlineEntry) => void;
   open: boolean; source: DocumentAttachment; annotations: Annotation[]; pageIndex: number;
   outline: OutlineEntry[]; outlineLoading: boolean; outlineError: boolean; outlineTruncated: boolean;
@@ -18,14 +23,16 @@ interface Props {
   onClearSearch: () => void; onAnnotation: (id: string, pageIndex: number) => void;
 }
 
-export function ReaderNavigation({ open, source, annotations, pageIndex, outline, outlineLoading, outlineError, outlineTruncated, onOutline, onClose, onPage, onSearch, onClearSearch, onAnnotation }: Props) {
+export function ReaderNavigation({ open, pdf, source, annotations, pageIndex, outline, outlineLoading, outlineError, outlineTruncated, onOutline, onClose, onPage, onSearch, onClearSearch, onAnnotation, onNotify }: Props) {
   useLocale();
   const id = useId();
   const actions=useContext(AnnotationActions),batchToWiki=actions?.batchToWiki;
   const [onlyStarred,setOnlyStarred]=useState(false);
+  const [exporting, setExporting] = useState(false);
   const [picking,setPicking] = useState(false);
   const [picked,setPicked] = useState<Map<string,ExchangeSelection>>(new Map());
-  useEffect(()=>{setPicking(false);setPicked(new Map());},[source.id]);
+  const togglePicking = () => { setPicking(!picking); setPicked(new Map()); };
+  useEffect(()=>{setPicking(false);setPicked(new Map());setExporting(false);},[source.id]);
   const ebook = ['epub', 'mobi', 'azw3'].includes(source.kind);
   const [tab, setTab] = useState<Tab>(source.kind !== 'text' ? 'outline' : 'search');
   const [query, setQuery] = useState(''), [settledQuery, setSettledQuery] = useState('');
@@ -48,7 +55,14 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
     return () => controller.abort();
   }, [source.pages, settledQuery, open, tab]);
   const notes = useMemo(() => documentNotes(source, annotations), [source, annotations]);
-  const filteredNotes = useMemo(() => filterDocumentNotes(notes, noteKind, notePage ? Number(notePage) : null, noteQuery).filter(n=>!onlyStarred || exchangeChoices(n.annotation).some(e=>e.starred)), [notes, noteKind, notePage, noteQuery,onlyStarred]);
+  const filteredNotes = useMemo(() => filterDocumentNotes(notes, noteKind, notePage ? Number(notePage) : null, noteQuery)
+    .map(note => {
+      const { annotation, matchingIds } = note;
+      const choices = picking || onlyStarred || matchingIds
+        ? exchangeChoices(annotation).filter(item => (!onlyStarred || item.starred) && (!matchingIds || matchingIds.has(item.id)))
+        : [];
+      return { ...note, choices };
+    }).filter(note => !onlyStarred || note.choices.length), [notes, noteKind, notePage, noteQuery, onlyStarred, picking]);
   useEffect(() => setNoteLimit(100), [noteKind, notePage, noteQuery]);
   const current = result.hits.findIndex(hit => hit.key === selectedHit);
   const searching = query !== settledQuery || searchBusy || Boolean(query.trim() && completedQuery !== settledQuery);
@@ -59,8 +73,12 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
     chooseHit(result.hits[next]);
   };
   const tabs: { key: Tab; label: string }[] = [...(source.kind !== 'text' ? [{ key: 'outline' as const, label: t("目录") }] : []), { key: 'search', label: t("搜索") }, { key: 'notes', label: t("批注 {0}", [notes.length]) }];
-  return <aside className="reader-navigation" aria-label={t("文档导航")} data-testid="reader-navigation" hidden={!open} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
-    <header><strong>{t("文档导航")}</strong><button type="button" className="document-icon-button" aria-label={t("收起文档导航")} onClick={onClose}><X size={17} /></button></header>
+  const canExport = source.kind === 'pdf' && tab === 'notes' && onNotify && !!desktop()?.exportAnnotations;
+  return <><aside className="reader-navigation" aria-label={t("文档导航")} data-testid="reader-navigation" hidden={!open} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
+    <header><strong>{t("文档导航")}</strong>
+      {canExport && <button type="button" className="document-tool-button reader-export-button" disabled={!notes.length}
+        onClick={() => setExporting(true)}><Download size={14}/>{t('导出批注')}</button>}
+      <button type="button" className="document-icon-button" aria-label={t("收起文档导航")} onClick={onClose}><X size={17} /></button></header>
     <div className="reader-navigation-tabs" role="tablist" aria-label={t("文档导航方式")} onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       event.preventDefault(); const next = tabs[(tabs.findIndex(t => t.key === tab) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]; setTab(next.key);
@@ -90,10 +108,8 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
             <button type="button" className="document-tool-button" aria-pressed={onlyStarred} onClick={()=>setOnlyStarred(!onlyStarred)}>
               <Star size={13} fill={onlyStarred ? 'currentColor' : 'none'} />{t('仅看重点')}
             </button>
-            {batchToWiki && notes.length > 0 && <div className="wiki-form-actions">
-              <button type="button" className="document-tool-button" onClick={()=>{setPicking(!picking);setPicked(new Map());}}>{t(picking?'取消':'批量整理到 Wiki')}</button>
-              {picking && <button type="button" className="document-tool-button" disabled={!picked.size} onClick={()=>batchToWiki(source,[...picked.values()])}>{t('整理到 Wiki')} ({picked.size})</button>}
-            </div>}
+            {batchToWiki && notes.length > 0 && <button type="button" className="document-tool-button reader-pick-toggle"
+              aria-pressed={picking} onClick={togglePicking}><ListChecks size={14}/>{t('批量整理到 Wiki')}</button>}
           </div>
           <label>{t('类型')}
             <NativeSelect wrapperClassName="reader-note-select" aria-label={t('批注类型筛选')} value={noteKind} onChange={event => setNoteKind(event.target.value as typeof noteKind)}>
@@ -108,21 +124,56 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
           </label>
         </div>
         <input className="reader-note-query" aria-label={t("搜索批注内容")} placeholder={t("搜索问题、回答或笔记…")} maxLength={200} value={noteQuery} onChange={event => setNoteQuery(event.target.value)} />
-        <p className="reader-navigation-help" aria-live="polite">{t("共 {0} 条，点击回到原文并打开批注。", [filteredNotes.length])}</p>
-        <ol className="reader-note-results">{filteredNotes.slice(0, noteLimit).map(({ annotation: a, pageIndex: page, pageNumber }) => <li key={a.id}><button type="button" onClick={() => onAnnotation(a.id, page)} style={{ borderInlineStartColor: a.color }}>
-          <small>{t(ebook ? '第 {0} 章 · {1}' : '第 {0} 页 · {1}', [pageNumber, a.mode === 'note' ? t("普通批注") : t("询问 AI")])}{a.status === 'generating' || a.reask?.status === 'generating' ? t(" · 回答中") : a.status === 'draft' ? t(" · 草稿") : ''}</small>
-          <strong><AnnotationStar active={a.starred}/>{(a.mode === 'note' ? a.note : a.question)?.trim().slice(0, 100) || (a.mode === 'note' ? t("未完成的批注") : t("未完成的询问"))}</strong><span className="reader-note-quote">{a.quote.slice(0, 120)}</span>
-        </button>{(picking || onlyStarred) && exchangeChoices(a).filter(item=>!onlyStarred || item.starred).map(item=><div className="reader-exchange-choice" key={item.id}>
-          <label>{picking &&
-          <input type="checkbox" checked={picked.has(item.id)} onChange={event=>{const next = new Map(picked);
-            if (event.target.checked) next.set(item.id,item.selection); else next.delete(item.id); setPicked(next);}}/>}
-          <span>{item.selection.turnId ? t('追问') : item.selection.childId ? t('子批注') : t('一级批注')} · {item.label.slice(0,120)}</span></label>
-          <AnnotationStar active={item.starred} onToggle={actions?.toggleStar?()=>actions.toggleStar?.(a,item.selection.childId,item.selection.turnId):undefined}/>
-        </div>)}</li>)}</ol>
+        {!picking && <p className="reader-navigation-help" aria-live="polite">{t("共 {0} 条，点击回到原文并打开批注。", [filteredNotes.length])}</p>}
+        <ol className="reader-note-results">{filteredNotes.slice(0, noteLimit).map(({ annotation: a, pageIndex: page, pageNumber, choices }) => {
+          const openNote = () => onAnnotation(a.id, page);
+          const description = t(ebook ? '第 {0} 章 · {1}' : '第 {0} 页 · {1}', [pageNumber, a.figure
+            ? t(a.mode === 'note' ? '截图批注' : '图片问答')
+            : t(a.mode === 'note' ? '普通批注' : '询问 AI')]);
+          const status = a.status === 'generating' || a.reask?.status === 'generating' ? t(' · 回答中') : a.status === 'draft' ? t(' · 草稿') : '';
+          const excerpt = a.figure ? a.figure.strokes.length ? t('{0} 笔圈画', [a.figure.strokes.length]) : '' : a.quote.slice(0,120);
+          return <li key={a.id} className={choices.length ? 'reader-note-group' : undefined}>
+            <button type="button" className="reader-note-open" onClick={openNote} style={{ borderInlineStartColor: a.color }}
+              title={choices.length ? t('查看原文') : undefined}>
+              <small>{description}{status}</small>
+              {!choices.length && <strong><AnnotationStar active={a.starred}/>{(a.mode === 'note' ? a.note : a.question)?.trim().slice(0, 100)
+                || (a.mode === 'note' ? t('未完成的批注') : t('未完成的询问'))}</strong>}
+              {excerpt && <span className="reader-note-quote">{excerpt}</span>}
+              {!!choices.length && <ArrowUpRight aria-hidden="true" size={14}/>}
+            </button>
+            {choices.map(({selection, label, id, starred}) => {
+              const kind = selection.turnId ? '追问' : selection.childId ? '子批注' : '一级批注';
+              const Icon = selection.turnId ? MessageCircle : selection.childId ? CornerDownRight : undefined;
+              const title = t(kind) + ' · ' + label;
+              const text = <>{Icon && <Icon size={13} aria-hidden="true"/>}<span>{label}</span></>;
+              return <div className="reader-exchange-choice" key={id}>
+                {picking ? <label title={title}>
+                  <input type="checkbox" aria-label={title} checked={picked.has(id)} onChange={event => {
+                    const next = new Map(picked);
+                    if (event.target.checked) next.set(id, selection); else next.delete(id);
+                    setPicked(next);
+                  }}/>
+                  {text}
+                </label> : <button type="button" className="reader-exchange-open" title={title} onClick={openNote}>{text}</button>}
+                <AnnotationStar active={starred} onToggle={actions?.toggleStar ? () => actions.toggleStar?.(a,selection.childId,selection.turnId) : undefined}/>
+              </div>;
+            })}
+          </li>;
+        })}</ol>
         {!filteredNotes.length && <p className="reader-navigation-empty">{notes.length ? t("没有符合筛选条件的批注。") : t("这份文件还没有批注。划选原文即可添加。")}</p>}
         {filteredNotes.length > noteLimit && <button type="button" className="document-tool-button" onClick={() => setNoteLimit(value => value + 100)}>{t("继续显示批注")}</button>}
       </>}
     </section>
-  </aside>;
+    {tab === 'notes' && picking && batchToWiki && <footer className="reader-pick-footer">
+      <button type="button" onClick={togglePicking}>{t('取消')}</button>
+      <button type="button" className="reader-pick-confirm" disabled={!picked.size}
+        onClick={()=>batchToWiki(source,[...picked.values()])}>
+        <span aria-live="polite">{t('整理到 Wiki')} ({picked.size})</span><ArrowRight size={15} aria-hidden="true"/>
+      </button>
+    </footer>}
+  </aside>
+  {canExport && open && exporting && <AnnotationExportDialog pdfDocument={pdf} key={source.id} source={source} annotations={annotations}
+    initialIds={picked.keys()} onlyStarred={onlyStarred} onNotify={onNotify} onClose={() => setExporting(false)}/>}
+  </>;
 }
 import { NativeSelect } from './NativeSelect';

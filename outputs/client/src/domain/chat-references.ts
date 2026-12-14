@@ -86,7 +86,7 @@ export interface AnnotationReferenceBranch extends AnnotationChoice {
   children: AnnotationReferenceBranch[];
 }
 
-export function annotationReferenceBranches(choices: readonly AnnotationChoice[], sources: readonly Conversation[] = []): AnnotationReferenceBranch[] {
+export function annotationReferenceBranches(choices: readonly AnnotationChoice[], sources: readonly Pick<Conversation, 'documents' | 'messages'>[] = []): AnnotationReferenceBranch[] {
   const nodes = new Map<string, AnnotationReferenceBranch>(choices.map(choice => [choice.id, { ...choice, children: [] }]));
   const roots: AnnotationReferenceBranch[] = [];
   for (const node of nodes.values()) {

@@ -1,3 +1,4 @@
+import { BookOpenText, Search, Star } from 'lucide-react';
 import { NativeSelect } from '../components/NativeSelect';
 import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from 'react';
 import { KnowledgeCardEditor } from '../components/KnowledgeBase';
@@ -136,24 +137,31 @@ export function WikiMaterialPicker({workspace,origins,cards,entryCites,records,c
       {rows(shown)}
     </ReferenceSection>;
   };
-  return <><MaterialPickerDialog title={t(adding?'添加资料':'整理到 Wiki')} onClose={onClose} action={t(adding?'添加资料':'进入 Wiki 编辑器')} onApply={submit} error={error} selectedCount={ids.size}
-    onClear={()=>{setIds(new Set());pickedItems.current.clear();setError('');}} footerOption={!adding && <>{continuing && <NativeSelect aria-label={t('整理目标')} value={separate?'new':'current'} onChange={e=>setSeparate(e.target.value==='new')}>
-      <option value="current">{t('继续当前条目')}</option><option value="new">{t('另建独立条目')}</option></NativeSelect>}<label className="wiki-picker-ai"><input type="checkbox" checked={ai} onChange={e=>setAi(e.target.checked)}/>{t('启用 AI 辅助编辑')}</label></>}>
-    <div className="wiki-picker-controls">
+  const toolbar = <div className="wiki-picker-controls">
       <div role="group" aria-label={t('资料范围')} className="wiki-picker-scopes">
         {(Object.keys(scopeLabels) as ReferenceScope[]).filter(s=>s!=='entry' || adding).map(s=><button key={s} type="button" aria-pressed={s===scope}
           onClick={()=>{setScope(s);setLimit(REFERENCE_BATCH);}}>{t(scopeLabels[s])}</button>)}
       </div>
       <div className="wiki-picker-search">
-        <input type="search" aria-label={t('搜索参考资料')} placeholder={t('搜索参考资料')} value={query}
+        <div className="wiki-picker-query"><Search size={15} aria-hidden="true"/>
+          <input type="search" aria-label={t('搜索参考资料')} placeholder={t('搜索参考资料')} value={query}
           onChange={e=>{setQuery(e.target.value);setLimit(REFERENCE_BATCH);}}/>
+        </div>
         {scope==='all' && <NativeSelect aria-label={t('资料类型')} value={kind} onChange={e=>{setKind(e.target.value as typeof kind);setLimit(REFERENCE_BATCH);}}>
           <option value="all">{t('全部')}</option>{referenceKinds.map(k=><option value={k} key={k}>{t(kindLabels[k])}</option>)}</NativeSelect>}
-        <button type="button" aria-pressed={onlyStarred} onClick={()=>{setOnlyStarred(!onlyStarred);setLimit(REFERENCE_BATCH);}}>{t('仅看重点')}</button>
+        <button type="button" aria-pressed={onlyStarred} onClick={()=>{setOnlyStarred(!onlyStarred);setLimit(REFERENCE_BATCH);}}><Star size={14} fill={onlyStarred?'currentColor':'none'} aria-hidden="true"/>{t('仅看重点')}</button>
       </div>
-    </div>
+    </div>;
+  const fromAnnotation = origins.some(item=>item.kind==='annotation');
+  const tree = !!model.choices.length && <AnnotationSelectionTree choices={model.choices} ids={ids} setIds={setIds} sources={model.sources}
+        filter={{query:needle,onlyStarred}} sourceLabel={row=>annotationSourceLabel(model.owners.get(row.annotation.conversationId)!,row.annotation)}/>;
+  return <><MaterialPickerDialog className="wiki-material-picker" toolbar={toolbar}
+    title={<><BookOpenText size={20} aria-hidden="true"/>{t(adding?'添加资料':'整理到 Wiki')}</>} onClose={onClose} action={t(adding?'添加资料':'进入 Wiki 编辑器')} onApply={submit} error={error} selectedCount={ids.size}
+    onClear={()=>{setIds(new Set());pickedItems.current.clear();setError('');}} footerOption={!adding && <>{continuing && <NativeSelect aria-label={t('整理目标')} value={separate?'new':'current'} onChange={e=>setSeparate(e.target.value==='new')}>
+      <option value="current">{t('继续当前条目')}</option><option value="new">{t('另建独立条目')}</option></NativeSelect>}<label className="wiki-picker-ai"><input type="checkbox" checked={ai} onChange={e=>setAi(e.target.checked)}/>{t('启用 AI 辅助编辑')}</label></>}>
     {scope==='related' ? <>
       {group('带入的资料',model.brought,'wiki-picker-origin')}
+      {fromAnnotation && tree}
       {(!!model.text.length || model.related.unlocated) && group('原文与邻段',model.text,'wiki-picker-text',!origins.every(item=>item.kind==='annotation'),<div className="wiki-picker-neighbors">
         {model.related.unlocated && <small>{t('部分选区仅定位到页，无法确定邻段。')}</small>}
         {(['before','after'] as const).map(side=>(side==='before'?model.related.canBefore:model.related.canAfter) &&
@@ -162,8 +170,7 @@ export function WikiMaterialPicker({workspace,origins,cards,entryCites,records,c
       {(Object.keys(model.other) as (keyof typeof model.other)[]).filter(key=>model.other[key].length).map(key=><div key={key}>
         {group(relatedLabels[key],model.other[key],'wiki-picker-associated',false)}
       </div>)}
-      {!!model.choices.length && <AnnotationSelectionTree choices={model.choices} ids={ids} setIds={setIds} sources={model.sources}
-        filter={{query:needle,onlyStarred}} sourceLabel={row=>annotationSourceLabel(model.owners.get(row.annotation.conversationId)!,row.annotation)}/>}
+      {!fromAnnotation && tree}
       {!model.choices.length && ![...model.brought,...model.text].some(matches) && <p className="chat-annotation-empty">{t('没有匹配的参考资料。')}</p>}
     </> : <>
       {rows(visible.slice(0,limit))}

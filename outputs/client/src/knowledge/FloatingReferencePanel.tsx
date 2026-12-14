@@ -1,3 +1,5 @@
+import { CopyMaterialsButton } from '../components/CopyMaterialsButton';
+import { selectedReferenceMarkdown } from './annotation-materials';
 import { AnnotationStar } from '../components/AnnotationStar';
 import { exchangeListId } from './legacy-reader-adapter';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -12,8 +14,9 @@ import type { ReferenceItem } from './wiki-types';
 const viewportSize = () => ({ width: Math.max(1, window.innerWidth), height: Math.max(1, window.innerHeight) });
 type PointerGesture = { id: number; kind: 'move' | 'resize'; x: number; y: number; frame: ReferenceFrame; changed?: boolean };
 
-export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClose, onInsert, toggleAI, onRemove, hasSource, onOpen }: {
+export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClose, onInsert, onImport, toggleAI, onRemove, hasSource, onOpen }: {
   items: readonly ReferenceItem[]; starred: ReadonlySet<string>; aiSources: ReadonlySet<string>;
+  onImport: (answer: string) => void;
   onAdd: () => void; onClose: () => void; onInsert: (item: ReferenceItem) => void;
   toggleAI: (item: ReferenceItem) => void; onRemove: (item: ReferenceItem) => void;
   hasSource: (item: ReferenceItem) => boolean; onOpen: (item: ReferenceItem) => void;
@@ -127,6 +130,9 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
             {t(hasSource(item) ? '查看出处' : '来源暂不可用')}</button>
           <button type="button" className="wiki-reference-insert" onMouseDown={event => event.preventDefault()} onClick={() => onInsert(item)}>
             <ArrowDownToLine size={13} />{t('插入引用')}</button>
+          {(item.kind === 'ai_inquiry' || item.kind === 'annotation') &&
+            <button type="button" className="wiki-reference-insert" onClick={() => onImport(item.exchange?.text ?? item.content)}>
+              {t('导入正文')}</button>}
           <button type="button" className="wiki-reference-insert" onClick={() => { setExpandedId(undefined); onRemove(item); }}>{t('移出参考框')}</button>
         </div>
       </div>}
@@ -161,6 +167,10 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
         {items.length ? items.map(renderItem) : <p className="wiki-muted">{t('还没有添加参考资料。')}</p>}
       </div>
     </div>
+    {aiSources.size > 0 && <footer className="wiki-reference-copy" inert={dim}>
+      <span>{t('已选 {0} 项资料', [aiSources.size])}</span>
+      <CopyMaterialsButton className="wiki-action" markdown={() => selectedReferenceMarkdown(items, aiSources)}/>
+    </footer>}
     <button type="button" aria-label={t('调整参考框尺寸')} title={t('调整参考框尺寸')} className="wiki-reference-resize" tabIndex={-1}
       disabled={dim} onPointerDown={event => start('resize', event)} />
   </aside>;

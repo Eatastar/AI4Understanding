@@ -5,6 +5,8 @@ export interface LocalBackup { id: string; createdAt: number; size: number; base
 export interface LocalFileLink { token: string; hash: string; size: number }
 export interface DocumentRead { bytes?: Uint8Array; issue?: 'changed' | 'missing' }
 export interface DesktopBridge {
+  exportAnnotations?: (name: string, markdown: string, pdf?: { link?: LocalFileLink; bytes?: Uint8Array | ArrayBuffer }, images?: Blob[]) =>
+    Promise<{ folder: string } | { missing: true } | { tooLarge: true }>;
   localFiles?: {
     bind: (file: File, hash: string) => Promise<string | null>;
     read: (link: LocalFileLink) => Promise<DocumentRead>;

@@ -1,6 +1,6 @@
 [package]
 name = "ai4u-native"
-version = "0.2.7"
+version = "0.2.11"
 edition = "2024"
 license = "MIT"
 publish = false

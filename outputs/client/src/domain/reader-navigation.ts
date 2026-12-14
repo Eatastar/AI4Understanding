@@ -85,7 +85,25 @@ export function documentNotes(source: DocumentAttachment, annotations: Annotatio
 }
 export function filterDocumentNotes(notes: DocumentNote[], kind: 'all' | 'ask' | 'note', pageIndex: number | null, query: string) {
   const term = foldSearchText(query);
-  return notes.filter(({ annotation: a, pageIndex: page }) => (kind === 'all' || (a.mode === 'note' ? 'note' : 'ask') === kind) && (pageIndex === null || pageIndex === page) && (!term || foldSearchText([a.quote, a.question, a.answer, a.note, a.reask?.question, a.reask?.answer].filter(Boolean).join('\n')).includes(term)));
+  const matches = (value?: string) => !!value && foldSearchText(value).includes(term);
+  const result: (DocumentNote & { matchingIds?: ReadonlySet<string> })[] = [];
+  for (const entry of notes) {
+    const a = entry.annotation;
+    if (kind !== 'all' && (a.mode === 'note' ? 'note' : 'ask') !== kind) continue;
+    if (pageIndex !== null && entry.pageIndex !== pageIndex) continue;
+    // A source match applies to the whole group. Otherwise show only matching exchanges.
+    if (!term || matches(a.quote)) { result.push(entry); continue; }
+    const matchingIds = new Set<string>();
+    if (matches(a.reask?.question) || matches(a.reask?.answer)) matchingIds.add(a.id);
+    for (const node of [a, ...a.subAnnotations ?? []]) {
+      if (!(node === a && a.qaRemoved) && (matches(node.question) || matches(node.note) || matches(node.answer))) matchingIds.add(node.id);
+      for (const turn of node.followUps ?? []) {
+        if (!turn.removed && (matches(turn.question) || matches(turn.answer))) matchingIds.add(turn.id);
+      }
+    }
+    if (matchingIds.size) result.push({ ...entry, matchingIds });
+  }
+  return result;
 }
 export function activeReaderPage(rects: { pageIndex: number; top: number; bottom: number }[], focus: number) {
   if (!rects.length) return 0;

@@ -14,6 +14,7 @@ import type { Workspace } from '../domain/types';
 import type { KnowledgeCard, KnowledgeDraft } from '../domain/knowledge';
 import { WikiAiEdit } from './WikiAiEdit';
 import { FloatingReferencePanel } from './FloatingReferencePanel';
+import { WikiMarkdownImport } from './WikiMarkdownImport';
 import { WikiMaterialPicker } from './WikiMaterialPicker';
 import { cardReference, starredExchangeIds, hasWikiSource, selectWikiReference } from './legacy-reader-adapter';
 import { wikiReferenceKey } from './wiki-related';
@@ -55,6 +56,7 @@ interface Props {
   incoming?: WikiHandoff; addition?:WikiHandoff; active:boolean; onEditing:(editing:boolean)=>void;
   initialReferences?: WikiHandoff;
   initialInstruction?: string;
+  importing?: boolean;
   onTarget: (id:string, references:WikiHandoff, instruction:string) => void;
   blockId?: string;
   records: readonly WikiRecord[];
@@ -67,7 +69,7 @@ interface Props {
   onOpenEntry: (id: string, blockId?: string) => void;
   onOpenCitation: (citation: SourceCitation) => void;
 }
-export function WikiPageView({ entry, incoming: handoff, addition, active, onEditing, onDelete, onDiscard, pendingAI, onPendingAI, initialReferences, initialInstruction, onTarget, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
+export function WikiPageView({ entry, importing, incoming: handoff, addition, active, onEditing, onDelete, onDiscard, pendingAI, onPendingAI, initialReferences, initialInstruction, onTarget, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
   const material = handoff?.materials[0];
   const articleRef = useRef<HTMLElement>(null);
   useInlineMathOverflow(articleRef, '.wiki-prose [data-type="inline-math"]');
@@ -76,6 +78,7 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
   const [title, setTitle] = useState(page?.title ?? '');
   const [domains, setDomains] = useState(page?.domains.join(', ') ?? '');
   const [understanding, setUnderstanding] = useState(page?.personalUnderstanding ?? '');
+  const [importText, setImportText] = useState<string | undefined>(importing ? '' : undefined);
   const [dirty, setDirty] = useState(false);
   const [confirmAction, confirmation] = useConfirmation();
   const [saving, setSaving] = useState(false);
@@ -368,7 +371,18 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
     </div> : <header className="wiki-page-heading"><h1>{shown?.title}</h1>
       {!!shown?.domains.length && <div className="wiki-domain-labels">{shown.domains.map(domain => <span key={domain}>{domain}</span>)}</div>}
     </header>}
-    {editing && editor && <WikiToolbar editor={editor} panelOpen={panelOpen} onReferences={()=>setPanelOpen(value=>!value)} onAI={()=>{
+    {editing && active && editor && importText !== undefined && <WikiMarkdownImport editor={editor}
+      newEntry={!page && !title && editor.isEmpty} initialText={importText}
+      onCancel={() => {
+        setImportText(undefined);
+        if (importing && !page && !dirty) onDiscard();
+        else editor.view.focus();
+      }} onImport={suggestion => {
+        if (suggestion) setTitle(suggestion);
+        setImportText(undefined);
+        requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
+      }}/>}
+    {editing && editor && <WikiToolbar editor={editor} onImport={() => setImportText('')} panelOpen={panelOpen} onReferences={()=>setPanelOpen(value=>!value)} onAI={()=>{
       setAiOpen(true);
       requestAnimationFrame(()=>aiInput.current?.focus());
     }} onLink={() => setTool({ type: 'link' })}
@@ -403,7 +417,7 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
       onClose={()=>setPanelOpen(false)} onAdd={()=>editor && setPicker(entryCitations(editor.state.doc))}
       toggleAI={item=>setTaskReferences(rows=>rows.map(row=>row.item.id===item.id?{...row,checked:!row.checked}:row))}
       onRemove={item=>setTaskReferences(rows=>rows.filter(row=>row.item.id!==item.id))}
-      onInsert={insertCitation} hasSource={item=>hasWikiSource(workspace,cards,sourceCitation(item))}
+      onInsert={insertCitation} onImport={setImportText} hasSource={item=>hasWikiSource(workspace,cards,sourceCitation(item))}
       onOpen={item=>onOpenCitation(sourceCitation(item))} />}
     {editing && active && picker && <WikiMaterialPicker workspace={workspace} cards={cards} records={records} origins={origins}
       entryCites={picker} onSaveCard={onSaveCard} onClose={()=>setPicker(undefined)} onConfirm={async items=>{
