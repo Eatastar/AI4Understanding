@@ -17,6 +17,9 @@
 | [Rust 0.2.7][rust-release] | [x64][rust-windows-zip] | [Apple silicon][rust-mac-arm64] · [Intel][rust-mac-x64] | [x64][rust-linux-x64] · [ARM64][rust-linux-arm64] |
 | [Electron .99][release] | [x64][windows-zip] | [Apple silicon][mac-arm64] · [Intel][mac-x64] | [x64][linux-x64] · [ARM64][linux-arm64] |
 
+**Rust 版下载包仅 4.42–7.04 MB**，比同平台的 Electron 版小约 **95%**。<br>
+**The Rust download is just 4.42–7.04 MB**, about **95% smaller** than the Electron download for the same platform.
+
 </div>
 
 Rust 试用版支持 **Windows x64**、**macOS 15 及以上**和 **Ubuntu 26.04 LTS**。Ubuntu 24.04 请选 .99。Rust 和 Electron 各自使用独立资料库。首次切换前请导出完整备份，并在新版重新配置模型连接。
