@@ -1,8 +1,12 @@
 # 升级并删除旧版：一步一步操作 / Update and remove the old app
 
-**改用 Rust 0.2.6**　macOS 和 Linux 试用版使用独立的资料库。先从旧版导出一份完整备份，再在新版空白资料库中导入，检查文献、批注和 Wiki。保留旧版和原件，直到确认资料无误。模型连接需要重新配置。
+**升级 Rust 试用版至 0.2.7**　先备份并退出旧版。在原电脑、原系统账户下升级 0.2.x 时，无需重复导入资料或重新配置模型。Windows 用户请将 ZIP 全部解压到新文件夹，双击 `AI4U-Native.exe`。macOS 和 Ubuntu 用户请按下方对应平台的步骤更新。核对阅读资料和模型连接后再清理旧程序。
 
-**Switching to Rust 0.2.6**　The macOS and Linux previews use a separate library. Export a full backup from the old app, import it into the empty Rust library, and check your documents, annotations and wiki. Keep the old app and your original files until you’ve verified the import. Set up your model connection again.
+**Updating the Rust preview to 0.2.7**　Back up your work and quit the old app. If you’re updating from 0.2.x on the same computer and user account, your library and saved model connections carry over. On Windows, extract the entire ZIP into a new folder and double-click `AI4U-Native.exe`. For macOS and Ubuntu, follow the platform instructions below. Check your library and connections before removing the old app.
+
+**首次从 Electron 切换到 Rust**　两个版本各自使用独立的资料库。先从旧版导出一份完整备份，再在 Rust 版空白资料库中导入，检查文献、批注和 Wiki。保留旧版和原件，直到确认资料无误。备份不含模型密钥，请重新配置模型连接。
+
+**Switching from Electron to Rust for the first time**　The two editions use separate libraries. Export a full backup from Electron, import it into an empty Rust library, and check your documents, annotations and wiki. Keep the previous app and your originals until you’ve verified the import. Backups exclude API keys, so set up your model connection again.
 
 **preview.103 自动备份本地原件**　在工作台打开「菜单 → 设置」，此项默认开启。关闭后，新建的本机恢复点仍包含聊天、批注、Wiki、暂存资料、阅读进度和内置附件。关联的本地文件只记录内容指纹、大小及阅读所需的资料。请保管好原文件。切换设置不会清理已有备份。两类恢复点各自轮换，各保留最近 5 份普通备份和 2 份升级前备份。
 
@@ -34,7 +38,7 @@ Export a full backup from **Backup & restore**, then quit the app. On Mac, unzip
 
 If Ubuntu has no graphical installer, open a terminal in the download folder and run `sudo apt install ./filename.deb`, replacing `filename.deb` with the name of your download.
 
-## Windows 试用版 / Windows preview
+## Windows 旧版更新（仅限 Electron）/ Windows updates (Electron only)
 
 发行包内的中英双语 TXT 名称：`READ-ME-FIRST-Update-and-Data-Migration.txt`。
 
@@ -120,7 +124,7 @@ v0.1.33 保留 v0.1.32 的资料目录、固定本机地址、数据库版本和
 
 ---
 
-# English: step-by-step update and removal
+# Windows update and removal for Electron users
 
 The bilingual TXT in the release is named `READ-ME-FIRST-Update-and-Data-Migration.txt`.
 
