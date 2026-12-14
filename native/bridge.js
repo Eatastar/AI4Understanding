@@ -17,6 +17,27 @@
 // Only the authenticated top-level reader receives the native capability.
 // File names are hints. The native file picker supplies the actual paths.
 function webKitHost() {
+  // PDF.js 6 iterates text streams with for-await, even in its compatibility
+  // build. Older WKWebView releases support getReader but lack async iteration.
+  if (typeof ReadableStream.prototype[Symbol.asyncIterator] !== 'function') {
+    Object.defineProperty(ReadableStream.prototype, Symbol.asyncIterator, {
+      configurable: true, writable: true,
+      async *value() {
+        const reader = this.getReader();
+        let complete = false;
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) { complete = true; return; }
+            yield value;
+          }
+        } finally {
+          try { if (!complete) await reader.cancel().catch(() => {}); }
+          finally { reader.releaseLock(); }
+        }
+      },
+    });
+  }
   const channel = window.webkit.messageHandlers.ai4u;
   const send = message => channel.postMessage(JSON.stringify({ ...message, proof: '__AI4U_PROOF__' }));
   return {
