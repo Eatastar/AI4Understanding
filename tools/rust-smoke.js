@@ -11,6 +11,10 @@
     throw Error('timeout');
   };
   try {
+    // Log feature support without capturing any document or display content.
+    if (typeof Map.prototype.getOrInsertComputed !== 'function') report(101);
+    if (typeof Promise.try !== 'function') report(102);
+    if (typeof Math.sumPrecise !== 'function') report(103);
     report(1);
     const input = await wait(() => document.querySelector('input[type=file][accept*=".pdf"]'));
     if (!(await fetch('/api/health')).ok || !document.querySelector('#root button')) throw Error('mount');
@@ -43,5 +47,9 @@
     report(8);
     await new Promise(resolve => setTimeout(resolve, 900));
     report(9);
-  } catch { report(-Math.max(1,stage)); }
+  } catch {
+    if (stage === 5 && document.querySelector('.document-page-stage')) report(51);
+    else if (stage === 5 && document.querySelector('.file-open-progress')) report(52);
+    report(-Math.max(1,stage));
+  }
 })();

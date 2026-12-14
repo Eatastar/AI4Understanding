@@ -7,6 +7,14 @@ const nativeVersion = process.env.AI4U_NATIVE_VERSION;
 
 export default defineConfig({
   plugins: [react()],
+  // System WebKit versions can lag the built-ins required by PDF.js 6.
+  // Select its compatibility builds as a pair, without bundling a second worker.
+  resolve: process.env.AI4U_WEBKIT === '1' ? {
+    alias: [
+      { find: /^pdfjs-dist$/, replacement: 'pdfjs-dist/legacy/build/pdf.mjs' },
+      { find: /^pdfjs-dist\/build\/pdf\.worker\.min\.mjs(\?url)?$/, replacement: 'pdfjs-dist/legacy/build/pdf.worker.min.mjs$1' },
+    ],
+  } : undefined,
   define: {
     'import.meta.env.VITE_BRAND_LOGO_URL': JSON.stringify('/assets/ai4u-logo.svg?v=' + buildId),
     __APP_NAME__: JSON.stringify(productName),
