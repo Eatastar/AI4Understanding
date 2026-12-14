@@ -9,6 +9,7 @@ const NAME = /^(\d{13})-([a-f0-9]{64})\.json$/;
 const TEMP = /^\.pending-[a-f0-9-]{36}$/;
 const digest = data => createHash('sha256').update(data).digest('hex');
 const nameParts = id => typeof id === 'string' ? NAME.exec(id) || SHARED_NAME.exec(id) : null;
+const referencesOriginals = id => id.endsWith('.linked.snapshot.json');
 
 /** One writer per desktop profile. New recovery points share immutable binary
  * attachments; legacy self-contained backups remain readable and rotate normally. */
@@ -38,7 +39,7 @@ function createBackupStore({ directory, retain = 5, io = fs, now = Date.now, ver
   };
   // Keep the older index readable by v0.1.35 and earlier. Shared snapshot IDs
   // live separately, so an older app never mistakes one for a complete JSON.
-  const readBaselines = async () => [...await readIndex('_upgrade-baselines.json', NAME, 2), ...await readIndex('_shared-upgrade-baselines.json', SHARED_NAME, 4)];
+  const readBaselines = async () => [...await readIndex('_upgrade-baselines.json', NAME, 2), ...await readIndex('_shared-upgrade-baselines.json', SHARED_NAME, 8)];
   const atomicWrite = async (target, text) => {
     const temp = join(directory, `.pending-${randomUUID()}`); let handle;
     try {
@@ -63,7 +64,7 @@ function createBackupStore({ directory, retain = 5, io = fs, now = Date.now, ver
     const entries = await Promise.all(names.filter(name => nameParts(name)).map(async id => {
       const info = await io.lstat(join(directory, id));
       if (!info.isFile() || info.isSymbolicLink()) return undefined;
-      return { id, createdAt: Number(nameParts(id)[1]), size: info.size, ...(SHARED_NAME.test(id) ? { sharedAttachments: true } : {}), ...(baselines.includes(id) ? { baseline: true } : {}) };
+      return { id, createdAt: Number(nameParts(id)[1]), size: info.size, ...(SHARED_NAME.test(id) ? { sharedAttachments: true } : {}), ...(referencesOriginals(id) ? { linkedOriginals: true } : {}), ...(baselines.includes(id) ? { baseline: true } : {}) };
     }));
     return entries.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
   };
@@ -95,11 +96,12 @@ function createBackupStore({ directory, retain = 5, io = fs, now = Date.now, ver
     parts.push(']}'); return parts.join('');
   });
   const setProtected = async (desired, protectedIds) => {
-    const next = [...new Set(desired)].sort((a, b) => Number(nameParts(b)[1]) - Number(nameParts(a)[1])).slice(0, 2);
+    const sorted = [...new Set(desired)].sort((a, b) => Number(nameParts(b)[1]) - Number(nameParts(a)[1]));
+    const next = [false, true].flatMap(linked => sorted.filter(id => referencesOriginals(id) === linked).slice(0, 2));
     const oldShared = protectedIds.filter(value => SHARED_NAME.test(value)), nextShared = next.filter(value => SHARED_NAME.test(value));
     // Add new protection before removing old protection. A crash between these
     // writes may retain an extra recovery point, but cannot lose the new one.
-    if (oldShared.length || nextShared.length) await atomicWrite(join(directory, '_shared-upgrade-baselines.json'), JSON.stringify([...new Set([...oldShared, ...nextShared])].sort((a, b) => Number(nameParts(b)[1]) - Number(nameParts(a)[1])).slice(0, 4)));
+    if (oldShared.length || nextShared.length) await atomicWrite(join(directory, '_shared-upgrade-baselines.json'), JSON.stringify([...new Set([...oldShared, ...nextShared])].sort((a, b) => Number(nameParts(b)[1]) - Number(nameParts(a)[1])).slice(0, 8)));
     await atomicWrite(join(directory, '_upgrade-baselines.json'), JSON.stringify(next.filter(value => NAME.test(value))));
     if (oldShared.length || nextShared.length) await atomicWrite(join(directory, '_shared-upgrade-baselines.json'), JSON.stringify(nextShared));
   };
@@ -111,7 +113,7 @@ function createBackupStore({ directory, retain = 5, io = fs, now = Date.now, ver
     let info; try { info = await io.lstat(deletionPath); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
     if (!info.isFile() || info.isSymbolicLink() || info.size > 8192) throw new Error('备份删除状态无法确认，旧备份未清理。请先导出备份后重试。');
     let pending; try { pending = JSON.parse(await io.readFile(deletionPath, 'utf8')); } catch { throw new Error('备份删除状态无法确认，旧备份未清理。请先导出备份后重试。'); }
-    if (!pending || !nameParts(pending.id) || !Array.isArray(pending.protectedIds) || pending.protectedIds.length > 6 || pending.protectedIds.some(id => !nameParts(id))) throw new Error('备份删除状态无法确认，旧备份未清理。请先导出备份后重试。');
+    if (!pending || !nameParts(pending.id) || !Array.isArray(pending.protectedIds) || pending.protectedIds.length > 10 || pending.protectedIds.some(id => !nameParts(id))) throw new Error('备份删除状态无法确认，旧备份未清理。请先导出备份后重试。');
     const existing = await io.lstat(join(directory, pending.id)).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
     // If unlink never completed, restore the original protection. Otherwise
     // complete the requested deletion without protecting a missing file.
@@ -134,8 +136,10 @@ function createBackupStore({ directory, retain = 5, io = fs, now = Date.now, ver
     }
     await assets.prune(referenced);
   };
-  const rotate = async () => {
-    for (const entry of (await checkedEntries()).filter(entry => !entry.baseline).slice(retain)) await io.unlink(join(directory, entry.id)).catch(() => {});
+  // A run of smaller reference-only checkpoints must not evict the user's
+  // previous full recovery points or the last available copies they own.
+  const rotate = async (linked = false) => {
+    for (const entry of (await checkedEntries()).filter(entry => !entry.baseline && !!entry.linkedOriginals === linked).slice(retain)) await io.unlink(join(directory, entry.id)).catch(() => {});
     await collect();
   };
   const migrateLegacy = async () => {
@@ -154,21 +158,26 @@ function createBackupStore({ directory, retain = 5, io = fs, now = Date.now, ver
   };
   const commitShared = async (metadata, files, options) => {
     const canonical = sharedFrom(JSON.stringify({ format: SHARED_FORMAT, metadata, files }));
+    const linked = !!canonical.metadata.linkedOriginals?.length;
+    const suffix = linked ? '.linked.snapshot.json' : '.snapshot.json';
     const text = JSON.stringify({ format: SHARED_FORMAT, metadata: canonical.metadata, files: canonical.files });
     if (Buffer.byteLength(text) > MAX_BYTES) throw new Error('完整备份超过 350 MB。');
     for (const file of files) await assets.check(file);
     const protectedIds = await readBaselines(), previous = await list(), checksum = digest(text); let same;
-    const candidate = options.migrating ? previous.find(entry => entry.sharedAttachments && entry.id.endsWith(`-${checksum}.snapshot.json`)) : previous[0];
-    if (candidate?.sharedAttachments && candidate.id.endsWith(`-${checksum}.snapshot.json`)) {
+    const candidate = options.migrating ? previous.find(entry => entry.sharedAttachments && entry.id.endsWith(`-${checksum}${suffix}`)) : previous[0];
+    if (candidate?.sharedAttachments && candidate.id.endsWith(`-${checksum}${suffix}`)) {
       try { await verify(join(directory, candidate.id), checksum); same = candidate; } catch { /* Repair a damaged manifest. */ }
     }
-    const createdAt = options.createdAt ?? Math.max(now(), (previous[0]?.createdAt || 0) + 1), id = same?.id || `${createdAt}-${checksum}.snapshot.json`;
+    const createdAt = options.createdAt ?? Math.max(now(), (previous[0]?.createdAt || 0) + 1), id = same?.id || `${createdAt}-${checksum}${suffix}`;
     if (!same) { await atomicWrite(join(directory, id), text); await verify(join(directory, id), checksum); }
     if (options.replaceId && protectedIds.includes(options.replaceId)) await setProtected(protectedIds.map(value => value === options.replaceId ? id : value), protectedIds);
     else if (options.baseline) await protect(id, previous, protectedIds);
     if (options.upgrade && version) await atomicWrite(join(directory, '_app-data-version.json'), JSON.stringify({ version, backupId: id }));
-    if (!options.migrating) { await migrateLegacy().catch(() => {}); await rotate().catch(() => {}); }
-    return { id, createdAt: same?.createdAt || createdAt, size: Buffer.byteLength(text), sharedAttachments: true, ...((await readBaselines()).includes(id) ? { baseline: true } : {}) };
+    if (!options.migrating) {
+      if (!linked) await migrateLegacy().catch(() => {});
+      await rotate(linked).catch(() => {});
+    }
+    return { id, createdAt: same?.createdAt || createdAt, size: Buffer.byteLength(text), sharedAttachments: true, ...(linked ? { linkedOriginals: true } : {}), ...((await readBaselines()).includes(id) ? { baseline: true } : {}) };
   };
   // Compatibility entry points for older bridges and legacy migration backups.
   const write = (text, baseline = false) => serial(async () => {
@@ -216,6 +225,14 @@ function createBackupStore({ directory, retain = 5, io = fs, now = Date.now, ver
     return { cleanupPending };
   });
   streaming = createBackupStream({ serial, assets, prepare, commit: commitShared, collect });
-  return { list, read, write: text => write(text), baseline: text => write(text, true), remove, ...streaming.api, upgradeNeeded };
+  // Internal only. Read one verified attachment without deserializing a whole workspace.
+  const readAttachment = async reference => {
+    await assets.check(reference);
+    const bytes = new Uint8Array(reference.size);
+    let offset = 0;
+    for await (const chunk of assets.chunks(reference)) { bytes.set(chunk, offset); offset += chunk.length; }
+    return bytes;
+  };
+  return { list, read, readAttachment, write: text => write(text), baseline: text => write(text, true), remove, ...streaming.api, upgradeNeeded };
 }
 module.exports = { createBackupStore };

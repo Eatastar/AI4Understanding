@@ -1,0 +1,101 @@
+name: Build Rust previews
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rust-preview-0.2.6']
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Audit and build shared reader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    outputs:
+      payload: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - run: |
+          node tools/source-audit.mjs
+          npm install --prefix "$RUNNER_TEMP/pnpm-tools" --no-audit --no-fund pnpm@11.25.0
+          echo "$RUNNER_TEMP/pnpm-tools/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Build only static assets
+        working-directory: outputs/client
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          export AI4U_NATIVE_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' ../../native/Cargo.toml)"
+          test -n "$AI4U_NATIVE_VERSION"
+          pnpm run build
+          python3 ../../tools/rust-preview.py share "$RUNNER_TEMP/ui"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-reader-ui-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui
+          if-no-files-found: error
+          retention-days: 3
+
+  native:
+    name: ${{ matrix.target }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [Linux-x64, Linux-arm64, macOS-x64, macOS-arm64]
+    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-24.04","Linux-arm64":"ubuntu-24.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-15"}')[matrix.target] }}
+    timeout-minutes: 25
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      TARGET_NAME: ${{ matrix.target }}
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.web.outputs.payload }}
+          path: ${{ runner.temp }}/ui
+          merge-multiple: true
+      - if: runner.os == 'Linux'
+        name: Install WebKit development libraries and isolated display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsecret-1-dev libssl-dev pkg-config xvfb xauth dbus-x11 gnome-keyring
+      - name: Compile and test the Rust service and native host
+        working-directory: native
+        run: |
+          rustc -Vv
+          cargo test --locked --release
+          cargo build --locked --release
+      - name: Package and test a disposable copy of the native application
+        shell: bash
+        run: |
+          set -eu
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a dbus-run-session -- bash -eu -c '
+              export XDG_RUNTIME_DIR="$(mktemp -d)"
+              export LIBGL_ALWAYS_SOFTWARE=1
+              head -c 32 /dev/urandom | base64 | gnome-keyring-daemon --unlock --components=secrets
+              python3 tools/rust-preview.py pack "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
+            '
+          else
+            python3 tools/rust-preview.py pack "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Rust-${{ matrix.target }}
+          path: ${{ runner.temp }}/delivery
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7

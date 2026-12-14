@@ -1,4 +1,4 @@
-import { checkReaderBudget, hasReaderRates, readerCostLimit } from '../../shared/reader-budget.mjs';
+import { checkReaderBudget, hasReaderRates, readerCostLimit, readerTextBody } from '../../shared/reader-budget.mjs';
 import { ANNOTATION_INSTRUCTIONS } from '../../shared/reading-context.mjs';
 import { contentHash } from './context-pool';
 import type { DocumentContextMode } from './document-context';
@@ -69,7 +69,7 @@ export function planReaderContext(input: PlanInput): ReaderPlan {
       {role:'user',content:focusText}];
   }
   const model = policy.connection?.model ?? '';
-  function wire(messages:InputMessage[]) { return {model, input:messages, max_output_tokens:guard.outputCap, stream:true}; }
+  function wire(messages:InputMessage[]) { return readerTextBody(messages,guard); }
   function fits(messages:InputMessage[]) {
     try { checkReaderBudget(wire(messages),guard,policy.connection); return true; } catch { return false; }
   }

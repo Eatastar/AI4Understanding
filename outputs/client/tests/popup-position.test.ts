@@ -20,6 +20,21 @@ test('a note or translation keeps the source visible on either side and above or
   }
 });
 
+test('wide highlights leave room for reopened and growing answers without shrinking small viewports', () => {
+  const view = { width: 1280, height: 820, top: 56 };
+  const line = { left: 382, right: 990, top: 230, bottom: 250.25 };
+  const reopened = annotationPopupPosition(line, view, 600, undefined, true);
+  assert.ok(reopened.top > line.bottom && reopened.top + reopened.maxHeight <= 808);
+  assert.ok(reopened.maxHeight >= 500);
+  const live = annotationPopupPosition(line, view, 700);
+  assert.equal(live.maxHeight, 360);
+  assert.equal(live.answerMaxHeight, reopened.maxHeight);
+  const lower = annotationPopupPosition({...line, top: 590, bottom: 622}, view, 600, undefined, true);
+  assert.ok(lower.top >= view.top && lower.top + lower.maxHeight < 590);
+  assert.equal(annotationPopupPosition(line, {...view, height: 600}, 500, undefined, true).maxHeight, 468);
+  assert.equal(annotationPopupPosition({...line, right: 500}, view, 600, undefined, true).answerMaxHeight, undefined);
+});
+
 test('wrapped controls raise the manual minimum, without exceeding a small viewport', () => {
   const view = { width: 760, height: 550, top: 56 };
   const rect = { left: 45, top: 75, width: 260, height: 440 };

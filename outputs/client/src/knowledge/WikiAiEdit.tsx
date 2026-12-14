@@ -5,7 +5,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import type { Node as DocNode, Slice } from '@tiptap/pm/model';
 import { Selection, type Transaction } from '@tiptap/pm/state';
 import { getSettings, streamReply } from '../adapters/model';
-import { countReaderInput } from '../../shared/reader-budget.mjs';
+import { countReaderInput, readerTextBody } from '../../shared/reader-budget.mjs';
 import { readWikiBudget,saveWikiBudget,validateWikiBudget,wikiModelCapacity } from './wiki-budget';
 import { t } from '../i18n/locale';
 import { wikiInstructionSources, wikiRequestReferences, type WikiSourceDocument } from './annotation-materials';
@@ -130,14 +130,14 @@ export function WikiAiEdit({editor,inputRef,references,documents,instruction,wit
         {role:'user' as const,content:prompt},
       ];
       const connection=settings.mode==='api'?{apiFormat:settings.apiFormat,model:settings.model,baseURL:settings.baseURL}:undefined;
-      const estimated=countReaderInput(messages).estimate;
+      const reader={purpose:'wiki' as const,...limits,outputCap,contextWindow:capacity?.contextWindow,modelInputCap:capacity?.maxInput,connection};
+      const estimated=countReaderInput(connection ? readerTextBody(messages,reader) : messages).estimate;
       const status={estimated,inputCap:limits.inputCap,outputCap,capped:outputCap<limits.outputCap,window:capacity?.contextWindow};
       setReceipt(status);
       let markdown='';
-      const response=await streamReply({kind:'annotation',profileId:settings.activeProfileId,messages,
-        reader:{purpose:'wiki',...limits,outputCap,contextWindow:capacity?.contextWindow,modelInputCap:capacity?.maxInput,connection}},delta=>{markdown+=delta;},request.signal);
+      const response=await streamReply({kind:'annotation',profileId:settings.activeProfileId,messages,reader},delta=>{markdown+=delta;},request.signal);
       if (request.signal.aborted) return;
-      if(response.usage) setReceipt({...status,usage:response.usage});
+      setReceipt({...status,estimated:response.readerEstimate ?? estimated,usage:response.usage});
       const content=wikiMarkdownContent(markdown,true);
       if (!markdown.trim() || !content) throw Error(t('模型没有返回草稿'));
       draftTarget.current=scope;

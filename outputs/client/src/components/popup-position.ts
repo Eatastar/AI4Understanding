@@ -16,24 +16,37 @@ export function defaultPopupBounds(viewportWidth: number, viewportHeight: number
 export type CompanionSide = 'right' | 'left' | 'above' | 'below';
 export type CompanionAttachment = { side: CompanionSide; offset: number } | ({ side: 'free' } & PopupPosition);
 
+function selectionSpace(rect: PopupEdges, viewport: PopupViewport, width: number) {
+  const right = rect.right + 14, left = rect.left - width - 14;
+  return {
+    side: right + width <= viewport.width - POPUP_MARGIN ? right : left >= POPUP_MARGIN ? left : undefined,
+    below: viewport.height - 2 * POPUP_MARGIN - rect.bottom,
+    above: rect.top - POPUP_MARGIN - firstPopupTop(viewport),
+  };
+}
+
 /** Keep the selected words visible if a side of the selection has room. */
 export function besideSelection(rect: PopupEdges, viewport: PopupViewport, size: PopupSize): PopupPosition {
-  const right = rect.right + 14, left = rect.left - size.width - 14;
-  const fitsRight = right + size.width <= viewport.width - POPUP_MARGIN;
-  if (fitsRight || left >= POPUP_MARGIN) {
-    return constrainPopup({ left: fitsRight ? right : left, top: rect.top - 16 }, size, viewport);
-  }
-  const below = rect.bottom + POPUP_MARGIN, above = rect.top - POPUP_MARGIN - size.height;
-  const roomBelow = viewport.height - POPUP_MARGIN - below;
-  const roomAbove = rect.top - POPUP_MARGIN - firstPopupTop(viewport);
-  const top = roomBelow >= size.height || roomBelow >= roomAbove ? below : above;
+  const { side, below, above } = selectionSpace(rect, viewport, size.width);
+  if (side !== undefined) return constrainPopup({ left: side, top: rect.top - 16 }, size, viewport);
+  const top = below >= size.height || below >= above ? rect.bottom + POPUP_MARGIN : rect.top - POPUP_MARGIN - size.height;
   return constrainPopup({ left: rect.left, top }, size, viewport);
 }
 
 export function annotationPopupPosition(rect: PopupEdges | null, viewport: PopupViewport, height?: number, preferredWidth?: number, reading = false) {
   const { width, maxHeight } = defaultPopupBounds(viewport.width, viewport.height, preferredWidth, reading);
   if (!rect) return { width, maxHeight, left: Math.max(12, (viewport.width - width) / 2), top: 32 };
-  return { width, maxHeight, ...besideSelection(rect, viewport, { width, height: height ?? maxHeight }) };
+  // A long card clamped to the viewport can otherwise cover the very line it explains.
+  // Keep the full reading area if neither space is tall enough for comfortable reading.
+  const { side, above, below } = selectionSpace(rect, viewport, width);
+  const room = Math.floor(Math.max(above, below));
+  const limit = side === undefined && room >= 400 ? room : undefined;
+  const opening = Math.min(maxHeight, limit ?? Infinity);
+  return {
+    width, maxHeight: opening,
+    ...besideSelection(rect, viewport, { width, height: Math.min(height ?? opening, limit ?? Infinity) }),
+    ...(preferredWidth === undefined && limit !== undefined ? { answerMaxHeight: limit } : {}),
+  };
 }
 
 export function selectionToolbarPosition(selection: PopupEdges, area: PopupEdges, size: PopupSize): PopupPosition {

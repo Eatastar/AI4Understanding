@@ -1,7 +1,6 @@
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { RefObject } from 'react';
 import { ArrowLeft, BookOpenText, ChevronLeft, ChevronRight, Columns2, Crop, Eye, FolderOpen, Keyboard, Maximize2, Minus, PanelLeft, Plus, RotateCcw, Settings2, SlidersHorizontal, X } from 'lucide-react';
 import type { ReaderAppearance } from '../domain/reader';
 import { ReaderEngineOptions } from './ReaderEngineOptions';
@@ -20,8 +19,8 @@ interface Props {
   figureSelecting?: boolean; figureBusy?: boolean; onToggleFigure?: () => void;
   onReturnFromLink?: () => void;
   projectReturn?: { title: string; onReturn: () => void };
-  name: string; kind: DocumentKind; pageCount: number; pageIndex: number; pageInput: string;
-  pageInputRef: RefObject<HTMLInputElement | null>; onPageInput: (value: string) => void; onCommitPage: () => void; onPage: (index: number) => void;
+  name: string; kind: DocumentKind; pageCount: number; pageIndex: number;
+  onCommitPage: (input: string) => void; onPage: (index: number) => void;
   zoom: number; onZoom: (value: number) => void; view: 'original' | 'text'; onView: (value: 'original' | 'text') => void;
   layout: 'paged' | 'continuous'; onLayout: (value: 'paged' | 'continuous') => void;
   appearance: ReaderAppearance; onAppearance: (value: ReaderAppearance) => void; saved: boolean;
@@ -31,6 +30,25 @@ interface Props {
   onOpenWiki?: () => void;
   onOpenExperiment?: () => void;
   contextMode: DocumentContextMode; onContextMode: (value: DocumentContextMode) => void; relevantContext: boolean;
+}
+
+// Keep incomplete input local so each keystroke doesn't render the document again.
+function PageNumberField({ pageIndex, pageCount, kind, onCommitPage }: Pick<Props, 'pageIndex' | 'pageCount' | 'kind' | 'onCommitPage'>) {
+  const [input, setInput] = useState<string | null>(null);
+  return <label>
+    <input aria-label={t(isEbookKind(kind) ? '章节编号' : '文档页码')} type="text" inputMode="numeric"
+      value={input ?? String(pageIndex + 1)} onChange={event => setInput(event.currentTarget.value)}
+      onBlur={() => {
+        if (input !== null) onCommitPage(input);
+        setInput(null);
+      }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+        if (event.key === 'Escape' && input !== null) { event.preventDefault(); event.stopPropagation(); setInput(null); }
+      }} />
+    <span> / {pageCount}</span>
+  </label>;
 }
 
 export function ReaderToolbar(props: Props) {
@@ -92,7 +110,7 @@ export function ReaderToolbar(props: Props) {
         <div className="document-page-navigation">
           {props.onReturnFromLink && <button type="button" className="document-icon-button" aria-label={t('返回跳转前位置')} title={t('返回跳转前位置')} onClick={props.onReturnFromLink}><ArrowLeft size={16} /></button>}
           <button type="button" className="document-icon-button" aria-label={t(ebook ? '上一章' : '上一页')} disabled={props.pageIndex <= 0} onClick={() => props.onPage(props.pageIndex - 1)}><ChevronLeft size={17} /></button>
-          <label><input ref={props.pageInputRef} aria-label={t(ebook ? '章节编号' : '文档页码')} type="text" inputMode="numeric" value={props.pageInput} onChange={event => props.onPageInput(event.target.value)} onBlur={props.onCommitPage} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }} /><span> / {props.pageCount}</span></label>
+          <PageNumberField kind={props.kind} pageCount={props.pageCount} pageIndex={props.pageIndex} onCommitPage={props.onCommitPage} />
           <button type="button" className="document-icon-button" aria-label={t(ebook ? '下一章' : '下一页')} disabled={props.pageIndex >= props.pageCount - 1} onClick={() => props.onPage(props.pageIndex + 1)}><ChevronRight size={17} /></button>
         </div>
         {(ebook || props.kind === 'pdf' && props.view === 'original') && <div className="document-zoom-controls">{zoomControls}</div>}

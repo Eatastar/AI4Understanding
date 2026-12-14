@@ -79,7 +79,7 @@ export function friendlyModelError(error, timedOut = false) {
   if (['ENOTFOUND', 'EAI_AGAIN', 'ERR_NAME_NOT_RESOLVED'].includes(code)) return '模型服务器域名解析失败。请检查网络、DNS 和代理设置。';
   if (['CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'ERR_CERT_AUTHORITY_INVALID', 'ERR_CERT_DATE_INVALID', 'ERR_SSL_PROTOCOL_ERROR'].includes(code)) return '模型连接的证书或安全连接校验失败。请检查系统时间、系统证书及代理配置。';
   if (['ERR_CONNECTION_REFUSED', 'ECONNREFUSED'].includes(code)) return '网络连接被拒绝。请检查代理软件及端口，或确认本机模型服务已启动。';
-  if (['ECONNRESET', 'UND_ERR_SOCKET', 'ERR_CONNECTION_RESET', 'ERR_INTERNET_DISCONNECTED', 'ERR_NETWORK_CHANGED'].includes(code)) return '模型连接已断开。请检查网络或代理线路，恢复后可以继续发送问题。';
+  if (['ECONNRESET', 'UND_ERR_SOCKET', 'ERR_CONNECTION_RESET', 'ERR_EMPTY_RESPONSE', 'ERR_CONNECTION_CLOSED', 'ERR_INTERNET_DISCONNECTED', 'ERR_NETWORK_CHANGED'].includes(code)) return '模型连接已断开。请检查网络或代理线路，恢复后可以继续发送问题。';
   if (['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code)) return '等待模型响应超时。请检查代理线路，或稍后重试。';
   if (code === 'insufficient_quota') return 'API 可用额度不足或已达到支出限额，请检查 API 账户计费与用量限制。';
   if (code === 'rate_limit_exceeded') return '模型服务请求过于频繁，请稍后重试，或降低请求频率。';
@@ -379,6 +379,9 @@ export function createAppServer({ env = process.env, distDir = resolve('dist'), 
           clearTimeout(timeout);
           res.off('close', disconnected);
           if (!res.writableEnded) res.end();
+          // Electron can keep the upstream HTTP response open after the last SSE
+          // event even when its reader is cancelled. Release only this request.
+          controller.abort();
           if (activeSettings.mode !== 'demo' && typeof onRequestLog === 'function') {
             const record = safeRequestRecord({ time: new Date(startedAt).toISOString(), requestId, kind: body.kind, outcome, transport, apiFormat: activeSettings.apiFormat, host: new URL(activeSettings.baseURL).host, model: activeSettings.model, httpStatus: observedStatus, code: failureCode, parameter: rejectedParameter, elapsedMs: Date.now() - startedAt, upstreamRequestId });
             try { onRequestLog(record); } catch { /* Diagnostics must not affect the response. */ }

@@ -16,7 +16,7 @@ import { resolvePdfDestination, type PdfLink } from '../adapters/pdf-links';
 import { markReaderSearch } from '../adapters/reader-search';
 import { useReferenceHighlight } from '../hooks/useReferenceHighlight';
 import { readerAnnotationRange } from '../adapters/reader-location';
-import { getDocumentBytes } from '../adapters/storage';
+import { useReaderFile } from './ReaderFileLink';
 import type { OpenReaderPdf } from '../adapters/pdf-excerpt';
 import { loadReaderPosition, saveReaderPosition } from '../adapters/reader';
 import { colorLuminance, readerTheme } from '../domain/reader';
@@ -79,7 +79,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   // discard its result or the original anchor used by "Keep as a plain note".
   const translationPage = useMemo(() => translation?.sourceKey ? source.pages.findIndex(page => `${annotationProps.conversationId}:${page.messageId}:${page.versionId}` === translation.sourceKey) : -1, [translation?.sourceKey, annotationProps.conversationId, source.pages]);
   const [initial] = useState(() => loadReaderPosition(source.id, source.pages.length, source.kind));
-  const [pageIndex, setPageIndex] = useState(initial.pageIndex), [pageInput, setPageInput] = useState(String(initial.pageIndex + 1));
+  const [pageIndex, setPageIndex] = useState(initial.pageIndex);
   const [view, setView] = useState(initial.view), [layout, setLayout] = useState<'paged' | 'continuous'>(initial.layout || 'continuous');
   const [zoom, setZoom] = useState(initial.zoom);
   const [comparedAppearance, setComparedAppearance] = useState<ReaderAppearance | null>(null);
@@ -87,6 +87,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   const [positionSaved, setPositionSaved] = useState(true);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null), [loading, setLoading] = useState(source.kind === 'pdf');
   const [fileError, setFileError] = useState(''), [availableWidth, setAvailableWidth] = useState(700);
+  const { read, retry, notice } = useReaderFile(source);
   const [navigationOpen, setNavigationOpen] = useState(false), [narrow, setNarrow] = useState(false);
   const [figureSelecting, setFigureSelecting] = useState(false), [figureStacked, setFigureStacked] = useState(false);
   const [figureDocked, setFigureDocked] = useState(true);
@@ -111,7 +112,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   }, [onDismissFigure]);
   const cancelFigure = useCallback(() => setFigureSelecting(false), []);
   const figureShortcut = useFigureShortcut(rootRef, Boolean(pdf && view === 'original' && onFigureAsk && !annotationProps.disabled), figureSelecting, toggleFigure, cancelFigure);
-  const pageInputRef = useRef<HTMLInputElement>(null), slots = useRef(new Map<number, HTMLDivElement>());
+  const slots = useRef(new Map<number, HTMLDivElement>());
   const registerSlot = useCallback((index: number, element: HTMLDivElement | null) => { if (element) slots.current.set(index, element); else slots.current.delete(index); }, []);
   const position = useRef<ReaderPosition>(initial), pendingPosition = useRef<ReaderPosition | null>(initial);
   const anchor = useRef<{ pageIndex: number; point: PdfZoomAnchor } | null>(null), restoring = useRef(true);
@@ -146,7 +147,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     if (restoring.current) return;
     position.current = readPosition();
     const index = position.current.pageIndex;
-    if (continuous) { setPageIndex(index); if (document.activeElement !== pageInputRef.current) setPageInput(String(index + 1)); }
+    if (continuous) setPageIndex(index);
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => setPositionSaved(saveReaderPosition(source.id, position.current)), 200);
   };
@@ -186,12 +187,24 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     pendingPosition.current = null; restoring.current = false; scroll();
   };
   useLayoutEffect(restore, [zoom, availableWidth, geometry, layout, view, pdf, navigationRevision]);
+  // Centering a hit near the start of a page can leave the reading position
+  // on the previous page. Keep the hit's page at the same focus used by scroll tracking.
+  const alignLocatedPage = (target: Element) => {
+    const element = viewportRef.current;
+    const body = continuous && target.closest('.reader-page-body');
+    if (!element || !body) return;
+    const delta = body.getBoundingClientRect().top - element.getBoundingClientRect().top - focusY(element);
+    if (delta > 0) element.scrollTop += delta;
+  };
   const locateSearch = (marker: HTMLElement | null, request: number) => {
     if (search?.request !== request) return;
     referenceLocated(marker);
     if (pendingSearch.current !== request) return;
     restore(); pendingSearch.current = null;
-    if (marker) marker.scrollIntoView({ block: 'center', inline: 'nearest' });
+    if (marker) {
+      marker.scrollIntoView({ block: 'center', inline: 'nearest' });
+      alignLocatedPage(marker);
+    }
     else annotationProps.onNotify(t("已到对应页面，这处文字暂时无法精确定位，可切换“可批注文本”查看。"));
     scroll();
   };
@@ -200,7 +213,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     const index = Math.max(0, Math.min(source.pages.length - 1, value));
     anchor.current = null; restoring.current = true;
     position.current = { ...position.current, pageIndex: index, pageOffset: 0, scrollY: 0, scrollX: 0 };
-    pendingPosition.current = { ...position.current }; setPageIndex(index); setPageInput(String(index + 1)); setForcedPage(index);
+    pendingPosition.current = { ...position.current }; setPageIndex(index); setForcedPage(index);
     setNavigationRevision(value => value + 1);
     if (!keepAnnotation) pendingNote.current = null;
   };
@@ -276,6 +289,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     restore(); pendingNote.current = null;
     const rect = range.getBoundingClientRect(), viewport = element.getBoundingClientRect();
     element.scrollTop += rect.top - viewport.top - element.clientHeight / 2 + rect.height / 2;
+    alignLocatedPage(prose);
     if (rect.left < viewport.left || rect.right > viewport.right) element.scrollLeft += rect.left - viewport.left - element.clientWidth / 2 + rect.width / 2;
     scroll();
   };
@@ -319,10 +333,13 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   };
   useEffect(() => { onLocation({ documentId: source.id, pageNumber: pageIndex + 1 }); }, [source.id, pageIndex, onLocation]);
   useEffect(() => { setPositionSaved(saveReaderPosition(source.id, position.current)); }, [source.id, pageIndex, view, zoom, layout]);
-  useLayoutEffect(() => () => flushRef.current(), [source.id]);
+  // The incoming home screen can already have resized this viewport during
+  // unmount. Persist the last live position instead of measuring that layout.
+  useLayoutEffect(() => () => { clearTimeout(saveTimer.current); saveReaderPosition(source.id, position.current); }, [source.id]);
   useEffect(() => {
     const save = () => flushRef.current(); window.addEventListener('pagehide', save);
-    return () => { window.removeEventListener('pagehide', save); clearTimeout(saveTimer.current); cancelAnimationFrame(scrollFrame.current); };
+    document.addEventListener('learn:save-edits', save);
+    return () => { window.removeEventListener('pagehide', save); document.removeEventListener('learn:save-edits', save); clearTimeout(saveTimer.current); cancelAnimationFrame(scrollFrame.current); };
   }, []);
   useLayoutEffect(() => {
     const root = rootRef.current, element = viewportRef.current; if (!root || !element) return;
@@ -341,10 +358,11 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   }, []);
   useEffect(() => {
     if (source.kind !== 'pdf') { setLoading(false); return; }
+    setLoading(true); setFileError('');
     let cancelled = false, opened: PDFDocumentProxy | undefined;
     const controller = new AbortController();
     const load = async () => {
-      const bytes = await getDocumentBytes(source.id); if (cancelled) return;
+      const bytes = await read(controller.signal); if (cancelled) return;
       if (!bytes) throw new Error('Missing document'); opened = await loadPdfDocument(bytes, controller.signal);
       if (cancelled) { await opened.loadingTask.destroy(); return; }
       setPdf(opened); setLoading(false); onPdfChange?.({ documentId: source.id, pdf: opened,
@@ -352,7 +370,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     };
     void load().catch(() => { if (!cancelled) { setLoading(false); setFileError('无法打开本地原文件，仍可在“可批注文本”里阅读已保存的文字。'); } });
     return () => { cancelled = true; controller.abort(); onPdfChange?.(null); if (opened) { releasePdfDocument(opened); void opened.loadingTask.destroy().catch(() => {}); } };
-  }, [source.id, source.kind, onPdfChange]);
+  }, [source.id, source.kind, onPdfChange, read, retry]);
   useEffect(() => {
     if (!pdf) return;
     const controller = new AbortController(); setOutlineLoading(true);
@@ -407,7 +425,9 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     return result.clear;
   }, [view, search, pageIndex]);
   const ready = (index: number) => { restore(); locateLink(); setForcedPage(current => current === index ? null : current); locateNoteRef.current(); };
-  const page = source.pages[pageIndex], hasText = Boolean(page?.text.trim());
+  const page = source.pages[pageIndex];
+  const pageHasText = useMemo(() => source.pages.map(p => Boolean(p.text.trim())), [source.pages]);
+  const hasText = pageHasText[pageIndex];
   const version = (index: number): MessageVersion => ({ id: source.pages[index].versionId, content: source.pages[index].text, status: 'complete', createdAt: source.createdAt });
   const annotationsByPage = useMemo(() => {
     const pages = new Map(source.pages.map((p, index) => [p.messageId, { index, versionId: p.versionId }]));
@@ -425,10 +445,10 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     catch (error) { annotationProps.onNotify(error instanceof Error ? error.message : '无法创建图片批注。'); }
   };
   const renderPage = (index: number) => <PdfAnnotatedPage {...annotationProps} figureSelecting={figureSelecting} onSelectFigure={onFigureAsk ? rect => selectFigure(index, rect) : undefined} readerStyle={palette} annotations={annotationsByPage.get(index) || []} messageId={source.pages[index].messageId} version={version(index)} pdf={pdf!} pageNumber={source.pages[index].pageNumber} availableWidth={availableWidth} zoom={zoom} appearance={appearance} compareOriginal={compareOriginal} onPageReady={() => ready(index)} queue={queue} scrollViewport={viewportRef} retainRaster={!continuous || nearPages.has(index) || forcedPage === index} maxPixels={pdfBasePixelLimit(nearPages.size + Number(forcedPage !== null && !nearPages.has(forcedPage)), continuous)} search={search?.pageIndex === index ? search : null} onSearchLocated={locateSearch} onPdfLink={link => void followPdfLink(link)} />;
-  const commitPage = () => {
-    if (!/^\d+$/u.test(pageInput)) { setPageInput(String(position.current.pageIndex + 1)); return; }
+  const commitPage = (pageInput: string) => {
+    if (!/^\d+$/u.test(pageInput)) return;
     const index = Math.max(0, Math.min(source.pages.length - 1, Number(pageInput) - 1));
-    if (index === position.current.pageIndex) { setPageInput(String(index + 1)); return; }
+    if (index === position.current.pageIndex) return;
     selectPage(index);
   };
   const original = compareOriginal || appearance.preset === 'original', paper = original ? '#ffffff' : appearance.paper, ink = original ? '#000000' : appearance.ink;
@@ -438,8 +458,9 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
       projectReturn={projectReturn && { title: projectReturn.title, onReturn: () => { flush(); projectReturn.onReturn(); } }}
       onOpenWiki={onOpenWiki && (() => { flush(); onOpenWiki(); })}
       onOpenExperiment={canExperiment ? () => setExperiment({ page: source.pages[pageIndex]?.pageNumber ?? 1 }) : undefined}
-      contextMode={contextMode} onContextMode={onContextMode} relevantContext={usesRelevantContext(source, contextMode)} onOpenFile={onOpenFile} name={source.name} kind={source.kind} pageCount={source.pages.length} pageIndex={pageIndex} pageInput={pageInput} pageInputRef={pageInputRef} onPageInput={setPageInput} onCommitPage={commitPage} onPage={selectPage} zoom={zoom} onZoom={changeZoom} view={view} onView={switchView} layout={layout} onLayout={switchLayout} appearance={appearance} onAppearance={onAppearance} saved={appearanceSaved && positionSaved} compareOriginal={compareOriginal} onCompareOriginal={() => setComparedAppearance(compareOriginal ? null : appearance)} navigationOpen={navigationOpen} onToggleNavigation={() => setNavigationOpen(value => !value)} focused={focused} onToggleFocus={() => { flush(); onToggleFocus(); }} onClose={() => { flush(); onClose(); }} modelLabel={modelLabel} onOpenModelSettings={onOpenModelSettings} onBackup={onBackup} />
+      contextMode={contextMode} onContextMode={onContextMode} relevantContext={usesRelevantContext(source, contextMode)} onOpenFile={onOpenFile} name={source.name} kind={source.kind} pageCount={source.pages.length} pageIndex={pageIndex} onCommitPage={commitPage} onPage={selectPage} zoom={zoom} onZoom={changeZoom} view={view} onView={switchView} layout={layout} onLayout={switchLayout} appearance={appearance} onAppearance={onAppearance} saved={appearanceSaved && positionSaved} compareOriginal={compareOriginal} onCompareOriginal={() => setComparedAppearance(compareOriginal ? null : appearance)} navigationOpen={navigationOpen} onToggleNavigation={() => setNavigationOpen(value => !value)} focused={focused} onToggleFocus={() => { flush(); onToggleFocus(); }} onClose={() => { flush(); onClose(); }} modelLabel={modelLabel} onOpenModelSettings={onOpenModelSettings} onBackup={onBackup} />
     {figureSelecting && <div className="figure-selection-hint" role="status">{t('拖动框选后可以圈画提问。按 Esc 或 {0} 取消。', [shortcutLabel(figureShortcut)])}</div>}
+    {notice}
     <div className="document-reader-body">
       <ReaderNavigation open={navigationOpen} source={source} annotations={annotationProps.annotations} pageIndex={pageIndex} outline={outline} outlineLoading={loading || outlineLoading} outlineError={outlineError || Boolean(fileError)} outlineTruncated={outlineTruncated} onClose={() => setNavigationOpen(false)} onPage={selectPage} onSearch={selectSearch} onClearSearch={clearSearch} onAnnotation={selectAnnotation} />
       <div ref={viewportRef} className={`document-reader-viewport ${view === 'text' ? 'document-reader-text-viewport' : ''}`} onScroll={scroll}>
@@ -449,7 +470,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
         {view === 'original' && pdf && (continuous ? <div className="reader-continuous-pages">{source.pages.map((p, index) => {
           const size = pdfPageSize(geometry[index] || geometry[0] || { width: 612, height: 792 }, availableWidth, zoom);
           const active = nearPages.has(index) || forcedPage === index || openedPage === index || translationPage === index || selectionPage === index;
-          return <ReaderPageSlot key={p.versionId} index={index} number={p.pageNumber} width={size.width} height={size.height} empty={!p.text.trim()} register={registerSlot}>{active ? renderPage(index) : null}</ReaderPageSlot>;
+          return <ReaderPageSlot key={p.versionId} index={index} number={p.pageNumber} width={size.width} height={size.height} empty={!pageHasText[index]} register={registerSlot}>{active ? renderPage(index) : null}</ReaderPageSlot>;
         })}</div> : <div key={`${source.id}:${pageIndex}:pdf`}>{renderPage(pageIndex)}</div>)}
         {page && view === 'text' && hasText && <article ref={textRef} className="document-page-text" key={`${source.id}:${pageIndex}:text`}><p className="document-text-page-label">{t("第 {0} 页 · 提取文字", [page.pageNumber])}</p><AnnotatedAnswer {...annotationProps} readerStyle={palette} annotations={(annotationsByPage.get(pageIndex) || []).filter(annotation => !annotation.figure)} messageId={page.messageId} version={version(pageIndex)} plainText /></article>}
       </div>

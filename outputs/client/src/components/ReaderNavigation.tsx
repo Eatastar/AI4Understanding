@@ -2,7 +2,7 @@ import { AnnotationStar } from './AnnotationStar';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Search, Star, X } from 'lucide-react';
 import type { Annotation, DocumentAttachment } from '../domain/types';
 import { buildDocumentSearch, documentNotes, filterDocumentNotes, searchDocumentAsync } from '../domain/reader-navigation';
 import type { OutlineEntry, SearchHit } from '../domain/reader-navigation';
@@ -85,12 +85,16 @@ export function ReaderNavigation({ open, source, annotations, pageIndex, outline
         {!searching && query.trim() && result.count === 0 && <p className="reader-navigation-empty">{t("没有找到匹配文字，试试较短的关键词。")}</p>}
       </>}
       {tab === 'notes' && <>
-        {batchToWiki && notes.length > 0 && <div className="wiki-form-actions">
-          <button type="button" className="document-tool-button" onClick={()=>{setPicking(!picking);setPicked(new Map());}}>{t(picking?'取消':'批量整理到 Wiki')}</button>
-          {picking && <button type="button" className="document-tool-button" disabled={!picked.size} onClick={()=>batchToWiki(source,[...picked.values()])}>{t('整理到 Wiki')} ({picked.size})</button>}
-        </div>}
         <div className="reader-note-filters">
-          <button type="button" className="document-tool-button" aria-pressed={onlyStarred} onClick={()=>setOnlyStarred(!onlyStarred)}>{t('仅看重点')}</button>
+          <div className="reader-note-actions">
+            <button type="button" className="document-tool-button" aria-pressed={onlyStarred} onClick={()=>setOnlyStarred(!onlyStarred)}>
+              <Star size={13} fill={onlyStarred ? 'currentColor' : 'none'} />{t('仅看重点')}
+            </button>
+            {batchToWiki && notes.length > 0 && <div className="wiki-form-actions">
+              <button type="button" className="document-tool-button" onClick={()=>{setPicking(!picking);setPicked(new Map());}}>{t(picking?'取消':'批量整理到 Wiki')}</button>
+              {picking && <button type="button" className="document-tool-button" disabled={!picked.size} onClick={()=>batchToWiki(source,[...picked.values()])}>{t('整理到 Wiki')} ({picked.size})</button>}
+            </div>}
+          </div>
           <label>{t('类型')}
             <NativeSelect wrapperClassName="reader-note-select" aria-label={t('批注类型筛选')} value={noteKind} onChange={event => setNoteKind(event.target.value as typeof noteKind)}>
               <option value="all">{t('全部批注')}</option><option value="ask">{t('询问 AI')}</option><option value="note">{t('普通批注')}</option>

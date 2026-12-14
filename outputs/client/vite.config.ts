@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 
 const { productName, shortName, version, buildId, buildTime } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+const nativeVersion = process.env.AI4U_NATIVE_VERSION;
 
 export default defineConfig({
   plugins: [react()],
@@ -10,9 +11,9 @@ export default defineConfig({
     'import.meta.env.VITE_BRAND_LOGO_URL': JSON.stringify('/assets/ai4u-logo.svg?v=' + buildId),
     __APP_NAME__: JSON.stringify(productName),
     __APP_SHORT_NAME__: JSON.stringify(shortName),
-    __APP_VERSION__: JSON.stringify(version),
-    __APP_BUILD__: JSON.stringify(buildId),
-    __APP_BUILD_TIME__: JSON.stringify(buildTime),
+    __APP_VERSION__: JSON.stringify(nativeVersion || version),
+    __APP_BUILD__: JSON.stringify(nativeVersion ? 'Rust Native' : buildId),
+    __APP_BUILD_TIME__: JSON.stringify(nativeVersion ? new Date().toISOString() : buildTime),
   },
   server: {
     host: '127.0.0.1',

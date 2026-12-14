@@ -39,6 +39,9 @@ export const knowledgeMessages = `
 查看正文|Read full card|Ver ficha completa|全文を表示|查看正文|Ganze Karte lesen|قراءة البطاقة كاملة|Lire la fiche entière
 收起正文|Collapse card|Contraer ficha|本文を折りたたむ|收合正文|Karte einklappen|طي البطاقة|Replier la fiche
 问 AI|Ask AI|Preguntar a la IA|AI に質問|問 AI|KI fragen|اسأل الذكاء الاصطناعي|Interroger l’IA
+问 AI / 写批注|Ask AI / Write a note|Preguntar a la IA / Escribir una nota|AI に質問 / メモを書く|問 AI / 寫批註|KI fragen / Notiz schreiben|اسأل الذكاء الاصطناعي / اكتب ملاحظة|Interroger l’IA / Écrire une note
+追问 / 写批注|Follow up / Write a note|Preguntar más / Escribir una nota|追加で質問 / メモを書く|追問 / 寫批註|Nachfragen / Notiz schreiben|اطرح سؤال متابعة / اكتب ملاحظة|Poser une autre question / Écrire une note
+暂存为整理卡片|Save for later|Guardar para después|後で整理する|暫存為整理卡片|Für später speichern|احفظ لوقت لاحق|Garder pour plus tard
 追问这句话|Ask about this sentence|Preguntar sobre esta frase|この文について詳しく質問|追問這句話|Zu diesem Satz nachfragen|اسأل عن هذه الجملة|Poser une question sur cette phrase
 整理到 Wiki|Add to Wiki|Añadir a la wiki|Wiki にまとめる|整理到 Wiki|Ins Wiki übernehmen|أضف إلى الويكي|Ajouter au wiki
 存为知识卡片|Save as a knowledge card|Guardar como ficha|知識カードとして保存|存為知識卡片|Als Wissenskarte speichern|احفظ كبطاقة معرفة|Enregistrer comme fiche

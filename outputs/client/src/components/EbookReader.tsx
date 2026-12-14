@@ -15,7 +15,7 @@ import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { desktop } from '../adapters/desktop';
 import { clearFigureCache } from '../adapters/figure';
 import { ebookFigureLocation, locateEbookFigure } from '../adapters/ebook-figure';
-import { getDocumentBytes } from '../adapters/storage';
+import { useReaderFile } from './ReaderFileLink';
 import { openEbook, type EbookSession, type EbookChapter, type EbookDestination } from '../adapters/ebooks';
 import { bindEbookZoom, type EbookZoomController } from '../adapters/ebook-zoom';
 import { clampPdfZoom } from '../domain/pdf-zoom';
@@ -64,7 +64,8 @@ export default function EbookReader(props: DocumentReaderProps) {
   useLocale();
   const { source, appearance } = props;
   const initial = useMemo(() => loadEbookPosition(source.id, source.pages.length), [source.id]);
-  const [chapterIndex, setChapterIndex] = useState(initial.chapter), [pageInput, setPageInput] = useState(String(initial.chapter + 1));
+  const { read, retry, notice } = useReaderFile(source);
+  const [chapterIndex, setChapterIndex] = useState(initial.chapter);
   const [book, setBook] = useState<EbookSession | null>(null), [chapter, setChapter] = useState<EbookChapter | null>(null);
   const [frameDoc, setFrameDoc] = useState<Document | null>(null), [error, setError] = useState(''), [loading, setLoading] = useState(true);
   const [outline, setOutline] = useState<OutlineEntry[]>([]), [outlineError, setOutlineError] = useState(false);
@@ -83,7 +84,7 @@ export default function EbookReader(props: DocumentReaderProps) {
   const [figureSelecting, setFigureSelecting] = useState(false), [capturing, setCapturing] = useState(false);
   const [figureDocked, setFigureDocked] = useState(false);
   const capturePending = useRef(false);
-  const frameRef = useRef<HTMLIFrameElement>(null), pageInputRef = useRef<HTMLInputElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const pending = useRef<EbookPosition | null>(initial), pendingLink = useRef<EbookDestination | null>(null), pendingNote = useRef<string | null>(null);
   const position = useRef(initial), ready = useRef(false), frameState = useRef<{ doc: Document | null; index: number }>({ doc: null, index: chapterIndex });
   const propsRef = useRef(props); propsRef.current = props;
@@ -123,7 +124,6 @@ export default function EbookReader(props: DocumentReaderProps) {
     position.current = destination;
     if (index === chapterIndex && frameDoc) { restorePosition(frameDoc, pending.current); pending.current = null; }
     else { ready.current = false; setFrameDoc(null); setChapter(null); setChapterIndex(index); }
-    setPageInput(String(index + 1));
   };
   useEffect(() => {
     const root = rootRef.current; if (!root) return;
@@ -136,7 +136,7 @@ export default function EbookReader(props: DocumentReaderProps) {
     setLoading(true); setError('');
     void (async () => {
       try {
-        const bytes = await getDocumentBytes(source.id); controller.signal.throwIfAborted();
+        const bytes = await read(controller.signal); controller.signal.throwIfAborted();
         if (!bytes) throw new Error('原文件暂时不可用，请重新选择同一本电子书。');
         session = await openEbook(bytes, source.kind, controller.signal);
         if (controller.signal.aborted) { await session.destroy(); return; }
@@ -147,7 +147,7 @@ export default function EbookReader(props: DocumentReaderProps) {
       } catch (cause) { if (!controller.signal.aborted) { setError(cause instanceof Error ? cause.message : '无法读取这本电子书。'); setLoading(false); } if (session) await session.destroy(); }
     })();
     return () => { controller.abort(); void session?.destroy(); };
-  }, [source.id]);
+  }, [source.id, read, retry]);
 
   useEffect(() => {
     if (!book) return;
@@ -367,8 +367,9 @@ export default function EbookReader(props: DocumentReaderProps) {
     <ReaderToolbar {...props} onClose={() => { savePosition(); props.onClose(); }}
       onOpenWiki={props.onOpenWiki && (() => { savePosition(); props.onOpenWiki?.(); })}
       projectReturn={props.projectReturn && { title: props.projectReturn.title, onReturn: () => { savePosition(); props.projectReturn?.onReturn(); } }}
-      figureSelecting={figureSelecting} figureBusy={capturing || props.disabled} onToggleFigure={canCapture ? toggleFigure : undefined} kind={source.kind} name={source.name} pageCount={source.pages.length} pageIndex={chapterIndex} pageInput={pageInput} pageInputRef={pageInputRef} onPageInput={setPageInput} onCommitPage={() => { const n = Number(pageInput); if (Number.isInteger(n) && n >= 1 && n <= source.pages.length) jump(n - 1); else setPageInput(String(chapterIndex + 1)); }} onPage={index => jump(index)} zoom={zoom} onZoom={value => zoomController.current?.set(value)} view="original" onView={() => {}} layout="paged" onLayout={() => {}} appearance={appearance} onAppearance={props.onAppearance} saved={props.appearanceSaved} compareOriginal={compare} onCompareOriginal={() => setComparedAppearance(compare ? null : appearance)} navigationOpen={navigationOpen} onToggleNavigation={() => setNavigationOpen(value => !value)} relevantContext={usesRelevantContext(source, props.contextMode)} onReturnFromLink={returnTo ? () => { jump(returnTo.chapter, returnTo); setReturnTo(null); } : undefined} typography={typography} onTypography={updateTypography} />
+      figureSelecting={figureSelecting} figureBusy={capturing || props.disabled} onToggleFigure={canCapture ? toggleFigure : undefined} kind={source.kind} name={source.name} pageCount={source.pages.length} pageIndex={chapterIndex} onCommitPage={input => { const n = Number(input); if (Number.isInteger(n) && n >= 1 && n <= source.pages.length) jump(n - 1); }} onPage={index => jump(index)} zoom={zoom} onZoom={value => zoomController.current?.set(value)} view="original" onView={() => {}} layout="paged" onLayout={() => {}} appearance={appearance} onAppearance={props.onAppearance} saved={props.appearanceSaved} compareOriginal={compare} onCompareOriginal={() => setComparedAppearance(compare ? null : appearance)} navigationOpen={navigationOpen} onToggleNavigation={() => setNavigationOpen(value => !value)} relevantContext={usesRelevantContext(source, props.contextMode)} onReturnFromLink={returnTo ? () => { jump(returnTo.chapter, returnTo); setReturnTo(null); } : undefined} typography={typography} onTypography={updateTypography} />
     {(figureSelecting || capturing) && <div className="figure-selection-hint" role="status">{t(capturing ? '正在截取选区…' : '拖动框选后可以圈画提问。按 Esc 或 {0} 取消。', [shortcutLabel(figureShortcut)])}</div>}
+    {notice}
     <div className="document-reader-body">
       <ReaderNavigation open={navigationOpen} source={source} annotations={props.annotations} pageIndex={chapterIndex} outline={outline.length ? outline : source.pages.map((page, index) => ({ key: page.messageId, title: page.title || t('第 {0} 章', [index + 1]), depth: 0, pageIndex: index }))} outlineLoading={!book && loading} outlineError={outlineError} outlineTruncated={outline.length >= 1000} onClose={() => setNavigationOpen(false)} onPage={index => jump(index)} onOutline={entry => { if (entry.href) void followLink(entry.href, true); else if (entry.pageIndex !== null) jump(entry.pageIndex); }} onSearch={(hit, query) => { if (hit.pageIndex !== chapterIndex) jump(hit.pageIndex); setSearch({ hit, query }); }} onClearSearch={() => setSearch(null)} onAnnotation={selectNote} />
       <div className="ebook-content" style={{ background: paper }}>

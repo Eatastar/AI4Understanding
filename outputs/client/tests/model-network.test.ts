@@ -20,9 +20,25 @@ test('desktop traffic follows refreshed session settings and preserves streaming
   for (const { init } of calls) {
     assert.equal(init.body, '{"model":"selected"}');
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer mock-key');
+    assert.equal(new Headers(init.headers).get('connection'), 'close');
     assert.equal(init.signal, controller.signal);
     assert.equal(init.credentials, 'omit'); assert.equal(init.cache, 'no-store'); assert.equal(init.redirect, 'error');
   }
+});
+
+test('discovery cannot leave a reusable HTTP/1.1 connection for a subsequent model POST', async () => {
+  const original = new Headers({ Accept: 'application/json' });
+  const fetcher = createModelFetch({
+    async forceReloadProxyConfig() {},
+    async fetch(_url: string, init: RequestInit) {
+      const headers = new Headers(init.headers);
+      assert.equal(headers.get('connection'), 'close');
+      assert.equal(headers.get('accept'), 'application/json');
+      return new Response('{}');
+    },
+  });
+  await fetcher('http://127.0.0.1:8000/v1/models', { headers: original });
+  assert.equal(original.has('connection'), false);
 });
 
 test('a failed proxy sends no direct retry and a later request refreshes configuration again', async () => {

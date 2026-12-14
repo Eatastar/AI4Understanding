@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowLeft, Trash2 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { useConfirmation } from '../components/ConfirmDialog';
 import type { KnowledgeCard, KnowledgeDraft } from '../domain/knowledge';
 import type { Workspace } from '../domain/types';
 import { t } from '../i18n/locale';
@@ -53,6 +54,8 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
   const scroll = useRef<HTMLElement>(null);
   const pending = useRef(false);
   const [navigating, setNavigating] = useState(false);
+  const [pendingAI, setPendingAI] = useState(false);
+  const [confirmAction, confirmation] = useConfirmation();
 
   useEffect(() => {
     let active = true;
@@ -62,11 +65,18 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
   }, [repository, attempt, trashVersion]);
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [screen.kind, screen.kind === 'page' ? screen.key : undefined]);
 
-  const transition = async (run: () => Promise<void> | void) => {
+  const transition = async (run: () => Promise<void> | void, leaveEntry = true) => {
     if (pending.current) return;
     pending.current = true;
-    setNavigating(true); setError('');
-    try { await flushRef.current?.(); await run(); }
+    try {
+      if (leaveEntry && pendingAI && !await confirmAction({
+        title: t('离开当前条目？'), action: t('离开条目'), discard: true,
+        children: t('未确认的 AI 草稿将被丢弃。'),
+      })) return;
+      setNavigating(true); setError('');
+      await flushRef.current?.();
+      await run();
+    }
     catch (failure) { setError(wikiError(failure)); }
     finally { pending.current = false; setNavigating(false); }
   };
@@ -89,22 +99,30 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
     setScreen({kind:'home'});
     if (screen.kind==='page' && screen.material) onExit();
   };
-  const deleteEntry = (id:string, editedRevision?:()=>number|undefined) => {
+  const deleteEntry = async (id:string, editedRevision?:()=>number|undefined) => {
     const record=records?.find(r=>r.page.id===id);
-    if (!record) return;
+    if (!record || pending.current) return;
     const referring=records!.filter(r=>r.page.id!==id && r.links.some(link=>link.toPageId===id && link.status==='accepted'));
-    const warning=referring.length ? '\n'+t('有 {0} 个条目引用它，恢复后链接将重新可用。',[referring.length])+' '+referring.slice(0,3).map(r=>r.page.title).join('、') : '';
-    if (!window.confirm(t('将「{0}」移入回收站？',[record.page.title])+warning)) return;
+    if (!await confirmAction({
+      title: t('将条目移入回收站？'), action: t('移入回收站'),
+      children: <>
+        <strong dir="auto">{record.page.title}</strong>
+        {referring.length > 0 && <p>{t('有 {0} 个条目引用它，恢复后链接将重新可用。',[referring.length])}
+          {' '}{referring.slice(0,3).map(r=>r.page.title).join(' · ')}</p>}
+        {pendingAI && <p>{t('未确认的 AI 草稿将被丢弃。')}</p>}
+      </>,
+    })) return;
     void transition(async()=>{
       await repository.trash({id,expectedRevision:editedRevision?.() ?? record.page.revision});
       setRecords(previous=>previous?.filter(r=>r.page.id!==id));
       if (screen.kind==='page' && screen.id===id) {onRemember(undefined);setScreen({kind:'home'});}
       onTrashChanged();
-    });
+    }, false);
   };
   const entry = screen.kind === 'page' && screen.id ? records?.find(record => record.page.id === screen.id) : undefined;
   const article = screen.kind === 'page' && (!screen.id || entry);
   return <section className="wiki-shell" data-testid="wiki-workspace" aria-label={t('个人知识库')}>
+    {confirmation}
     <header className="wiki-topbar">
       <div className="wiki-topbar-nav">
         <button type="button" className="wiki-action" onClick={onExit} disabled={navigating}
@@ -120,11 +138,12 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
       </div>}
       {records && (article ? <WikiPageView key={screen.key} entry={entry} blockId={screen.blockId} incoming={screen.material} addition={screen.addition} active={active} onEditing={reportEditing}
         onDelete={deleteEntry} onDiscard={discardNew} initialReferences={screen.references} initialInstruction={screen.instruction}
+        pendingAI={pendingAI} onPendingAI={setPendingAI}
         onTarget={(id,references,instruction) => openEntry(id,undefined,screen.material && {...screen.material,aiEnabled:references.aiEnabled},references,instruction)}
         records={records} workspace={workspace} cards={cards} repository={repository} flushRef={flushRef} onSaveCard={onSaveCard}
         onStore={update} onOpenEntry={openEntry} onOpenCitation={citation => void transition(async () => {
           if (!await onOpenSource(citation)) throw new Error('来源暂不可用。请导入包含原始资料的完整备份。');
-        })} /> : <WikiHome onDelete={deleteEntry} records={records} onOpen={id=>openEntry(id)}
+        }, false)} /> : <WikiHome onDelete={deleteEntry} records={records} onOpen={id=>openEntry(id)}
         onCreate={() => setScreen({kind:'page',key:++serial.current})} />)}
       {!records && !error && <p className="wiki-column wiki-muted wiki-loading" role="status">{t('正在打开个人知识库…')}</p>}
     </main>

@@ -2,6 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLocaleStore, LOCALE_STORAGE_KEY, translate, LANGUAGES, localeDirection, catalogs, isLocale } from '../src/i18n/locale';
 import { english } from '../src/i18n/messages';
+import { confirmationMessages } from '../src/i18n/confirmation-messages';
+
+test('confirmation actions and deletion scope use every supported interface language', () => {
+  for (const row of confirmationMessages) {
+    assert.equal(row.length, LANGUAGES.length, row[0]);
+    for (const [index, {code}] of LANGUAGES.entries()) {
+      assert.equal(translate(row[0], code, [3]), row[index].replace('{0}', '3'));
+    }
+  }
+});
 
 test('language preference defaults to Chinese, survives restart and only touches its own key', () => {
   const records = new Map([['unrelated-record', 'unchanged']]);
@@ -31,8 +41,25 @@ test('all eight languages persist with native names and Arabic has RTL direction
   assert.ok(!isLocale('xx'));
 });
 
+test('source and answer selections advertise both actions without renaming the composer tabs', () => {
+  const source = '问 AI / 写批注', answer = '追问 / 写批注';
+  for (const {code} of LANGUAGES) {
+    for (const key of [source, answer, '暂存为整理卡片']) {
+      if (code !== 'zh-CN') assert.ok(Object.hasOwn(catalogs[code]!,key), code+' '+key);
+    }
+    const [ask, note] = translate(source, code).split(' / ');
+    const [follow, otherNote] = translate(answer, code).split(' / ');
+    assert.ok(ask && follow && note && ask !== follow);
+    assert.equal(note, otherNote);
+    assert.notEqual(translate('问 AI', code), translate(source, code));
+    assert.notEqual(translate('追问这句话', code), translate(answer, code));
+  }
+  assert.equal(translate(source,'en'), 'Ask AI / Write a note');
+  assert.equal(translate(answer,'en'), 'Follow up / Write a note');
+});
+
 test('home and Wiki reference controls have native labels in every interface language', () => {
-  const controls=['从一个问题开始','输入想探索的问题，或拖入 PDF / 电子书…','同步检索文献','打开本地 PDF / 电子书',
+  const controls=['从一个问题开始','输入想探索的问题…','或将文件拖到工作台阅读','同步检索文献','打开本地 PDF / 电子书',
     '个人知识库','参考资料','参考资料（{0}）','添加资料','移出参考框','相关资料','暂存资料','当前条目','全部资料','搜索参考资料','仅看重点','向前展开','向后展开'];
   for (const {code} of LANGUAGES) {
     if (code==='zh-CN') continue;

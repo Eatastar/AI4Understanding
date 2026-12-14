@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { useConfirmation } from '../components/ConfirmDialog';
 import type { JSONContent } from '@tiptap/core';
 import { Selection } from '@tiptap/pm/state';
 import { ArrowUpRight, Clock3, MoreHorizontal, PenLine } from 'lucide-react';
@@ -49,6 +50,8 @@ interface Props {
   entry?: WikiRecord;
   onDelete:(id:string,editedRevision?:()=>number|undefined)=>void;
   onDiscard:()=>void;
+  pendingAI: boolean;
+  onPendingAI: (pending: boolean) => void;
   incoming?: WikiHandoff; addition?:WikiHandoff; active:boolean; onEditing:(editing:boolean)=>void;
   initialReferences?: WikiHandoff;
   initialInstruction?: string;
@@ -64,7 +67,7 @@ interface Props {
   onOpenEntry: (id: string, blockId?: string) => void;
   onOpenCitation: (citation: SourceCitation) => void;
 }
-export function WikiPageView({ entry, incoming: handoff, addition, active, onEditing, onDelete, onDiscard, initialReferences, initialInstruction, onTarget, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
+export function WikiPageView({ entry, incoming: handoff, addition, active, onEditing, onDelete, onDiscard, pendingAI, onPendingAI, initialReferences, initialInstruction, onTarget, blockId, records, workspace, cards, repository, flushRef, onSaveCard, onStore, onOpenEntry, onOpenCitation }: Props) {
   const material = handoff?.materials[0];
   const articleRef = useRef<HTMLElement>(null);
   useInlineMathOverflow(articleRef, '.wiki-prose [data-type="inline-math"]');
@@ -74,6 +77,7 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
   const [domains, setDomains] = useState(page?.domains.join(', ') ?? '');
   const [understanding, setUnderstanding] = useState(page?.personalUnderstanding ?? '');
   const [dirty, setDirty] = useState(false);
+  const [confirmAction, confirmation] = useConfirmation();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [tool, setTool] = useState<EditorTool | null>(null);
@@ -97,7 +101,7 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
     return rows.map(row=>({...row,checked:keys.has(wikiReferenceKey(row.item))}));
   });
   const [picker,setPicker]=useState<SourceCitation[]>();
-  const [panelOpen,setPanelOpen]=useState(true),[withBody,setWithBody]=useState(true);
+  const [panelOpen,setPanelOpen]=useState(taskReferences.length > 0),[withBody,setWithBody]=useState(true);
   const reportEditing=useRef(onEditing);reportEditing.current=onEditing;
   useLayoutEffect(()=>{reportEditing.current(editing);return ()=>reportEditing.current(false);},[editing]);
   useLayoutEffect(()=>{
@@ -108,7 +112,6 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
     if (addition.aiEnabled) setAiOpen(true);
   },[addition]);
   const [instruction,setInstruction] = useState(initialInstruction ?? '');
-  const [pendingAI,setPendingAI] = useState(false);
   const references=useMemo(()=>taskReferences.map(({item})=>{
     const card=item.cardId && cards.find(c=>c.id===item.cardId);
     return card ? cardReference(card) : item;
@@ -223,7 +226,30 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
     return () => { flushRef.current = null; };
   }, [flushRef]);
 
+  useEffect(() => {
+    if (!active || !editing) return;
+    const save = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's' ||
+          document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      event.preventDefault();
+      if (!event.repeat) void flushCurrent.current().catch(() => { /* persist displays the error */ });
+    };
+    document.addEventListener('keydown', save);
+    return () => document.removeEventListener('keydown', save);
+  }, [active, editing]);
+  const discard = async () => {
+    if ((dirty || pendingAI || instruction.trim()) && !await confirmAction({
+      title: t('放弃新条目？'), action: t('放弃新建'), discard: true,
+      children: t('未保存的正文、编辑指令和草稿将丢失。'),
+    })) return;
+    onDiscard();
+  };
   const read = async () => {
+    if (pendingAI && !await confirmAction({
+      title: t('结束编辑？'), action: t('结束编辑'), discard: true,
+      children: t('未确认的 AI 草稿将被丢弃。'),
+    })) return;
     try { await persist(true); await flush(); setEditing(false); setAiOpen(false); setTool(null); setPicker(undefined); }
     catch { /* Keep the editor open with its save error. */ }
   };
@@ -297,21 +323,22 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
       <small>{t(relationLabels[link.relation])}</small></li>;
   });
   return <section ref={articleRef} className="wiki-article wiki-column" data-editing={editing || undefined} {...confirmationScope} aria-label={t('知识库条目')}>
+    {confirmation}
     <div className="wiki-page-actions">
-      {!page && editing && <button type="button" className="wiki-action" disabled={saving} onClick={onDiscard}>{t('取消新建')}</button>}
+      {!page && editing && <button type="button" className="wiki-action" disabled={saving} onClick={discard}>{t('取消新建')}</button>}
       {editing ? <>
         <span role="status" className="wiki-muted">{t(saving ? '正在保存…' : dirty ? '有未保存的修改' : page ? '已保存' : '编辑模式')}</span>
         {handoff && records.some(r=>r.page.id!==page?.id) && <NativeSelect aria-label={t('补充已有条目')} value="" disabled={saving}
           onChange={event=>{
             const id=event.target.value;
-            if (id && (!pendingAI || window.confirm(t('切换条目会关闭当前 AI 预览，继续吗？')))) onTarget(id,{materials:references,selected,aiEnabled:aiOpen},instruction);
+            if (id) onTarget(id,{materials:references,selected,aiEnabled:aiOpen},instruction);
           }}>
           <option value="">{t('补充已有条目')}</option>
           {records.filter(r=>r.page.id!==page?.id).map(r=><option key={r.page.id} value={r.page.id}>{r.page.title}</option>)}
         </NativeSelect>}
         <button type="button" className="wiki-action" disabled={saving || !page && !dirty} onClick={() => void read()}>{t('阅读模式')}</button>
         <button type="button" className="wiki-action wiki-action-primary" {...confirmShortcut} disabled={!editor || saving || !dirty}
-          onClick={() => void persist(true).catch(() => {})}>{t('保存条目')}</button>
+          aria-keyshortcuts="Control+S Meta+S" onClick={() => void flush().catch(() => {})}>{t('保存条目')}</button>
       </> : <>
         {preview ? <button type="button" className="wiki-action" onClick={exitPreview} disabled={historyBusy}>{t('返回当前版本')}</button>
           : <button type="button" className="wiki-action" aria-expanded={history !== null} disabled={historyBusy || !page} onClick={() => void chooseHistory()}><Clock3 size={15} />{t('版本记录')}</button>}
@@ -356,7 +383,7 @@ export function WikiPageView({ entry, incoming: handoff, addition, active, onEdi
       {!!footer?.citations.length && <WikiCitationSection key={shown?.revision} citations={footer.citations} />}
     </WikiNavigation.Provider>
     {editing && editor && aiOpen && <WikiAiEdit editor={editor} inputRef={aiInput} references={selected} documents={documents}
-      instruction={instruction} withBody={withBody} onBody={setWithBody} onInstruction={setInstruction} onPending={setPendingAI}
+      instruction={instruction} withBody={withBody} onBody={setWithBody} onInstruction={setInstruction} onPending={onPendingAI}
       onInclude={item=>setTaskReferences(previous=>addTaskReferences(previous,[item]).map(row=>
         wikiReferenceKey(row.item)===wikiReferenceKey(item) ? {...row,checked:true} : row))}
       onClose={()=>setAiOpen(false)} />}

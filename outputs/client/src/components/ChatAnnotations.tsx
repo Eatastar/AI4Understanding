@@ -1,7 +1,8 @@
 import { AnnotationStar } from './AnnotationStar';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { ChevronDown, ChevronRight, History, ListTree, MessageSquareQuote, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, History, ListTree, MessageSquareQuote, X } from 'lucide-react';
+import { ConfirmDialog } from './ConfirmDialog';
 import type { AnnotationReference, Conversation } from '../domain/types';
 import { RESEARCH_REFERENCE_LIMIT, type InquirySource } from '../domain/inquiry';
 import { annotationReferenceBranches, annotationReferenceChoices, annotationSnapshotKey, annotationSourceLabel, captureAnnotationReferences, checkChatReferenceBudget, choiceContent, formatAnnotationReference, searchAnnotationReferenceBranches, type AnnotationChoice, type AnnotationReferenceBranch } from '../domain/chat-references';
@@ -303,16 +304,20 @@ export function ChatAnnotationReferences({ references }: { references: Annotatio
 }
 
 export function DeleteChatTurnDialog({ question, annotationCount, referenceCount, disabled, onClose, onDelete }: { question: string; annotationCount: number; referenceCount: number; disabled: boolean; onClose: () => void; onDelete: () => Promise<void> }) {
-  useLocale(); const dialog = useRef<HTMLDialogElement>(null), [working, setWorking] = useState(false), [error, setError] = useState('');
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  const busy = disabled || working;
-  return <dialog ref={dialog} className="settings-dialog chat-turn-delete-dialog" aria-labelledby="chat-turn-delete-title" onCancel={event => { event.preventDefault(); if (!working) onClose(); }}>
-    <header className="dialog-header"><h2 id="chat-turn-delete-title">{t('删除本轮对话？')}</h2><button type="button" className="icon-button" aria-label={t('关闭删除确认')} disabled={working} onClick={onClose}><X size={19} /></button></header>
+  useLocale();
+  const [working, setWorking] = useState(false), [error, setError] = useState('');
+  return <ConfirmDialog title={t('删除本轮对话？')} className="chat-turn-delete-dialog"
+    action={t(working ? '正在删除…' : '确认删除本轮')} onCancel={onClose}
+    busy={working} disabled={disabled} error={error && t(error)} onConfirm={() => {
+      setWorking(true); setError('');
+      void onDelete().catch(failure => {
+        setError(failure instanceof Error ? failure.message : '操作未完成，请重试。');
+        setWorking(false);
+      });
+    }}>
     <blockquote>{question.slice(0, 500)}</blockquote><p>{t('将删除本轮问题、回答及所有回答版本，之后的提问不再引用这一轮。此操作不进入回收站。')}</p>
     {annotationCount > 0 && <p>{t('这轮回答上的 {0} 条批注也会删除，PDF 原文上的批注保留。', [annotationCount])}</p>}
     {referenceCount > 0 && <p>{t('后续聊天中对本轮内容的文字和批注引用也会移除。')}</p>}
     <p className="trash-backup-note">{t('以前的自动备份和导出备份仍可能保留这些内容。')}</p>
-    {error && <p role="alert" className="recovery-message">{t(error)}</p>}
-    <footer className="chat-annotation-picker-actions"><button type="button" className="secondary-button" disabled={working} onClick={onClose}>{t('取消')}</button><button type="button" className="danger-button" {...confirmShortcut} disabled={busy} onClick={() => { setWorking(true); setError(''); void onDelete().catch(failure => { setError(failure instanceof Error ? failure.message : '操作未完成，请重试。'); setWorking(false); }); }}><Trash2 size={14} />{t(working ? '正在删除…' : '确认删除本轮')}</button></footer>
-  </dialog>;
+  </ConfirmDialog>;
 }

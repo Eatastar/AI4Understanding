@@ -20,6 +20,9 @@ export function loadReaderPosition(id: string, pageCount: number, kind: import('
   return kind === 'pdf' ? { ...legacy, layout: 'continuous', pageOffset: legacy.layout === 'continuous' ? legacy.pageOffset || 0 : legacy.scrollY } : legacy;
 }
 export function saveReaderPosition(id: string, position: ReaderPosition, target?: ReaderStorage): boolean { return save(positionKey(id), position, target); }
+export function hasReaderPosition(id: string) {
+  return localStorage.getItem(positionKey(id)) !== null || localStorage.getItem(positionKey(id, 1)) !== null;
+}
 
 const annotationFontKey = 'ai4u.annotation.font-size';
 export function annotationFontSize() {

@@ -1,20 +1,40 @@
 const { randomUUID } = require('node:crypto');
 const MAX_BYTES = 350_000_000;
 const SHARED_FORMAT = 'shared-attachments-v1';
-const SHARED_NAME = /^(\d{13})-([a-f0-9]{64})\.snapshot\.json$/;
+const SHARED_NAME = /^(\d{13})-([a-f0-9]{64})(?:\.linked)?\.snapshot\.json$/;
 const HASH = /^[a-f0-9]{64}$/;
 
-function metadataFrom(text) {
+function metadataFrom(text, committed = false) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_BYTES) throw new Error('备份格式无效。');
   let data; try { data = JSON.parse(text); } catch { throw new Error('备份格式无效。'); }
-  const legacy = data?.schemaVersion === 1 && Array.isArray(data.conversations) && data.conversations.length && Object.keys(data).every(key => ['schemaVersion', 'conversations', 'activeConversationId', 'knowledge'].includes(key));
-  const compact = data?.schemaVersion === 2 && Array.isArray(data.conversationIds) && data.conversationIds.length && Array.isArray(data.records) && Object.keys(data).every(key => ['schemaVersion', 'conversationIds', 'activeConversationId', 'records', 'knowledge'].includes(key));
+  const common = ['schemaVersion', 'activeConversationId', 'knowledge', 'readingPositions'];
+  if (committed) common.push('linkedOriginals');
+  const legacy = data?.schemaVersion === 1 && Array.isArray(data.conversations) && data.conversations.length && Object.keys(data).every(key => common.includes(key) || key === 'conversations');
+  const compact = data?.schemaVersion === 2 && Array.isArray(data.conversationIds) && data.conversationIds.length && Array.isArray(data.records) && Object.keys(data).every(key => common.includes(key) || key === 'conversationIds' || key === 'records');
   if (!legacy && !compact) throw new Error('备份格式无效。');
   const attachments = legacy ? data.conversations.flatMap(item => item.documents || []) : data.records.filter(item => item.kind === 'document').map(item => item.data);
   const expected = new Map();
   for (const item of attachments) {
     if (!item || typeof item.id !== 'string' || !item.id || item.id.length > 200 || !Number.isSafeInteger(item.size) || item.size < 0 || item.size > 150 * 1024 * 1024 || expected.has(item.id)) throw new Error('备份附件无效。');
     expected.set(item.id, item.size);
+  }
+  if (data.readingPositions !== undefined) {
+    const seen = new Set();
+    if (!Array.isArray(data.readingPositions)) throw new Error('备份中的阅读进度无效。');
+    for (const row of data.readingPositions) {
+      if (!expected.has(row?.documentId) || seen.has(row.documentId) || !row.position || typeof row.position !== 'object') throw new Error('备份中的阅读进度无效。');
+      seen.add(row.documentId);
+    }
+  }
+  // Every document must have exactly one representation. A short or missing
+  // binary stream is never silently converted into a reference.
+  if (data.linkedOriginals !== undefined) {
+    if (!Array.isArray(data.linkedOriginals) || !data.linkedOriginals.length) throw new Error('备份附件无效。');
+    for (const ref of data.linkedOriginals) {
+      if (!ref?.size || expected.get(ref.documentId) !== ref.size || typeof ref.hash !== 'string' || !HASH.test(ref.hash) ||
+          Object.keys(ref).some(key => !['documentId', 'size', 'hash'].includes(key))) throw new Error('备份附件无效。');
+      expected.delete(ref.documentId);
+    }
   }
   return { data, expected };
 }
@@ -33,7 +53,7 @@ function filesFrom(metadata, files, shared = false) {
 function sharedFrom(text) {
   let data; try { data = JSON.parse(text); } catch { throw new Error('备份格式无效。'); }
   if (!data || data.format !== SHARED_FORMAT || Object.keys(data).some(key => !['format', 'metadata', 'files'].includes(key))) throw new Error('备份格式无效。');
-  const metadata = metadataFrom(JSON.stringify(data.metadata));
+  const metadata = metadataFrom(JSON.stringify(data.metadata), true);
   return { metadata: metadata.data, files: filesFrom(metadata, data.files, true) };
 }
 
@@ -83,6 +103,22 @@ function createBackupStream({ serial, assets, prepare, commit, collect }) {
       }
     } catch (error) { await abortCurrent(); throw error; }
   });
+  const reuse = input => serial(async () => {
+    const current = get(input?.id), file = current.files[current.index];
+    if (!file || input.index !== current.index || current.pending || typeof input.hash !== 'string' || !HASH.test(input.hash)) return false;
+    const reference = { ...file, hash: input.hash };
+    try { await assets.verify(reference); } catch { return false; }
+    current.references.push(reference); current.index++;
+    await emptyFiles(current);
+    return true;
+  });
+  const reference = input => serial(async () => {
+    const current = get(input?.id), file = current.files[current.index];
+    if (!file || input.index !== current.index || current.pending || typeof input.hash !== 'string' || !HASH.test(input.hash)) throw new Error('备份附件无效。');
+    (current.metadata.linkedOriginals ??= []).push({ ...file, hash: input.hash });
+    current.index++;
+    await emptyFiles(current);
+  });
   const finish = id => serial(async () => {
     const current = get(id);
     try {
@@ -92,6 +128,6 @@ function createBackupStream({ serial, assets, prepare, commit, collect }) {
       return entry;
     } catch (error) { await abortCurrent(); throw error; }
   });
-  return { get active() { return Boolean(stream); }, api: { begin, append, finish, abort: id => serial(async () => { if (id === undefined || stream?.id === id) await abortCurrent(); }) } };
+  return { get active() { return Boolean(stream); }, api: { begin, append, reuse, reference, finish, abort: id => serial(async () => { if (id === undefined || stream?.id === id) await abortCurrent(); }) } };
 }
 module.exports = { createBackupStream, metadataFrom, filesFrom, sharedFrom, SHARED_NAME, SHARED_FORMAT, MAX_BYTES };

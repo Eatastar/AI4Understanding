@@ -47,6 +47,7 @@ export function WorkbenchModelMenu({ settings, busy, onChooseModel, onSettings }
 
 interface Props extends ToolbarProps {
   menu: ReactNode;
+  setupHint?: ReactNode;
   onWiki?: () => void;
   recent: { visible: LocalDocumentGroup[]; hidden: LocalDocumentGroup[] };
   conversations: Conversation[]; loading: boolean; exploreBusy: boolean;
@@ -56,7 +57,7 @@ interface Props extends ToolbarProps {
   onExplore: (action: HomeQuestionAction) => boolean; onProject: (id: string) => void; onNewProject: () => void; onOrganizeProjects: () => void; onChat: () => void;
 }
 
-export function ReaderHome({ menu, recent, conversations, busy, loading, exploreBusy, onOpenFile, onDropFile, onOpenDocument, onSetRecentHidden, onExplore, onProject, onNewProject, onOrganizeProjects, onChat, onSettings, onAppearance, settings, onChooseModel, onWiki }: Props) {
+export function ReaderHome({ menu, setupHint, recent, conversations, busy, loading, exploreBusy, onOpenFile, onDropFile, onOpenDocument, onSetRecentHidden, onExplore, onProject, onNewProject, onOrganizeProjects, onChat, onSettings, onAppearance, settings, onChooseModel, onWiki }: Props) {
   useLocale();
   const [question, setQuestion] = useState('');
   const [syncSearch, setSyncSearch] = useState(false);
@@ -104,9 +105,8 @@ export function ReaderHome({ menu, recent, conversations, busy, loading, explore
             setQuestion(''); setSyncSearch(action.nextSearch);
           }
         }}>
-          <input aria-label={t('主问题')} value={question} maxLength={INQUIRY_QUESTION_LIMIT} onChange={event => setQuestion(event.currentTarget.value)} placeholder={t('输入想探索的问题，或拖入 PDF / 电子书…')} />
+          <input aria-label={t('主问题')} value={question} maxLength={INQUIRY_QUESTION_LIMIT} onChange={event => setQuestion(event.currentTarget.value)} placeholder={t('输入想探索的问题…')} />
           <div className="inquiry-home-submit">
-            <button type="button" className="home-open-local" disabled={busy} onClick={onOpenFile}><FolderOpen size={17} />{t('打开本地 PDF / 电子书')}</button>
             <button type="button" className="research-toggle" aria-pressed={syncSearch} disabled={busy || exploreBusy} onClick={() => setSyncSearch(value => !value)}>
               <Search size={14} />{t('同步检索文献')}
             </button>
@@ -115,6 +115,11 @@ export function ReaderHome({ menu, recent, conversations, busy, loading, explore
             </button>
           </div>
         </form>
+        <div className="home-reading-action">
+          <button type="button" className="home-open-local" disabled={busy} onClick={onOpenFile}><FolderOpen size={17} />{t('打开本地 PDF / 电子书')}</button>
+          <span>{t('或将文件拖到工作台阅读')}</span>
+        </div>
+        {setupHint}
       </div>
       <div className="inquiry-home-columns">
         <section className="home-topics" aria-label={t('进行中的项目')}>

@@ -20,8 +20,13 @@ function createModelFetch(modelSession) {
       ]);
     } finally { if (abort) signal?.removeEventListener('abort', abort); }
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    // On reused HTTP/1.1 sockets Chromium can silently replay a model POST
+    // when the peer disconnects before headers. Don't leave such a socket
+    // behind, including after model discovery on the same host.
+    const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined));
+    headers.set('Connection', 'close');
     return modelSession.fetch(input instanceof URL ? url.href : input, {
-      ...init, credentials: 'omit', cache: 'no-store', redirect: 'error',
+      ...init, headers, credentials: 'omit', cache: 'no-store', redirect: 'error',
       bypassCustomProtocolHandlers: true,
     });
   };

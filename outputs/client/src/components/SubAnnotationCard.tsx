@@ -14,7 +14,8 @@ import { t } from '../i18n/locale';
 import { CitedAnswer, BranchSource, AnswerHistory, AnnotationSelectionSource } from './ReaderSources';
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationAnswerBody } from './AnnotationAnswerBody';
-import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, StreamingAnswer, useAnnotationStream } from './AnnotationFollowUps';
+import { useAnnotationTranslation } from './Translation';
+import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, StreamingAnswer, useAnnotationStream, useFollowUpDraft } from './AnnotationFollowUps';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
 import { bindFollowUps, followUpsForAnswer, unknownRevision } from '../domain/answer-revisions';
 import { KnowledgeCardActions } from './KnowledgeBase';
@@ -117,6 +118,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const [draftMode, setDraftMode] = useState<'ask' | 'note'>('ask');
   const [editor, setEditor] = useState<Editor | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const translating = useAnnotationTranslation(scroll, selection.id);
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const stream = useAnnotationStream(child?.id);
@@ -124,6 +126,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const request = child?.request;
   const isNote = child?.note !== undefined;
   const saved = !!child && canReferenceSubAnnotation(child);
+  const [followUp, setFollowUp] = useFollowUpDraft(annotation, saved ? child : undefined);
   const singleStar = child && actions.toggleStar && <AnnotationStar active={child.starred} onToggle={()=>actions.toggleStar?.(annotation,child.id)}/>;
   const showStarScope = child && actions.setStars && (saved || child.request || child.followUps?.length || annotation.subAnnotations?.some(node=>node.parentSubId===child.id));
   const answered = saved && !isNote;
@@ -131,7 +134,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   useStreamingScroll(scroll, pending);
   const firstError = !stream && request && request.status !== 'generating' ? request : undefined;
   const writingNote = editor?.kind === 'note' || !!selection.draft && draftMode === 'note';
-  const value = editor?.kind === 'note' ? editor.note : editor?.question ?? draftText;
+  const value = editor?.kind === 'note' ? editor.note : editor?.question ?? (saved ? followUp : draftText);
   const scope = annotation.subAnnotations;
   const childWindows = actions.childWindows.get(selection.id);
   const openMarkers = useMemo(() => new Set(childWindows?.map(window => window.id)), [childWindows]);
@@ -176,7 +179,9 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       ? actions.askInAnnotation(annotation, { childId: selection.id, question: value, followUp: true })
       : actions.askInAnnotation(annotation, { childId: selection.id, question: value, draft: selection.draft });
     if (accepted) {
-      setDraftText(''); setEditor(null);
+      if (saved && !editor) setFollowUp('');
+      else setDraftText('');
+      setEditor(null);
     }
   };
   const changeText = (text: string) => {
@@ -205,7 +210,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const submitLabel = editor?.kind === 'edit' || editor?.kind === 'note' ? '保存修改' : writingNote ? '保存批注' : '发送';
 
   return <>
-    <div ref={scroll} className="sub-annotation-scroll">
+    <div ref={scroll} className="sub-annotation-scroll" data-translating={translating || undefined}>
       <AnnotationSelectionSource label={t('查看上级选段')}>
         <blockquote className="sub-annotation-excerpt" aria-label={t('子批注选段')}><MathMarkdown>{quote}</MathMarkdown></blockquote>
       </AnnotationSelectionSource>
@@ -242,7 +247,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       </div>}
     </div>
     <footer className="sub-annotation-card-footer">
-      {saved && !editor ? <FollowUpComposer value={draftText} onChange={setDraftText} onSend={submit} disabled={disabled}
+      {saved && !editor ? <FollowUpComposer value={followUp} onChange={setFollowUp} onSend={submit} disabled={disabled}
         onStop={pending && child ? () => actions.streams.stop(child.id) : undefined} /> : showComposer && <form className="sub-annotation-composer" data-writing-note={writingNote || undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
         <textarea ref={input} rows={writingNote ? 3 : 1} value={value} aria-label={t(inputLabel)}
           placeholder={t(prompt)} onChange={event => changeText(event.target.value)}

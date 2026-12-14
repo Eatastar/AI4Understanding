@@ -104,7 +104,6 @@
 
 
 .chat-annotation-picker-actions, .chat-annotation-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
-.chat-turn-delete-dialog .chat-annotation-picker-actions { padding-block-start: 12px; }
 .chat-annotation-picker > .chat-annotation-picker-actions { flex: none; padding: 9px 14px; background: var(--ls-panel); border-top: 1px solid var(--ls-border); }
 .chat-annotation-picked { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; margin-inline-end: auto; color: var(--ls-muted); font-size: 12px; }
 .chat-annotation-confirm { min-width: 0; }
@@ -124,10 +123,7 @@
 .chat-annotation-references article > p { margin: 6px 0 0; }
 .chat-sub-annotation-note { margin: 6px 0 0; white-space: pre-wrap; }
 .chat-annotation-references article > p, .chat-annotation-references blockquote { white-space: pre-wrap; font-size: 12px; }
-.chat-annotation-references blockquote, .chat-turn-delete-dialog blockquote { margin: 8px 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--ls-border-strong); color: var(--ls-muted); }
-.chat-turn-delete-dialog { max-width: min(520px, calc(100vw - 32px)); }
-.chat-turn-delete-dialog > p { line-height: 1.7; font-size: 13px; }
-.chat-turn-delete-dialog blockquote { max-height: 150px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 13px; }
+.chat-annotation-references blockquote { margin: 8px 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--ls-border-strong); color: var(--ls-muted); }
 .user-turn-delete { align-self: flex-end; display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--ls-muted); font-size: 11px; cursor: pointer; }
 
 .annotation-star { display:inline-flex; align-items:center; vertical-align:middle; color:#9b6517; }

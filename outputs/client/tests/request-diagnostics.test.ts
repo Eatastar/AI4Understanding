@@ -25,6 +25,15 @@ test('network errors, including Chromium errors, are specific and never expose e
   assert.equal(errorDetails({ cause: new AggregateError([Object.assign(new Error(), { code: 'ENOTFOUND' })]) }).code, 'ENOTFOUND');
 });
 
+test('Chromium disconnects before response headers are not reported as credential errors', () => {
+  for (const code of ['ERR_EMPTY_RESPONSE', 'ERR_CONNECTION_CLOSED']) {
+    const failure = new Error(`net::${code}`);
+    assert.equal(errorDetails(failure).code, code);
+    assert.match(friendlyModelError(failure), /连接已断开/);
+    assert.doesNotMatch(friendlyModelError(failure), /密钥|API Key/);
+  }
+});
+
 test('quota, rate limit and failed Responses events retain their distinct safe causes', () => {
   for (const [code, word] of [['insufficient_quota', '额度不足'], ['rate_limit_exceeded', '频繁'], ['invalid_api_key', '密钥验证'], ['model_not_found', '权限']]) {
     const error = { code: 'upstream_stream_error', upstreamError: { response: { error: { code, message: 'sk-private-secret' } } } };

@@ -1,14 +1,33 @@
 import { AnnotationStar } from './AnnotationStar';
 import { useCallback, useContext, useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { LoaderCircle, RotateCcw, Send, Square } from 'lucide-react';
-import type { Annotation, SubAnnotationFollowUp } from '../domain/types';
+import type { Annotation, SubAnnotation, SubAnnotationFollowUp } from '../domain/types';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { t } from '../i18n/locale';
 import { AnnotationActions } from './AnnotationActions';
 import { boundParentTurn } from '../domain/sub-annotations';
-import { answerRevisionId, bindFollowUps, currentFollowUpIndexes } from '../domain/answer-revisions';
+import { answerRevisionId, bindFollowUps, currentFollowUpIndexes, revisionOf } from '../domain/answer-revisions';
 import { MathMarkdown } from './MathMarkdown';
 import { CitedAnswer } from './ReaderSources';
+
+// Unsent text belongs to this window and this specific answer. Never put it
+// into the saved annotation, a model request, or a new answer's composer.
+export function useFollowUpDraft(annotation: Annotation, owner?: Annotation | SubAnnotation) {
+  const drafts = useContext(AnnotationActions)?.followUpDrafts;
+  const key = useMemo(() => owner && JSON.stringify([
+    annotation.conversationId, annotation.messageId, annotation.versionId, annotation.id, owner.id, revisionOf(owner),
+  ]), [annotation.conversationId, annotation.messageId, annotation.versionId, annotation.id,
+    owner?.id, owner?.question, owner?.answer, owner?.note]);
+  const [current, setCurrent] = useState<{key:string; text:string}>();
+  const value = key ? (current?.key === key ? current.text : drafts?.get(key) ?? '') : '';
+  const change = (text: string) => {
+    if (!key) return;
+    if (text) drafts?.set(key, text);
+    else drafts?.delete(key);
+    setCurrent({ key, text });
+  };
+  return [value, change] as const;
+}
 
 export function useAnnotationStream(id?: string) {
   const streams = useContext(AnnotationActions)?.streams;

@@ -388,6 +388,40 @@ test('provider failures are safe, readable and never retried', async () => {
   } finally { await app.close(); }
 });
 
+test('ending one answer releases its transport even if the provider leaves it open, without stopping a parallel request', async () => {
+  const signals: AbortSignal[] = [];
+  let release: () => void;
+  const open = new Promise<void>(resolve => { release = resolve; });
+  const app = await running({ fetch: async (_url: unknown, init: RequestInit) => {
+    const index = signals.push(init.signal!);
+    const frame = 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+    return new Response(new ReadableStream({
+      start(ctrl) {
+        const emit = () => ctrl.enqueue(new TextEncoder().encode(frame));
+        if (index === 1) void open.then(emit);
+        else emit();
+      },
+    }), { headers: { 'Content-Type': 'text/event-stream' } });
+  } });
+  try {
+    await post(app.base, '/api/profiles', { name: 'Local', model: 'fixture', baseURL: 'http://127.0.0.1:8000/v1', apiFormat: 'openai-chat', activate: true });
+    const query = () => post(app.base, '/api/chat', {
+      kind: 'annotation', quote: '选区', reader: { inputCap: 2500, outputCap: 2048 },
+      messages: [{ role: 'system', content: '说明' }, { role: 'user', content: '原文' },
+        { role: 'user', content: '选区' }, { role: 'user', content: '解释' }],
+    });
+    const first = await query();
+    const second = await query();
+    assert.match(await second.text(), /"type":"done"/);
+    assert.equal(signals.length, 2);
+    assert.equal(signals[0].aborted, false);
+    assert.equal(signals[1].aborted, true);
+    release!();
+    assert.match(await first.text(), /"type":"done"/);
+    assert.equal(signals[0].aborted, true);
+  } finally { release!(); await app.close(); }
+});
+
 test('timeout aborts the upstream request and reports an incomplete response', async () => {
   let upstreamAborted = false;
   const app = await running({ timeoutMs: 30, fetch: async (_url: unknown, init: RequestInit) => new Promise((_resolve, reject) => {

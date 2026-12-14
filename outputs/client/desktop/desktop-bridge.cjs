@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
+const { createLinkedFiles } = require('./linked-files.cjs');
 
-function installDesktopBridge({ ipcMain, window, isLocalPage, backupStore, knowledgeStore, wikiStore, timeoutMs = 15000, onLocale = () => {}, onTheme = () => {} }) {
+function installDesktopBridge({ ipcMain, window, isLocalPage, backupStore, knowledgeStore, wikiStore, safeStorage, timeoutMs = 15000, onLocale = () => {}, onTheme = () => {} }) {
   let ready = false;
   let pending;
   let capturing = false;
@@ -24,7 +25,13 @@ function installDesktopBridge({ ipcMain, window, isLocalPage, backupStore, knowl
   ipcMain.on('learn:close-result', onResult);
   ipcMain.on('learn:locale', onLanguage);
   ipcMain.on('learn:theme', onAppearance);
-  const backupActions = ['list', 'read', 'write', 'baseline', 'remove', 'begin', 'append', 'finish', 'abort', 'upgradeNeeded'];
+  const localFiles = createLinkedFiles({ safeStorage, readAttachment: backupStore?.readAttachment });
+  const localActions = ['bind', 'read'];
+  for (const action of localActions) ipcMain.handle('learn:local-file-' + action, (event, value) => {
+    if (!trusted(event)) throw new Error('此页面无法访问本地文件。');
+    return localFiles[action](value);
+  });
+  const backupActions = ['list', 'read', 'write', 'baseline', 'remove', 'begin', 'append', 'reuse', 'reference', 'finish', 'abort', 'upgradeNeeded'];
   for (const action of backupActions) ipcMain.handle(`learn:backups-${action}`, (event, value) => {
     if (!trusted(event)) throw new Error('此页面无法访问本机备份。');
     return backupStore[action](value);
@@ -88,6 +95,7 @@ function installDesktopBridge({ ipcMain, window, isLocalPage, backupStore, knowl
       for (const action of backupActions) ipcMain.removeHandler(`learn:backups-${action}`);
       for (const action of knowledgeActions) ipcMain.removeHandler(`learn:knowledge-${action}`);
       for (const action of wikiActions) ipcMain.removeHandler(`learn:wiki-${action}`);
+      for (const action of localActions) ipcMain.removeHandler('learn:local-file-' + action);
       ipcMain.removeHandler('learn:capture-ebook-selection');
       void backupStore.abort?.();
     },

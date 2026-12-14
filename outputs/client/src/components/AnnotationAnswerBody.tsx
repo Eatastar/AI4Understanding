@@ -6,13 +6,12 @@ import { parentAnswerRange, subAnnotationSelection } from '../adapters/sub-annot
 import { contentHash } from '../domain/context-pool';
 import { subAnnotationLabel } from '../domain/sub-annotation-tree';
 import { subAnnotationBlock, type SubAnnotationAnchor } from '../domain/sub-annotations';
-import type { SubAnnotation } from '../domain/types';
 import { rememberSubAnnotationHit, subAnnotationsAtPoint, useSubAnnotationHighlights, type SubAnnotationHit, type SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
 import { t } from '../i18n/locale';
 import { MathMarkdown } from './MathMarkdown';
 import { selectionToolbarPosition } from './popup-position';
 
-interface SelectionAction extends Pick<SubAnnotation, 'quotedText' | 'blockIndex' | 'quoteOffset'> { left: number; top: number }
+type SelectionAction = NonNullable<ReturnType<typeof subAnnotationSelection>>;
 interface PassageChoices { hits: SubAnnotationHit[]; x: number; y: number }
 interface MarkerPoint extends PassageChoices { target: EventTarget }
 const noMarkers: readonly SubAnnotationMarker[] = [];
@@ -30,6 +29,7 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
   plainText?: boolean;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLSpanElement>(null);
   const hoveredMarker = useRef<MarkerPoint | undefined>(undefined);
   const pressedMarker = useRef<MarkerPoint | undefined>(undefined);
   const [selection, setSelection] = useState<SelectionAction | null>(null);
@@ -54,16 +54,29 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
   const readSelection = () => {
     const root = rootRef.current;
     const selected = enabled && root && subAnnotationSelection(root, root.ownerDocument.getSelection());
-    if (!selected || !root) { setSelection(null); return; }
-    const rect = selected.range.getClientRects()[0] ?? selected.range.getBoundingClientRect();
-    const bounds = root.getBoundingClientRect();
-    const scrollTop = root.closest('.annotation-card-scroll, .sub-annotation-scroll')?.getBoundingClientRect().top ?? bounds.top;
-    setSelection({
-      quotedText: selected.quotedText, blockIndex: selected.blockIndex, quoteOffset: selected.quoteOffset,
-      left: Math.max(0, Math.min(rect.left - bounds.left, bounds.width - (onStage && onSelect ? 205 : 108))),
-      top: (rect.top - 30 >= scrollTop ? rect.top - 30 : rect.bottom + 3) - bounds.top,
-    });
+    setSelection(selected || null);
   };
+
+  useLayoutEffect(() => {
+    const root = rootRef.current, toolbar = toolbarRef.current;
+    if (!root || !toolbar || !selection) return;
+    const scroll = root.closest('.annotation-card-scroll, .sub-annotation-scroll');
+    const place = () => {
+      const bounds = root.getBoundingClientRect();
+      const viewport = scroll?.getBoundingClientRect();
+      const rect = selection.range.getClientRects()[0] ?? selection.range.getBoundingClientRect();
+      const position = selectionToolbarPosition(rect, {
+        left: bounds.left, right: bounds.right, top: viewport?.top ?? 0, bottom: viewport?.bottom ?? innerHeight,
+      }, { width: toolbar.offsetWidth, height: toolbar.offsetHeight });
+      toolbar.style.left = (position.left - bounds.left) + 'px';
+      toolbar.style.top = (position.top - bounds.top) + 'px';
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(root);
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, [selection, enabled]);
 
   const addChild = () => {
     if (!selection || !onSelect || !enabled) return;
@@ -145,9 +158,9 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
     </> : <MathMarkdown streaming={streaming} slots={!streaming && (enabled || markers.length) ? {
       afterBlock: renderMarkers, afterAnswer: count => renderMarkers(undefined, count),
     } : undefined}>{answer}</MathMarkdown>}
-    {enabled && selection && <span className="annotation-sub-selection not-annotatable" style={{ left: selection.left, top: selection.top }}
+    {enabled && selection && <span ref={toolbarRef} className="annotation-sub-selection not-annotatable"
       onPointerDown={event => { event.preventDefault(); event.stopPropagation(); }}>
-      {onSelect && <button type="button" onClick={addChild}><MessageSquarePlus size={13} />{t('追问这句话')}</button>}
+      {onSelect && <button type="button" onClick={addChild}><MessageSquarePlus size={13} />{t('追问 / 写批注')}</button>}
       {onStage && <button type="button" onClick={() => {
         onStage(selection.quotedText); setSelection(null); rootRef.current?.ownerDocument.getSelection()?.removeAllRanges();
       }}>{t('暂存为整理卡片')}</button>}

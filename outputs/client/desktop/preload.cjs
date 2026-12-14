@@ -1,6 +1,13 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('learnSomething', {
+  localFiles: {
+    bind: async (file, hash) => {
+      const path = webUtils.getPathForFile(file);
+      return path ? ipcRenderer.invoke('learn:local-file-bind', { path, hash, size: file.size }) : null;
+    },
+    read: ref => ipcRenderer.invoke('learn:local-file-read', ref),
+  },
   captureEbookSelection: rect => ipcRenderer.invoke('learn:capture-ebook-selection', rect),
   setLocale: locale => { if (['zh-CN', 'en', 'es', 'ja', 'zh-TW', 'de', 'ar', 'fr'].includes(locale)) ipcRenderer.send('learn:locale', locale); },
   setTheme: theme => ipcRenderer.send('learn:theme', theme),
@@ -43,6 +50,8 @@ contextBridge.exposeInMainWorld('learnSomething', {
     remove: id => ipcRenderer.invoke('learn:backups-remove', id),
     begin: input => ipcRenderer.invoke('learn:backups-begin', input),
     append: input => ipcRenderer.invoke('learn:backups-append', input),
+    reuse: input => ipcRenderer.invoke('learn:backups-reuse', input),
+    reference: input => ipcRenderer.invoke('learn:backups-reference', input),
     finish: id => ipcRenderer.invoke('learn:backups-finish', id),
     abort: id => ipcRenderer.invoke('learn:backups-abort', id),
     upgradeNeeded: () => ipcRenderer.invoke('learn:backups-upgradeNeeded'),

@@ -17,6 +17,8 @@ const demoImageHashes = new Map([
 ]);
 const demoImages = new Set(demoImageHashes.keys());
 const staticFiles = [
+  '.github/workflows/rust-previews.yml', 'tools/rust-preview.py', 'tools/rust-smoke.js',
+  'native/Cargo.toml', 'native/Cargo.lock', 'native/build.rs', 'native/bridge.js', 'native/lab.rc', 'native/README.md',
   '.gitignore', '.gitattributes', 'README.md', 'AGENTS.md', 'LICENSE', 'tools/source-audit.mjs',
   '.github/workflows/native-previews.yml', 'tools/native-preview.py', 'tools/test_native_preview.py',
   'docs/PROJECT.md', 'docs/ROADMAP.md', 'docs/REPOSITORY_POLICY.md', 'docs/CHANGELOG.md',
@@ -30,6 +32,7 @@ const staticFiles = [
     'public/assets/ai4u-logo.svg', 'shared/reader-budget.d.mts'].map(name => app + name),
 ];
 const directories = new Map([
+  ['native/src', new Set(['.rs', '.c', '.m', '.h'])],
   [app + 'src', new Set(['.ts', '.tsx', '.css'])],
   [app + 'server', new Set(['.mjs'])],
   [app + 'shared', new Set(['.mjs'])],

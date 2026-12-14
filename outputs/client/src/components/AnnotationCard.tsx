@@ -16,7 +16,8 @@ import { CitedAnswer, AnswerHistory, AnnotationSelectionSource } from './ReaderS
 import { AnnotationWindowTitle } from './MovableAnnotationPopup';
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationAnswerBody } from './AnnotationAnswerBody';
-import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, useAnnotationStream } from './AnnotationFollowUps';
+import { useAnnotationTranslation } from './Translation';
+import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, useAnnotationStream, useFollowUpDraft } from './AnnotationFollowUps';
 import { followUpsForAnswer } from '../domain/answer-revisions';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
 import { boundParentTurn, canAddSubAnnotation } from '../domain/sub-annotations';
@@ -54,11 +55,13 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const [question, setQuestion] = useState(annotation.question);
   const [answer, setAnswer] = useState(annotation.answer);
   const [note, setNote] = useState(annotation.note || '');
-  const [followUpDraft, setFollowUpDraft] = useState('');
+  const canFollowUp = canAddSubAnnotation(annotation);
+  const [followUpDraft, setFollowUpDraft] = useFollowUpDraft(annotation, canFollowUp ? annotation : undefined);
   const followUpStream = useAnnotationStream(annotation.id);
   const turns = useMemo(() => followUpsForAnswer(annotation), [annotation.followUps, annotation.question, annotation.answer, annotation.note]);
   const turnIndexes = useMemo(() => new Map(annotation.followUps?.map((turn, i) => [turn.id, i + 1])), [annotation.followUps]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const translating = useAnnotationTranslation(scrollRef, annotation.id);
   useInlineMathOverflow(scrollRef, '.annotation-markdown .katex');
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const selectedSlotRef = useRef<HTMLButtonElement>(null);
@@ -122,7 +125,6 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
     setQuestion(annotation.question);
     setAnswer(annotation.answer);
     setNote(annotation.note || '');
-    setFollowUpDraft('');
   }, [annotation.id]);
 
   const askFollowUp = (text: string, retryId?: string) => {
@@ -199,7 +201,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
       data-testid="annotation-card"
       data-annotation-id={annotation.id}
       onKeyDown={(event) => {
-        if (annotation.figure && event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); closeCard(); }
+        if (annotation.figure && event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229 && !document.querySelector('.translation-result')) { event.preventDefault(); event.stopPropagation(); closeCard(); }
       }}
     >
       <header className="annotation-card-header" tabIndex={0} title={t("按住标题栏拖动；聚焦后也可用方向键移动")} aria-label={t("批注标题栏，可拖动或使用方向键移动")}>
@@ -223,12 +225,12 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
           {headerActions}
           <button type="button" className="annotation-icon-button annotation-delete-button" aria-label={t(deleteLabel)}
             title={t(isGenerating || conversationBusy ? '请等回答完成后再删除' : slotCount > 1 ? '删除当前编号批注，可撤销' : '删除这条批注及其高亮，可撤销')}
-            disabled={isGenerating || conversationBusy} onClick={event => { event.stopPropagation(); pendingEdit.current = null; onDelete(); }}><Trash2 size={15} /></button>
+            disabled={isGenerating || conversationBusy} onClick={event => { event.stopPropagation(); onDelete(); }}><Trash2 size={15} /></button>
           <button type="button" className="annotation-icon-button" aria-label={t('关闭批注')} title={t('关闭，批注会保留')} onClick={closeCard}><X size={17} /></button>
         </div>
       </header>
 
-      <div className="annotation-card-scroll" ref={scrollRef}>
+      <div className="annotation-card-scroll" ref={scrollRef} data-translating={translating || undefined}>
         {sourceContent || <AnnotationQuote key={annotation.id} annotation={annotation} source={sourceDocument} />}
         {requestControls}
         {annotation.figure && annotation.modelLabel && <p className="figure-answer-model">{t('上次回答模型：{0}', [annotation.modelLabel])}</p>}
@@ -330,7 +332,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
         <PreviousBranchLinks annotation={annotation}/>
         {!!annotation.summaries?.length && <AnnotationSummaries annotation={annotation} openTurn={chatActions?.openTurn} />}
       </div>
-      {annotationActions && canAddSubAnnotation(annotation) && !reask && !editing && <div className="annotation-follow-up">
+      {annotationActions && canFollowUp && !reask && !editing && <div className="annotation-follow-up">
         <FollowUpComposer value={followUpDraft} onChange={setFollowUpDraft} onSend={() => askFollowUp(followUpDraft)} disabled={disabled}
           onStop={followUpStream ? () => annotationActions.streams.stop(annotation.id) : undefined} />
       </div>}

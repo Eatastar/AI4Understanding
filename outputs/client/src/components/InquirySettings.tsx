@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
-import { KeyRound, Search } from 'lucide-react';
+import { KeyRound, Search, X } from 'lucide-react';
 import { t } from '../i18n/locale';
 import { checkWebSearch, getWebSearchSource, loadWebSearch, saveWebSearch, setWebSearchSource, type WebSearchCheckStatus, type WebSearchSettings, type WebSearchSource } from '../adapters/inquiry';
 import type { ModelSettings } from '../domain/types';
@@ -18,21 +18,17 @@ export function shouldRemindAboutApi(settings: ModelSettings) {
   });
 }
 
-export function ApiSetupPrompt({ onClose, onConfigure }: { onClose: () => void; onConfigure: () => void }) {
-  const [suppress, setSuppress] = useState(false);
-  function dismiss(next: () => void) {
-    if (suppress) try { localStorage.setItem(REMINDER_KEY, 'dismissed'); } catch { /* The current prompt still closes. */ }
-    next();
+export function ApiSetupPrompt({ busy, onClose, onConfigure }: { busy: boolean; onClose: () => void; onConfigure: () => void }) {
+  function dismiss() {
+    try { localStorage.setItem(REMINDER_KEY, 'dismissed'); } catch { /* The current prompt still closes. */ }
+    onClose();
   }
-  return <KnowledgeDialog title={t('配置 AI 模型')} onClose={() => dismiss(onClose)} actions={<>
-    <button type="button" className="secondary-button" onClick={() => dismiss(onClose)}>{t('稍后')}</button>
-    <button type="button" className="primary-button" {...confirmShortcut} onClick={() => dismiss(onConfigure)}><KeyRound size={16} />{t('去配置 API')}</button>
-  </>}>
-    <div className="knowledge-dialog-body inquiry-setup-body">
-      <p>{t('连接模型后可以生成资料导读，也可以在阅读和对话时向 AI 提问。现在就能打开本地文献和检索学术资料。')}</p>
-      <label className="inquiry-checkbox"><input type="checkbox" checked={suppress} onChange={event => setSuppress(event.currentTarget.checked)} />{t('以后不再提醒')}</label>
-    </div>
-  </KnowledgeDialog>;
+  return <aside className="home-setup-hint" aria-label={t('配置 AI 模型')}>
+    <KeyRound size={16} />
+    <span>{t('可以直接阅读和批注。连接模型后，就能在原文旁向 AI 提问。')}</span>
+    <button type="button" disabled={busy} onClick={onConfigure}>{t('配置 AI 模型')}</button>
+    <button type="button" onClick={dismiss} title={t('以后不再提醒')} aria-label={t('以后不再提醒')}><X size={15} /></button>
+  </aside>;
 }
 
 type CheckState = WebSearchCheckStatus | 'queued' | 'checking' | 'unchecked';

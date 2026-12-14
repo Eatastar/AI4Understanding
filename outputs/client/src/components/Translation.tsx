@@ -9,6 +9,7 @@ import type { ModelSettings, ProfileInput } from '../domain/types';
 import { DEFAULT_FIGURE_SHORTCUT, DEFAULT_TRANSLATION_PREFERENCES, DEFAULT_TRANSLATION_SHORTCUT, localizedTranslationPrompt, matchesTranslationShortcut, sameShortcut, translationTargetLanguage, shortcutLabel, TRANSLATION_TEXT_LIMIT, TRANSLATION_PROMPT_LIMIT } from '../domain/translation';
 import type { TranslationPreferences, TranslationShortcut } from '../domain/translation';
 import { elementTarget } from '../adapters/annotation-surface';
+import { annotationTranslationSelection } from '../adapters/sub-annotation-selection';
 import { loadTranslationPreferences, saveTranslationPreferences } from '../adapters/translation';
 import { streamTranslation } from '../adapters/model';
 import type { TranslationRequest } from '../adapters/model';
@@ -23,7 +24,7 @@ import './translation.css';
 export interface TranslationSelection {
   sourceKey: string; text: string; element: HTMLElement; rect: DOMRect;
   locate: () => DOMRect | null;
-  save: (text: string, model: string) => void;
+  save?: (text: string, model: string) => void;
 }
 interface Result { id: number; source: TranslationSelection; request: TranslationRequest; text: string; model: string; status: 'streaming' | 'complete' | 'error'; error?: string }
 interface TranslationActions { preferences: TranslationPreferences; sourceKey: string | null; translate: (source: TranslationSelection) => void; releaseSource: (key: string) => void; openSettings: () => void; openShortcuts: () => void; enabled: boolean }
@@ -33,6 +34,31 @@ export const useTranslation = () => useContext(TranslationContext);
 export function canTranslateWithShortcut(event: KeyboardEvent, shortcut: TranslationShortcut): boolean {
   return !event.defaultPrevented && matchesTranslationShortcut(event, shortcut) && !document.querySelector('dialog[open]')
     && !elementTarget(event.target)?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .translation-result');
+}
+
+export function useAnnotationTranslation(scroll: RefObject<HTMLElement | null>, id: string) {
+  const translation = useTranslation();
+  const release = translation?.releaseSource;
+  const sourceKey = 'annotation-window:' + id;
+  useLayoutEffect(() => () => release?.(sourceKey), [release, sourceKey]);
+  useEffect(() => {
+    const root = scroll.current;
+    if (!root || !translation?.enabled) return;
+    const doc = root.ownerDocument;
+    const keydown = (event: KeyboardEvent) => {
+      if (!canTranslateWithShortcut(event, translation.preferences.shortcut)) return;
+      const selection = doc.getSelection();
+      const passage = annotationTranslationSelection(root, selection);
+      if (!passage) return;
+      event.preventDefault();
+      event.stopPropagation();
+      translation.translate({ sourceKey, ...passage });
+    };
+    // Child windows stop bubbling key events. Focus can also stay on the page.
+    doc.addEventListener('keydown', keydown, true);
+    return () => doc.removeEventListener('keydown', keydown, true);
+  }, [scroll, sourceKey, translation]);
+  return translation?.sourceKey === sourceKey;
 }
 
 export function TranslationButton() {
@@ -156,8 +182,8 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
       // Selection handlers on the document run first. Even an unrelated
       // selection should never cause the previous passage to be sent.
       if (selection && !selection.isCollapsed) return;
-      const targetSource = elementTarget(event.target)?.closest('.annotation-answer');
-      if (targetSource && targetSource !== retrySource.element) return;
+      const targetSource = elementTarget(event.target)?.closest('.annotation-answer, [data-annotation-id], [data-sub-annotation]');
+      if (targetSource && !targetSource.contains(retrySource.element)) return;
       const rect = retrySource.locate();
       if (!rect) return;
       event.preventDefault();
@@ -211,11 +237,11 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
     {result && createPortal(<MovableAnnotationPopup key={result.id} popupRef={popup} style={position}><section className="annotation-card translation-result" role="dialog" aria-label={t('临时译文')} data-testid="translation-result">
       <header className="annotation-card-header" tabIndex={0} aria-label={t('拖动翻译面板')}><div className="translation-model"><GripHorizontal size={14} /><span title={result.model}>{result.model}</span></div><div className="annotation-card-header-actions">
         <button type="button" className="annotation-icon-button" aria-label={t('复制译文')} title={t('复制译文')} disabled={!result.text || result.status !== 'complete'} onClick={() => { void navigator.clipboard?.writeText(result.text).then(() => onNotify('译文已复制。')).catch(() => setManualCopy(true)); if (!navigator.clipboard) setManualCopy(true); }}><Copy size={15} /></button>
-        <button type="button" className="annotation-icon-button" aria-label={t('保留为普通批注')} title={t('保留为普通批注')} {...confirmShortcut} disabled={result.status !== 'complete'} onClick={() => {
-          if (resultRef.current?.id !== result.id || !result.source.element.isConnected) return;
+        {result.source.save && <button type="button" className="annotation-icon-button" aria-label={t('保留为普通批注')} title={t('保留为普通批注')} {...confirmShortcut} disabled={result.status !== 'complete'} onClick={() => {
+          if (resultRef.current?.id !== result.id || !result.source.element.isConnected || !result.source.save) return;
           try { result.source.save(result.text, result.model); reset(); onNotify('译文已保留为普通批注。'); }
           catch (error) { onNotify(error instanceof Error ? error.message : '无法保留译文，请重试。'); }
-        }}><Pin size={15} /></button>
+        }}><Pin size={15} /></button>}
         <button type="button" className="annotation-icon-button" aria-label={t('关闭翻译')} onClick={dismiss}><X size={17} /></button>
       </div></header>
       <div className="annotation-card-scroll" aria-live="polite" aria-busy={result.status === 'streaming'}>

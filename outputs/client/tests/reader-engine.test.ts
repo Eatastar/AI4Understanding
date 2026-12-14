@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkReaderBudget, receiptCost } from '../shared/reader-budget.mjs';
+import { checkReaderBudget, countReaderInput, receiptCost } from '../shared/reader-budget.mjs';
 import { planReaderContext } from '../src/domain/reader-context';
 import { evidenceSearchHit, readerIndex, readerIndexBytes, selectedBlocks } from '../src/domain/reader-evidence';
 import { finishReport, type ReaderReport } from '../src/domain/reader-report';
@@ -26,6 +26,24 @@ function fixture() {
   return {c,a,d};
 }
 const workspace=(c:Conversation):Workspace=>({schemaVersion:1,conversations:[c],activeConversationId:c.id});
+
+test('a long paper near the limit fits the complete Chat request including usage reporting',()=>{
+  const connection={mode:'api',model:'example-model',apiFormat:'openai-chat',baseURL:'https://api.deepseek.com/v1'};
+  const document=doc(Array.from({length:300},(_,i)=>i===146?'Optical lever displacement.\n\nThe scale was reset before each measurement.':'Calibration from other experiments. '.repeat(8)+i));
+  const args={...input(document),page:147,quote:'Optical lever',question:'What does the lever measure?'};
+  const plan=(inputCap:number)=>planReaderContext({...args,policy:{inputCap,connection}});
+  const wire=(messages:unknown)=>({model:connection.model,messages,stream:true,max_tokens:2048,stream_options:{include_usage:true}});
+  const first=plan(1999);
+  assert.equal(first.report.baseline,'indexed');
+  const exact=countReaderInput(wire(first.messages)).estimate;
+  const atCap=plan(exact);
+  assert.deepEqual(atCap.messages,first.messages);
+  const below=plan(exact-1);
+  assert.doesNotThrow(()=>checkReaderBudget(wire(below.messages),below.guard,connection));
+  assert.equal(first.report.estimatedInput,exact);
+  assert.ok(below.report.sources.length<first.report.sources.length);
+  assert.ok(below.report.sources.some(source=>source.use==='focus'));
+});
 
 test('ordinary selection sends only authorized document evidence, including its cross-page proof, owner and equation',()=>{
   const {c,a,d}=fixture();

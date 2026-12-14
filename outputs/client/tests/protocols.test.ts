@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { countReaderInput, readerTextBody } from '../shared/reader-budget.mjs';
 // @ts-expect-error Native JavaScript transports are tested through their exported interface.
 import { ProtocolError, streamProtocolReply } from '../server/protocols.mjs';
 
@@ -31,6 +32,34 @@ test('experiment transports keep the fixed sampling, mark the Claude paper bound
         event({ choices: [], usage: { prompt_tokens: 42, completion_tokens: 1, prompt_cache_hit_tokens: 0 } }) + 'data: [DONE]\n\n');
     } });
   assert.deepEqual(chat.usage, { inputTokens: 42, outputTokens: 1, totalTokens: 43, cacheReadTokens: 0 });
+});
+
+test('Wiki and reader plan the same text envelope as the transport at an exact input limit',async()=>{
+  const messages=[{role:'system',content:'Instructions'},{role:'user',content:'中文、公式 $x^2$ 与参考资料。'.repeat(8)},
+    {role:'user',content:'{"quoted":"line\\nnext"}'},{role:'user',content:'Explain the result.'}];
+  const chat=event({choices:[{delta:{content:'ok'},finish_reason:'stop'}]})+'data: [DONE]\n\n';
+  for(const [apiFormat,baseURL,reply] of [
+    ['openai-chat','https://api.deepseek.com/v1',chat],
+    ['openai-chat','https://api.openai.com/v1',chat],
+    ['openai-chat','https://provider.example/v1',chat],
+    ['openai-responses','https://provider.example',responseDelta()+completed()],
+    ['anthropic-messages','https://provider.example',claudeDelta()+claudeStop()],
+  ] as const) for(const purpose of ['wiki',undefined] as const){
+    const connection={apiFormat,baseURL,model:'test-model'};
+    const guard={purpose,connection,outputCap:purpose?8192:2048};
+    const planned=readerTextBody(messages,guard);
+    const cap=countReaderInput(planned).estimate;
+    let posted=0;
+    const send=(inputCap:number)=>streamProtocolReply({...connection,messages,reader:{...guard,inputCap},onText:()=>{},
+      fetch:async (_:string,init:RequestInit)=>{
+        posted++;
+        assert.deepEqual(JSON.parse(String(init.body)),planned);
+        return fragmentedResponse(reply);
+      }});
+    assert.equal((await send(cap)).readerEstimate,cap);
+    await assert.rejects(send(cap-1),/上限|预算/);
+    assert.equal(posted,1);
+  }
 });
 
 test('ordinary reader checks final wire budget and separates zero, missing, and billable write tokens across protocols', async () => {
@@ -110,6 +139,32 @@ test('Responses does not treat tools, empty content, reasoning or a DONE sentine
   await assert.rejects(execute('openai-responses', event({ type: 'response.reasoning_summary_text.delta', delta: '推理' }) + completed()), (error: unknown) => isProtocolError(error) && error.code === 'empty_response');
   await assert.rejects(execute('openai-responses', responseDelta() + 'data: [DONE]\n\n'), (error: unknown) => isProtocolError(error) && error.code === 'stream_incomplete');
   await assert.rejects(execute('openai-responses', responseDelta()), (error: unknown) => isProtocolError(error) && error.code === 'stream_incomplete');
+});
+
+test('provider completion and partial failure do not wait on a stalled transport cleanup', async () => {
+  for (const success of [true, false]) {
+    const wire = responseDelta() + (success ? completed() : event({ type: 'response.incomplete' }));
+    let cancelled = false, answer = '';
+    const stream = new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode(wire)); },
+      cancel() { cancelled = true; return new Promise<void>(() => {}); },
+    });
+    const request = streamProtocolReply({
+      apiFormat: 'openai-responses', model: 'fixture', baseURL: 'http://localhost',
+      messages: [{ role: 'user', content: 'question' }], onText: (text: string) => { answer += text; },
+      fetch: async () => new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }),
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('stalled on cleanup')), 1000); });
+    try {
+      const finished = Promise.race([request, timeout]);
+      if (success) assert.equal((await finished).usage.totalTokens, 48);
+      else await assert.rejects(finished, { code: 'upstream_stream_error' });
+      assert.equal(answer, '回答');
+      assert.equal(cancelled, true);
+      assert.equal(stream.locked, false);
+    } finally { clearTimeout(timer); }
+  }
 });
 
 test('Responses rejects failed, incomplete and error events without exposing upstream messages in Error.message', async () => {

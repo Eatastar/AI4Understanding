@@ -6,6 +6,25 @@ export function selectionImageReserve(width, height) {
   return 512 + 4 * Math.ceil(width / 32) * Math.ceil(height / 32);
 }
 
+// Text-only envelope checked by the transports, before any image reservation.
+// Keep planning and the Wiki receipt on the same basis as the final guard.
+export function readerTextBody(messages, {connection, outputCap, purpose}) {
+  const {model='', apiFormat, baseURL} = connection ?? {};
+  const common = {model, stream:true};
+  if (!apiFormat || apiFormat==='openai-responses') {
+    return {...common, input:messages, max_output_tokens:outputCap, ...(apiFormat?{store:false}:{})};
+  }
+  if (apiFormat==='anthropic-messages') {
+    const system = messages.filter(m=>m.role==='system').map(m=>({type:'text',text:m.content}));
+    return {...common, ...(system.length?{system}:{}), messages:messages.filter(m=>m.role!=='system'), max_tokens:outputCap};
+  }
+  const host = new URL(baseURL).hostname;
+  const known = host==='api.openai.com' || host==='api.deepseek.com';
+  return {...common, messages,
+    ...(host==='api.openai.com'?{max_completion_tokens:outputCap}:known || purpose==='wiki'?{max_tokens:outputCap}:{}),
+    ...(known?{stream_options:{include_usage:true}}:{})};
+}
+
 // Both the planner and the transport count the actual serialized text. The
 // margin covers role framing. This is a local estimate, not provider usage.
 export function countReaderInput(value) {

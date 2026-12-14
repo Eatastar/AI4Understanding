@@ -1,5 +1,6 @@
 import type Dexie from 'dexie';
 import type { EntityTable } from 'dexie';
+import type { LocalFileLink } from './desktop';
 import type { Workspace } from '../domain/types';
 import { compactRequestCaches, createWorkspace, ImportValidationCache, validateImport } from '../domain/workspace';
 import { contentHash } from '../domain/context-pool';
@@ -9,7 +10,8 @@ import type { CompactHeader, PackedWorkspace, WorkspaceRecord } from '../domain/
 export interface SavedMetadata {
   id: string; workspace?: unknown; kind?: WorkspaceRecord['kind']; data?: Record<string, unknown>; records?: SavedMetadata[];
 }
-export interface SavedDocument { id: string; bytes: Uint8Array }
+// Links are private to this profile. They never enter the portable workspace codec.
+export type SavedDocument = { id: string; bytes: Uint8Array; link?: never } | { id: string; link: LocalFileLink; bytes?: never };
 export const pendingKnowledgeId = 'pending-knowledge-restore';
 export class PendingKnowledgeRestore extends Error {
   constructor(cause?: unknown) { super('备份恢复尚未完成。恢复资料已保存在本机，请重新打开以继续同一次恢复。', { cause }); }
@@ -60,7 +62,7 @@ export class WorkspaceRecordStore {
       if (isHeader(saved.current.workspace)) {
         // Older clients could leave a project selected as the current chat.
         const clean = validateImport(unpackWorkspace({ ...saved.current.workspace, records: saved.rows }), undefined, { repairActiveConversation: true });
-        if (beforeOpen) { try { await beforeOpen(clean); } catch { throw new Error('升级前备份未完成，原记录尚未更改。请重试，或先用旧版导出完整备份。'); } }
+        if (beforeOpen) { try { await beforeOpen(clean); } catch (cause) { throw new Error('升级前备份未完成，原记录尚未更改。请重试，或先用旧版导出完整备份。', { cause }); } }
         this.previous = this.codec.pack(clean); this.revision = saved.current.workspace.revision;
         const compact = compactRequestCaches(clean);
         if (compact !== clean || clean.activeConversationId !== saved.current.workspace.activeConversationId) await this.write(compact, { trusted: true });
@@ -110,7 +112,8 @@ export class WorkspaceRecordStore {
       const removed = [...oldJson.keys()].filter(id => !packed.groups.has(id));
       if (changed.length) await this.database.workspaces.bulkPut(changed);
       if (removed.length) await this.database.workspaces.bulkDelete(removed);
-      for (const file of options.documentWrites || []) await this.database.documents.put({ id: file.id, bytes: new Uint8Array(file.bytes) });
+      for (const file of options.documentWrites || []) await this.database.documents.put(file.link
+        ? { id: file.id, link: file.link } : { id: file.id, bytes: new Uint8Array(file.bytes) });
       if (options.documentDeletes?.length) await this.database.documents.bulkDelete(options.documentDeletes);
       if (options.pendingKnowledge) await this.database.workspaces.add(options.pendingKnowledge);
       await this.database.workspaces.put(marker);

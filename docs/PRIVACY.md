@@ -4,12 +4,16 @@ AI4Understanding 在本机保存阅读资料、聊天、批注、暂存资料、
 
 ## 什么保存在本机
 
-- 导入文件的原始字节、提取文字、聊天、批注、追问、星标、阅读位置、暂存资料和 Wiki 条目及历史。
+- 文件关联或附件副本、提取文字、聊天、批注、追问、星标、阅读位置、暂存资料和 Wiki 条目及历史。
 - 各模型连接的名称、接口地址、模型名与回答偏好。
 - 手动导出的完整备份和桌面自动备份。完整备份可包含原文件和知识库内容，请按个人资料保管。单独导出的 Wiki 或暂存资料不一定包含对应原文件。
 - 桌面版通过系统凭证服务保存模型密钥。系统加密不可用时，连接配置仍可保存，密钥只在本次运行的内存中保留。Linux 的 `basic_text` 回退也按加密不可用处理。
 
 模型配置和凭证独立于聊天数据库，聊天备份不包含模型凭证字段。桌面数据保存在当前系统账户的应用数据目录，与程序目录分开。删除或移动源码和程序文件，不会自动删除个人数据。
+
+桌面版优先关联你明确选取的本地原件。路径经系统加密后仅保存在当前设备，打开时按文件大小和 SHA-256 校验。不会扫描其他目录、修改原件或将关联路径写入导出文件或模型请求。已有副本、完整备份恢复的附件、网络下载的资料，以及无法安全建立关联的文件仍使用内置副本。自动备份默认另存一份经校验的原件，相同内容可跨恢复点共享。在「设置」关闭「自动备份本地原件」后，新恢复点不再保存关联原文件的字节，仍保留文件名、大小、内容指纹、已提取的文字、批注、Wiki 和阅读进度等资料。已有备份不受开关影响。缺少原件及可用备份时，查看原版排版需要重新提供对应文件。
+
+The desktop reader links local files you select when possible. The path is encrypted by the operating system and stays on this device. Each file is checked against its size and SHA-256 digest when opened. The app does not search other folders, modify the original, or include its linked path in exports or model requests. Existing copies, restored attachments, in-app downloads and files that cannot be linked securely remain embedded. By default, automatic backups keep a verified copy shared across recovery points. Turn off **Automatically back up linked originals** in Settings to omit linked file bytes from new recovery points. File names, sizes, hashes, extracted text, annotations, Wiki content and reading positions are still backed up. The switch leaves existing backups intact. If both the original and its backup become unavailable, select the matching file to see the original layout again.
 
 ## 什么时候发送数据
 

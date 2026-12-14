@@ -1,5 +1,21 @@
 # 升级并删除旧版：一步一步操作 / Update and remove the old app
 
+**preview.103 自动备份本地原件**　在工作台打开「菜单 → 设置」，此项默认开启。关闭后，新建的本机恢复点仍包含聊天、批注、Wiki、暂存资料、阅读进度和内置附件。关联的本地文件只记录内容指纹、大小及阅读所需的资料。请保管好原文件。切换设置不会清理已有备份。两类恢复点各自轮换，各保留最近 5 份普通备份和 2 份升级前备份。
+
+**Automatically back up linked originals in preview.103**　Open **Menu → Settings** on the home screen. This option is on by default. Turn it off to keep backing up chats, annotations, Wiki pages, saved cards, reading positions and embedded attachments while omitting the original bytes of linked files. Keep the originals safe. Changing the setting leaves existing backups intact. Each type retains its own five most recent regular backups and two pre-update backups.
+
+「立即备份」遵循此开关。「导出备份」仍会打包原件。列表中标记为「不含关联原件」的恢复点按原样导出，恢复时请使用 .103 或更新版本。若出现提示，请重新选择内容完全相同的原件。新版本可正常读取原有备份。
+
+**Back up now** follows this setting. **Export backup** still includes the original files. Exporting a specific recovery point marked **Linked originals excluded** preserves that omission. Restore it with .103 or later and select the matching originals if prompted. Earlier backups remain readable.
+
+**preview.102 本地文件关联**　旧附件继续使用原有副本。新打开的本地文件优先关联原件。移动或改名后，直接打开新位置的文件，或点阅读页的「重新关联原件」。只有内容完全相同才会接回原批注和 Wiki 引用。修改过的文件单独打开，旧版可从已有备份阅读。请保留原件和备份。
+
+**Linked files in preview.102**　Existing attachments keep their stored copies. New local files are linked when possible. After moving or renaming a file, open it at its new location or choose **Relink original** in the reader. Only an exact match reconnects the annotations and Wiki references. An edited file opens separately. You can still read the original if a backup is available. Keep your originals and backups.
+
+**换电脑或回退**　请在新版中导出完整 JSON。恢复会写入可独立使用的附件副本，无需原路径。添加关联文件后，请继续用 preview.102 或更高版本打开这份资料库。旧版无法直接读取关联记录。如需回退，请将完整备份恢复到单独的空白配置。
+
+**Moving to another computer or rolling back**　Export a full JSON backup from the new app. Restoring it creates self-contained attachments without relying on the original paths. Once you add linked files, use preview.102 or later with this library. Older versions cannot open linked records directly. To roll back, restore the full backup in a separate, empty profile.
+
 **从 preview.96 或更早版本升级**　请在旧版中先导出完整备份，另存一份。preview.97 开始支持在手写笔记上连续追问。preview.96 的校验器无法读取带有这类新追问的记录。需要回退时请保留新版资料，并使用升级前的备份。该备份不包含升级后的新增内容。
 
 **Upgrading from preview.96 or earlier**　Export a full backup in the old app and keep a separate copy. Starting with preview.97, personal notes can have follow-up conversations. The preview.96 validator cannot read notes containing these new follow-ups. For a rollback, keep the newer library intact and use your pre-upgrade backup. It will only contain the work you had saved at that time.

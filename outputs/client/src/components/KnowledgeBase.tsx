@@ -1,5 +1,6 @@
 import { createContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
+import { ConfirmDialog } from './ConfirmDialog';
 import type { ReactNode } from 'react';
 import { ArrowUpRight, Pencil, Trash2, X } from 'lucide-react';
 import type { Annotation } from '../domain/types';
@@ -46,7 +47,7 @@ export function KnowledgeBase({ cards, loading, loadError, recovered, onReload, 
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState('');
   const [limit, setLimit] = useState(40);
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<KnowledgeCard | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -60,7 +61,7 @@ export function KnowledgeBase({ cards, loading, loadError, recovered, onReload, 
     setError('');
     try {
       await onRemove(id);
-      setConfirm(null);
+      setPendingDelete(null);
     } catch {
       setError('删除知识卡片失败，请重试。');
     } finally {
@@ -82,6 +83,12 @@ export function KnowledgeBase({ cards, loading, loadError, recovered, onReload, 
 
   const busy = removing || opening;
   return <KnowledgeDialog title={t('整理卡片管理')} busy={busy} onClose={onClose}>
+    {pendingDelete && <ConfirmDialog title={t('删除这张卡片？')} action={t(removing ? '删除中…' : '删除')}
+      busy={removing} error={error && t(error)} onCancel={() => { setPendingDelete(null); setError(''); }}
+      onConfirm={() => void remove(pendingDelete.id)}>
+      <strong dir="auto">{pendingDelete.title}</strong>
+      <p>{t('原始资料会保留。此操作无法撤销。')}</p>
+    </ConfirmDialog>}
     <div className="knowledge-dialog-body">
       <div className="knowledge-filters">
         <input data-knowledge-focus type="search" aria-label={t('搜索标题、正文或标签')} placeholder={t('搜索标题、正文或标签')} value={query} onChange={event => { setQuery(event.target.value); setLimit(40); }} />
@@ -93,7 +100,7 @@ export function KnowledgeBase({ cards, loading, loadError, recovered, onReload, 
       {loading && <p className="knowledge-status" role="status">{t('正在读取知识库…')}</p>}
       {loadError && <div className="knowledge-feedback"><p role="alert">{t('无法读取知识库，请重试。')}</p><button type="button" className="secondary-button" disabled={loading} onClick={onReload}>{t('重试')}</button></div>}
       {recovered && <p className="knowledge-status" role="status">{t('已从上一份备份读取知识卡片。')}</p>}
-      {error && <p className="knowledge-error" role="alert">{t(error)}</p>}
+      {!pendingDelete && error && <p className="knowledge-error" role="alert">{t(error)}</p>}
       {!loading && !loadError && !matches.length && <p className="knowledge-status">{t(cards.length ? '没有匹配的知识卡片。' : '还没有知识卡片，可从 AI 回答收藏。')}</p>}
       <ul className="knowledge-card-list">
         {matches.slice(0, limit).map(card => <li className="knowledge-card" key={card.id}>
@@ -102,16 +109,10 @@ export function KnowledgeBase({ cards, loading, loadError, recovered, onReload, 
           {!!card.tags.length && <ul className="knowledge-tags">{card.tags.map(value => <li key={value}>{value}</li>)}</ul>}
           {card.source && <p className="knowledge-source-label" title={knowledgeSourceLabel(card.source)}>{knowledgeSourceLabel(card.source)}</p>}
           <div className="knowledge-card-actions">
-            {confirm === card.id ? <>
-              <span>{t('删除这张卡片？')}</span>
-              <button type="button" className="secondary-button" {...confirmShortcut} disabled={removing} onClick={() => { void remove(card.id); }}>{t('删除')}</button>
-              <button type="button" className="secondary-button" disabled={removing} onClick={() => setConfirm(null)}>{t('取消')}</button>
-            </> : <>
               {card.content.length > 1600 && <button type="button" className="secondary-button" aria-expanded={expanded === card.id} onClick={() => setExpanded(previous => previous === card.id ? null : card.id)}>{t(expanded === card.id ? '收起正文' : '查看正文')}</button>}
               {card.source && <button type="button" className="secondary-button" disabled={busy} onClick={() => { void openSource(card.source!); }}><ArrowUpRight size={14} />{t('打开出处')}</button>}
               <button type="button" className="secondary-button" disabled={loading || loadError || busy} onClick={() => onEdit(card)}><Pencil size={14} />{t('编辑')}</button>
-              <button type="button" className="secondary-button" disabled={loading || loadError || busy} onClick={() => setConfirm(card.id)}><Trash2 size={14} />{t('删除')}</button>
-            </>}
+              <button type="button" className="secondary-button" disabled={loading || loadError || busy} onClick={() => { setError(''); setPendingDelete(card); }}><Trash2 size={14} />{t('删除')}</button>
           </div>
         </li>)}
       </ul>

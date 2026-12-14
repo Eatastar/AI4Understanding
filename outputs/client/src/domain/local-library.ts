@@ -63,20 +63,21 @@ const checkCancelled = (signal?: AbortSignal) => { if (signal?.aborted) throw ne
 /** Only equal-sized candidates need their original bytes read. Names and PDF
  * extracted text never establish identity, and no original data is deleted. */
 export class LocalDocumentIndex {
+  constructor(private readHash?: (id: string, size: number) => Promise<string | null>) {}
   private hashes = new Map<string, { source: DocumentAttachment; value: Promise<string | null> }>();
   clear() { this.hashes.clear(); }
-  remember(document: DocumentAttachment, bytes: Uint8Array) {
+  remember(document: DocumentAttachment, bytes: Uint8Array, hash = fileContentHash(bytes)) {
     if (bytes.length !== document.size) throw Error('File size differs from metadata');
-    this.hashes.set(document.id, { source: document, value: Promise.resolve(fileContentHash(bytes)) });
+    this.hashes.set(document.id, { source: document, value: Promise.resolve(hash) });
   }
   fingerprint(document: DocumentAttachment, read: DocumentBytesReader) {
     const cached = this.hashes.get(document.id);
     if (cached?.source === document) return cached.value;
-    const value = read(document.id).then(bytes => bytes?.length === document.size ? fileContentHash(bytes) : null).catch(() => null);
+    const value = (this.readHash ? this.readHash(document.id, document.size)
+      : read(document.id).then(bytes => bytes?.length === document.size ? fileContentHash(bytes) : null)).catch(() => null);
     this.hashes.set(document.id, { source: document, value }); return value;
   }
-  async find(bytes: Uint8Array, kind: DocumentAttachment['kind'], refs: LocalDocumentReference[], read: DocumentBytesReader, signal?: AbortSignal) {
-    const expected = fileContentHash(bytes);
+  async find(bytes: Uint8Array, kind: DocumentAttachment['kind'], refs: LocalDocumentReference[], read: DocumentBytesReader, signal?: AbortSignal, expected = fileContentHash(bytes)) {
     for (const ref of refs) {
       checkCancelled(signal);
       if (ref.document.kind === kind && ref.document.size === bytes.length && await this.fingerprint(ref.document, read) === expected) { checkCancelled(signal); return ref; }

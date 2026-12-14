@@ -1,8 +1,14 @@
 import type { KnowledgeDraft, KnowledgeImport, KnowledgeLibrary } from '../domain/knowledge';
 import type { WikiRepository } from '../knowledge/wiki-types';
 
-export interface LocalBackup { id: string; createdAt: number; size: number; baseline?: boolean; sharedAttachments?: boolean }
+export interface LocalBackup { id: string; createdAt: number; size: number; baseline?: boolean; sharedAttachments?: boolean; linkedOriginals?: boolean }
+export interface LocalFileLink { token: string; hash: string; size: number }
+export interface DocumentRead { bytes?: Uint8Array; issue?: 'changed' | 'missing' }
 export interface DesktopBridge {
+  localFiles?: {
+    bind: (file: File, hash: string) => Promise<string | null>;
+    read: (link: LocalFileLink) => Promise<DocumentRead>;
+  };
   wiki?: WikiRepository;
   captureEbookSelection?: (rect: { x: number; y: number; width: number; height: number }) => Promise<string>;
   setLocale?: (locale: import('../i18n/locale').Locale) => void;
@@ -22,6 +28,8 @@ export interface DesktopBridge {
     remove?: (id: string) => Promise<{ cleanupPending: boolean }>;
     begin?: (input: { metadata: string; files: { documentId: string; size: number }[]; baseline?: boolean; upgrade?: boolean }) => Promise<string>;
     append?: (input: { id: string; index: number; bytes: Uint8Array }) => Promise<void>;
+    reuse?: (input: { id: string; index: number; hash: string }) => Promise<boolean>;
+    reference?: (input: { id: string; index: number; hash: string }) => Promise<void>;
     finish?: (id: string) => Promise<LocalBackup>;
     abort?: (id?: string) => Promise<void>;
     upgradeNeeded?: () => Promise<boolean>;

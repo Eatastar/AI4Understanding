@@ -128,6 +128,14 @@ button svg { flex-shrink: 0; }
 .sidebar-settings { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 11px; width: 100%; text-align: left; font-size: 12px; color: var(--ls-text); border-radius: 6px; }
 .sidebar-settings:hover { background: var(--ls-hover); }
 .app-settings-dialog { width: min(480px, calc(100vw - 32px)); }
+.original-backup-setting { margin-top: 20px; }
+.original-backup-setting label { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 13px; cursor: pointer; }
+.original-backup-setting input[role=switch] { appearance: none; display: grid; align-items: center; flex: none; width: 36px; height: 21px; margin: 0; padding: 3px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--ls-ink) 46%, var(--ls-panel)); cursor: pointer; }
+.original-backup-setting input[role=switch]::before { content: ''; width: 15px; height: 15px; border-radius: 50%; background: var(--ls-panel); }
+.original-backup-setting input[role=switch]:checked { background: var(--ls-accent); }
+.original-backup-setting input[role=switch]:checked::before { justify-self: end; background: var(--ls-on-accent); }
+.original-backup-setting input[role=switch]:focus-visible { outline: 2px solid var(--ls-focus); outline-offset: 3px; }
+.original-backup-setting p { margin: 6px 0 0; font-size: 12px; }
 .app-shortcuts { border-top: 1px solid var(--ls-border); margin-top: 24px; padding-top: 18px; }
 .app-shortcuts h3 { font-size: 12px; font-weight: 600; margin: 0 0 15px; }
 .app-shortcuts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; }
@@ -160,7 +168,6 @@ button svg { flex-shrink: 0; }
 .recovery-entry-actions { display: flex; align-items: center; flex-wrap: wrap; max-width: 100%; gap: 8px; }
 .recovery-entry-actions .backup-delete-button { color: var(--ls-danger); }
 .recovery-entry-actions .secondary-button { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.backup-delete-confirmation { font-size: 13px; overflow-wrap: anywhere; }
 .recovery-message { color: var(--ls-text); font-size: 12px; line-height: 1.8; }
 .recovery-footer { font-size: 10px; color: var(--ls-muted); margin-top: 18px; }
 .closing-overlay { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--ls-paper) 91%, transparent); color: var(--ls-ink); font-size: 16px; }
@@ -233,6 +240,12 @@ button svg { flex-shrink: 0; }
 /* Keep temporary notices clear of the visible chat input, including its file buttons. */
 .conversation-pane:not([hidden]) .composer-area { anchor-name: --chat-input; }
 .toast { bottom: min(65dvh, anchor(--chat-input top, 24px)); }
+/* Keep restore and save notices off the follow-up composer and its action bar. */
+body:has(.annotation-windows-layer) .toast {
+  inset: 64px auto auto; inset-inline-end: 16px; transform: none; max-width: min(90vw, 440px);
+  pointer-events: none;
+}
+body:has(.annotation-windows-layer) .toast button { pointer-events: auto; }
 @media (forced-colors: active) {
   :is(.inquiry-search-form, .main-composer, .wiki-ai-composer, .wiki-search):focus-within { outline: 2px solid Highlight; }
 }
@@ -329,8 +342,6 @@ button svg { flex-shrink: 0; }
 .profile-picker-actions .icon-button { width: 28px; height: 28px; }
 .profile-selection-status { margin: 7px 0 0; color: var(--ls-muted); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
 .profile-selection-status > span { display: block; }
-.profile-delete-confirm { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 5px 2px; border-top: 1px solid var(--ls-border); color: var(--ls-danger); font-size: 10px; line-height: 1.7; }
-.profile-delete-confirm > div { display: flex; flex-shrink: 0; }
 .profile-demo-button { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; border: 0; border-radius: 6px; background: transparent; margin-top: 8px; padding: 7px 10px; color: var(--ls-muted); font-size: 11px; }
 .profile-demo-button:hover { background: var(--ls-surface); }
 .profile-demo-button > span { color: var(--ls-muted); font-size: 10px; margin-left: 3px; }
@@ -453,7 +464,6 @@ button svg { flex-shrink: 0; }
   .profile-settings-dialog { padding: 22px 18px; }
   .connection-templates { gap: 6px; }
   .connection-template { min-width: calc(50% - 3px); flex-basis: calc(50% - 3px); }
-  .profile-delete-confirm { align-items: flex-start; }
   .profile-dialog-footer { gap: 8px; }
   .profile-dialog-footer > span { max-width: 90px; line-height: 1.7; }
   .profile-dialog-footer .primary-button { padding: 10px 12px; }
@@ -467,16 +477,12 @@ button svg { flex-shrink: 0; }
 .trash-entry-text { flex: 1; min-width: 160px; overflow: hidden; }
 .trash-entry-text strong { display: block; font-size: 12px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trash-entry-text span { display: block; font-size: 10px; color: var(--ls-muted); margin-top: 6px; overflow-wrap: anywhere; }
-.trash-entry-actions, .trash-confirm-actions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; max-width: 100%; }
+.trash-entry-actions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; max-width: 100%; }
 .trash-delete-button { display: inline-flex; align-items: center; gap: 5px; background: transparent; border: 0; color: var(--ls-danger); font: inherit; font-size: 11px; padding: 8px 3px; cursor: pointer; }
 .trash-delete-button:disabled { opacity: .45; }
 .danger-button { display: inline-flex; align-items: center; gap: 6px; background: var(--ls-danger); border: 1px solid var(--ls-danger); color: var(--ls-paper); border-radius: 8px; font: inherit; font-size: 12px; padding: 10px 14px; cursor: pointer; }
 .danger-button:disabled { opacity: .5; }
-.trash-confirmation h3 { font-size: 16px; font-weight: 550; margin: 22px 0 12px; }
-.trash-confirmation p { font-size: 12px; line-height: 1.9; }
-.trash-confirm-label { padding: 12px 14px; border-radius: 8px; background: var(--ls-surface); overflow-wrap: anywhere; }
 .trash-backup-note { color: var(--ls-muted); }
-.trash-confirm-actions { justify-content: flex-end; margin-top: 24px; }
 .backup-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; font-size: 12px; margin-top: 20px; }
 .backup-scope > span:first-child { flex: 0 0 auto; }
 .backup-scope .backup-scope-select { flex: 0 1 260px; width: 260px; max-width: 100%; }
@@ -514,5 +520,4 @@ html[dir=rtl] .reader-navigation { direction: rtl; }
 :lang(en) .reader-setting-row { gap: 10px; }
 :lang(en) .reader-setting-row > span { flex: 0 0 55px; }
 :lang(en) .document-view-switch button { white-space: normal; line-height: 1.4; }
-:lang(en) .reader-note-filters { grid-template-columns: 1fr; }
 :lang(en) .connection-templates { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }

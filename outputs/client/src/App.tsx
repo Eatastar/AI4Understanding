@@ -14,7 +14,8 @@ import { isEbookKind } from './domain/types';
 import type { Annotation, AnnotationReference, ChatMessage, ChatTextReference, Conversation, DocumentAttachment, InputMessage, MessageVersion, ModelSettings, ProfileInput, Workspace } from './domain/types';
 import { activeVersion, addAssistantVersion, completeAnnotation, createAssistantMessage, createConversation, createSiblingAnnotation, createUserMessage, deleteAnnotation, restoreAnnotation, deleteConversation, restoreConversation, deleteProjects, restoreProject, prepareAnnotationRequest, updateAnnotationCopy, saveNoteAnnotation, makeId } from './domain/workspace';
 import { snapshotKnowledge } from './adapters/knowledge-backup';
-import { parseBackupData, exportWorkspaceBlob, restoreKnowledge, getDocumentBytes } from './adapters/storage';
+import { parseBackupData, exportWorkspaceBlob, restoreKnowledge, getDocumentBytes, prepareDocument, reconnectDocument, hasLinkedOriginals } from './adapters/storage';
+import { includeLinkedOriginals } from './adapters/backup-reading';
 import { deleteProfile, getSettings, saveProfile, selectProfile, streamReply } from './adapters/model';
 import { AnnotatedAnswer } from './components/AnnotatedAnswer';
 import { SettingsDialog } from './components/SettingsDialog';
@@ -23,6 +24,7 @@ import { useWorkspace } from './hooks/useWorkspace';
 import { useChatPosition } from './hooks/useChatPosition';
 import { pruneChatPositions } from './adapters/chat-position';
 import { DocumentReader, type ReaderPageJump } from './components/DocumentReader';
+import { FileNotice } from './components/ReaderFileLink';
 import { SPLIT_READER_PANEL_ID, SplitDocumentTabs, WorkspaceSplit } from './components/WorkspaceSplit';
 import { RecoveryDialog } from './components/RecoveryDialog';
 import { desktop } from './adapters/desktop';
@@ -48,7 +50,7 @@ import { loadDocumentContextMode, saveDocumentContextMode } from './adapters/doc
 import type { DocumentContextMode } from './domain/document-context';
 import { freezeContext } from './domain/context-pool';
 import { useLocalLibrary } from './hooks/useLocalLibrary';
-import { conversationFileGroups, fileAnnotationCounter, localDocumentReferences, preferProjectFiles, projectFileAnnotations } from './domain/local-library';
+import { conversationFileGroups, fileAnnotationCounter, fileContentHash, localDocumentReferences, preferProjectFiles, projectFileAnnotations } from './domain/local-library';
 import type { LocalDocumentGroup, LocalDocumentReference } from './domain/local-library';
 import { loadReaderSession, saveReaderSession } from './adapters/reader-session';
 import { changeAnnotationColor } from './domain/highlight-colors';
@@ -61,6 +63,7 @@ import { ChatTurnNavigation } from './components/ChatTurnNavigation';
 import { WikiMaterialPicker } from './knowledge/WikiMaterialPicker';
 import { ChatAnnotationPicker, ChatAnnotationReferences, DeleteChatTurnDialog } from './components/ChatAnnotations';
 import { confirmationScope, confirmShortcut, useConfirmationShortcut } from './hooks/confirmation-shortcut';
+import { useConfirmation } from './components/ConfirmDialog';
 import { NativeSelect } from './components/NativeSelect';
 import { ChatQuestionText, ChatTextReferencePreview, ChatTextReferenceProvider } from './components/ChatTextReference';
 import { captureChatTextReference, hasChatTextSource, type ChatTextSelection } from './domain/chat-text-reference';
@@ -118,9 +121,10 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : t("操作未�
 
 export default function App() {
   useConfirmationShortcut();
+  const [confirmAction, confirmation] = useConfirmation();
   const locale = useLocale();
   useEffect(() => { document.documentElement.lang = locale; document.documentElement.dir = localeDirection(locale); document.title = __APP_NAME__; desktop()?.setLocale?.(locale); }, [locale]);
-  const { workspace, current, update, saveStatus, loadError, flush, checkpoint, invalidateCheckpoint, recover, mergeBackup, holdPendingRestore, pendingRestore, purge, removeChatTurns, commitFileChanges, backupWarning, lastBackup } = useWorkspace();
+  const { workspace, current, update, saveStatus, loadError, blockedFile, flush, checkpoint, invalidateCheckpoint, recover, mergeBackup, holdPendingRestore, pendingRestore, purge, removeChatTurns, commitFileChanges, backupWarning, lastBackup } = useWorkspace();
   const knowledge = useKnowledgeBase();
   useEffect(() => { invalidateCheckpoint(); }, [knowledge.cards, invalidateCheckpoint]);
   const wikiRepository = desktop()?.wiki;
@@ -154,7 +158,8 @@ export default function App() {
   const closingRef = useRef(false);
   const closeAttempt = useRef(0);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const [apiSetupOpen, setApiSetupOpen] = useState(false);
+  const [setupHintEnabled, setSetupHintEnabled] = useState(false);
+  const showSetupHint = useMemo(() => setupHintEnabled && shouldRemindAboutApi(settings), [setupHintEnabled, settings]);
   const [webSearchOpen, setWebSearchOpen] = useState(false);
   const [inquiryRun, setInquiryRun] = useState<ProjectInquiryRun>();
   const inquiryRequest = useRef<AbortController | null>(null);
@@ -212,6 +217,7 @@ export default function App() {
   }, [openedWindows]);
   const [subAnnotationStreams] = useState(() => new SubAnnotationStreams());
   const lastOpenedSlots = useRef(new Map<string, string>());
+  const followUpDrafts = useRef(new Map<string, string>());
   const closeAnnotationWindows = useCallback((ids: readonly string[]) => {
     if (!ids.length) return;
     dispatchWindow({ type: 'close', ids });
@@ -280,7 +286,7 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     getSettings().then(value => {
-      if (mounted) { setSettings(value); setApiSetupOpen(shouldRemindAboutApi(value)); }
+      if (mounted) { setSettings(value); setSetupHintEnabled(true); }
     }).catch(() => { if (mounted) notify('模型服务暂未连接，请重新启动客户端。'); });
     return () => { mounted = false; };
   }, [notify]);
@@ -1255,7 +1261,7 @@ export default function App() {
   function editAnnotation(conversationId: string, id: string, patch: Partial<Annotation>) {
     try {
       mutateConversation(conversationId, c => {
-        const annotation = c.annotations.find(a => a.id === id);
+        const annotation = c.annotations.find(a => a.id === id && a.deletedAt === undefined);
         if (!annotation) return c;
         if (patch.color !== undefined) return changeAnnotationColor(c, id, patch.color);
         if (isAnnotationGenerating(annotation)) return c;
@@ -1270,16 +1276,35 @@ export default function App() {
       });
     } catch (e) { notify(errorText(e)); }
   }
-  function removeAnnotation(conversationId: string, id: string) {
-    if (annotationRequests.current.has(id)) { notify('请等批注回答完成后再删除。'); return; }
+  function activeAnnotation(conversationId: string, id: string) {
+    if (!current.current || closingRef.current || fileOperation.current) return;
+    const owner = findConversation(current.current, conversationId);
+    if (owner?.deletedAt !== undefined) return;
+    return owner?.annotations.find(item => item.id === id && item.deletedAt === undefined);
+  }
+  function confirmRemoval(title: string, message: string, descendants: number, turns: number) {
+    return confirmAction({ title, action: t('删除'), children: <>
+      <p>{message}</p>
+      {(descendants > 0 || turns > 0) && <p><strong>{t('同时移除')}</strong>{' '}
+        {[descendants > 0 && t('{0} 条子批注', [descendants]), turns > 0 && t('{0} 轮追问', [turns])].filter(Boolean).join(' · ')}
+      </p>}
+    </> });
+  }
+  async function removeAnnotation(conversationId: string, id: string) {
     try {
       const owner = current.current && findConversation(current.current, conversationId);
-      const removed = owner?.annotations.find(annotation => annotation.id === id);
-      if (!removed) return;
+      const removed = activeAnnotation(conversationId, id);
+      if (!owner || !removed) return;
       const children = removed.subAnnotations ?? [];
+      if (isAnnotationGenerating(removed) || [removed, ...children].some(node => annotationRequests.current.has(node.id))) {
+        notify('请等批注回答完成后再删除。'); return;
+      }
       const turns = [removed,...children].reduce((n, node) => n + (node.followUps?.filter(turn => !turn.removed).length ?? 0), 0);
-      if (!window.confirm(t('删除整条批注及其原文标记？同时移除 {0} 条子批注和 {1} 轮追问。', [children.length,turns]))) return;
-      const neighbor = owner && removed && adjacentAnnotationSlot(owner.annotations, removed);
+      const neighbor = adjacentAnnotationSlot(owner.annotations, removed);
+      if (!await confirmRemoval(neighbor ? t('删除当前编号批注？') : t('删除这条批注？'),
+        neighbor ? t('其他编号的批注和原文高亮会保留。可从回收站恢复。') : t('原文标记会一并移除，可从回收站恢复。'),
+        children.length, turns)) return;
+      if (activeAnnotation(conversationId, id) !== removed) return;
       mutateConversation(conversationId, c => deleteAnnotation(c, id));
       if (removed?.subAnnotations?.length) subAnnotationStreams.stopNodes(id, new Set(removed.subAnnotations.map(child => child.id)));
       if (removed?.figure) figureCache.delete(figureSourceKey(removed.figure));
@@ -1403,24 +1428,33 @@ export default function App() {
       return true;
     } catch (error) { notify(errorText(error)); return false; }
   }
-  function deleteAnnotationChild(annotation: Annotation, childId: string) {
-    if (fileOperation.current || closingRef.current) return;
-    const owner = current.current && findConversation(current.current, annotation.conversationId);
-    const children = owner?.annotations.find(item => item.id === annotation.id)?.subAnnotations ?? [];
+  async function deleteAnnotationChild(annotation: Annotation, childId: string) {
+    const parent = activeAnnotation(annotation.conversationId, annotation.id);
+    if (!parent) return;
+    const children = parent.subAnnotations ?? [];
     const child = children.find(item => item.id === childId);
-    if (!owner || !child) return;
+    if (!child) return;
     const removed = subAnnotationSubtree(children, childId);
+    if (children.some(node => removed.has(node.id) && (node.request?.status === 'generating' || annotationRequests.current.has(node.id)))) {
+      notify('请等批注回答完成后再删除。'); return;
+    }
     const turns = children.filter(node => removed.has(node.id)).reduce((n,node) => n + (node.followUps?.filter(turn => !turn.removed).length ?? 0),0);
-    if (!window.confirm(t('删除这条子批注及其标记？同时移除 {0} 条下级批注和 {1} 轮追问。', [removed.size-1,turns]))) return;
+    if (!await confirmRemoval(t('删除这条子批注？'), t('上级回答中的对应标记也会移除。此操作无法撤销。'), removed.size - 1, turns)) return;
+    if (activeAnnotation(annotation.conversationId, annotation.id) !== parent) return;
     try {
-      mutateConversation(owner.id, c => deleteSubAnnotation(c, annotation.id, childId));
+      mutateConversation(annotation.conversationId, c => deleteSubAnnotation(c, annotation.id, childId));
       subAnnotationStreams.stopNodes(annotation.id, removed);
       dispatchWindow({ type: 'close', ids: [childId] });
     } catch (error) { notify(errorText(error)); }
   }
-  function removeExchange(annotation: Annotation, childId?: string, followUpId?: string) {
-    if (closingRef.current || fileOperation.current || annotationRequests.current.has(childId ?? annotation.id)) return;
-    if (!window.confirm(t('只删除这条问答？原文标记、子批注及其他追问都会保留。依赖此回答的内容仍绑定原版本。'))) return;
+  async function removeExchange(annotation: Annotation, childId?: string, followUpId?: string) {
+    const parent = activeAnnotation(annotation.conversationId, annotation.id);
+    if (!parent || annotationRequests.current.has(childId ?? annotation.id)) return;
+    if (!await confirmAction({
+      title: followUpId ? t('删除这轮追问？') : t('只删除这条问答？'),
+      action: t('删除'), children: t('保留原文标记、子批注和其他追问。相关内容仍关联原回答版本。'),
+    })) return;
+    if (activeAnnotation(annotation.conversationId, annotation.id) !== parent) return;
     try { mutateConversation(annotation.conversationId, c => removeAnnotationExchange(c,{annotationId:annotation.id,childId,followUpId})); }
     catch (error) { notify(errorText(error)); }
   }
@@ -1530,7 +1564,7 @@ export default function App() {
       await knowledge.reload(); library.refresh();
       clearReaderDocument(); setProjectPreviews(new Map()); setSidebarOpen(false);
       if (view.kind !== 'home') setView({ kind: 'workspace', pane: { kind: 'chat', conversationId: merged.activeConversationId } });
-      notify('已导入为新对话，附件和原有记录完整保留。');
+      notify(hasLinkedOriginals(data) ? '记录已恢复。查看原文时如有提示，请重新关联原件。' : '已导入为新对话，附件和原有记录完整保留。');
     } catch (e) { if (!holdPendingRestore(e)) notify(errorText(e)); }
     finally { if (fileInput.current) fileInput.current.value = ''; fileOperation.current = false; setFileBusy(false); }
   }
@@ -1625,11 +1659,14 @@ export default function App() {
       const references = localDocumentReferences(snapshot);
       const candidates = targetProject ? projectDocuments(targetProject, projectThreads(snapshot.conversations, targetProject.id))
         : paper ? references.filter(ref => ref.conversationId === conversation.id) : preferProjectFiles(snapshot, references);
-      const existing = await library.index.find(bytes, kind, candidates, getDocumentBytes, controller.signal);
+      const hash = fileContentHash(bytes);
+      const existing = await library.index.find(bytes, kind, candidates, getDocumentBytes, controller.signal, hash);
       if (existing && !paper) {
+        const relink = downloading ? 'embedded' : await reconnectDocument(existing.document.id, file);
+        controller.signal.throwIfAborted();
         if (target?.sourceId) updateInquiry(target.projectId, inquiry => attachSourceDocument(inquiry, target.sourceId, existing.document.id));
         if (!target?.stayOnOverview) openReaderReference(existing, mode, returnPane);
-        notify(target?.stayOnOverview ? '已有文献已关联到项目。' : '已打开本机已有的文件，批注可以继续使用。'); return;
+        notify(relink === 'failed' ? '未能关联原文件，原有记录已保留。' : target?.stayOnOverview ? '已有文献已关联到项目。' : '已打开本机已有的文件，批注可以继续使用。'); return;
       }
       if (!existing && targetProject && (targetProject.documents?.length || 0) >= 10) throw Error(t('每个项目最多包含 10 份文件。'));
       const parsed = existing ? undefined : await parseDocumentFile(file, { bytes, signal: controller.signal, onProgress: (page, total) => setFileProgress({ page, total }) });
@@ -1648,7 +1685,7 @@ export default function App() {
             inquiry: attachSourceDocument(c.inquiry || {}, saved.sourceId, document.id),
           }));
         }, parsed ? { id: document.id, bytes: parsed.bytes } : undefined);
-        if (parsed) library.index.remember(document, parsed.bytes);
+        if (parsed) library.index.remember(document, parsed.bytes, hash);
         setProjectPreviews(previous => moveProjectPreview(previous, paper.conversationId, projectId));
         setExpandedProjects(previous => new Set([...previous, projectId]));
         openReaderReference(existing ?? { conversationId: projectId, document }, 'focused', { kind: 'chat', conversationId: paper.conversationId });
@@ -1656,6 +1693,8 @@ export default function App() {
         return;
       }
       if (!parsed) return;
+      const saved = await prepareDocument(parsed.document.id, parsed.bytes, downloading ? undefined : file, hash);
+      controller.signal.throwIfAborted();
       const project = targetProject ?? createFileProject(parsed.document);
       await commitFileChanges(w => {
         if (!targetProject) return { ...w, conversations: [project, ...w.conversations] };
@@ -1664,8 +1703,10 @@ export default function App() {
           ...c, documents: [...(c.documents || []), parsed.document], updatedAt: Date.now(),
           ...(target?.sourceId ? { inquiry: attachSourceDocument(c.inquiry || {}, target.sourceId, parsed.document.id) } : {}),
         }));
-      }, { id: parsed.document.id, bytes: parsed.bytes });
-      library.index.remember(parsed.document, parsed.bytes);
+      }, saved);
+      library.index.remember(parsed.document, parsed.bytes, hash);
+      // Protect a new link promptly, without delaying the first page or waiting for exit.
+      if (saved.link) void checkpoint(includeLinkedOriginals() ? { newAttachment: { id: saved.id, hash, bytes } } : {}).catch(() => {});
       if (target?.stayOnOverview) notify('文献已添加到项目。');
       else openReaderReference({ conversationId: project.id, document: parsed.document }, mode, returnPane);
     } catch (e) { notify(controller.signal.aborted ? '已取消打开文件。' : errorText(e)); }
@@ -1681,7 +1722,7 @@ export default function App() {
       else await mergeBackup(data);
       await knowledge.reload(); setTrashVersion(v=>v+1); library.refresh(); clearReaderDocument(); setProjectPreviews(new Map()); setSidebarOpen(false);
       if (view.kind !== 'home' && current.current) setView({ kind: 'workspace', pane: { kind: 'chat', conversationId: current.current.activeConversationId } });
-      notify('备份已恢复，附件和批注可以继续使用。');
+      notify(hasLinkedOriginals(data) ? '记录已恢复。查看原文时如有提示，请重新关联原件。' : '备份已恢复，附件和批注可以继续使用。');
     } catch (error) {
       if (holdPendingRestore(error)) setRecoveryOpen(false);
       throw error;
@@ -1732,7 +1773,12 @@ export default function App() {
   const recoveryDialog = recoveryOpen && <RecoveryDialog recovery={Boolean(loadError)} onClose={() => setRecoveryOpen(false)} onRestore={restoreBackup} onCreate={() => checkpoint({ force: true })} onDeleted={invalidateCheckpoint}
     onExport={workspace ? (legacy, currentOnly) => downloadBackup(currentOnly ? current.current?.activeConversationId : undefined, legacy, true) : undefined}
     onExportKnowledge={knowledge.available ? downloadKnowledge : undefined} />;
-  if (loadError || !workspace || !active) return <div className="loading-screen"><BrandLogo size={78} /><h1>{__APP_NAME__}</h1><p>{t(loadError || t("正在打开你的阅读空间…"))}</p>{loadError && <div className="recovery-toolbar">{!pendingRestore && <button onClick={() => setRecoveryOpen(true)} className="primary-button">{t("从备份恢复")}</button>}<button onClick={() => location.reload()} className="secondary-button">{t("重新打开")}</button></div>}{!pendingRestore && recoveryDialog}</div>;
+  if (loadError || !workspace || !active) return <div className="loading-screen">
+    <BrandLogo size={78} /><h1>{__APP_NAME__}</h1><p>{t(loadError || t("正在打开你的阅读空间…"))}</p>
+    {blockedFile && <FileNotice source={blockedFile} startup />}
+    {loadError && <div className="recovery-toolbar">{!pendingRestore && <button onClick={() => setRecoveryOpen(true)} className="primary-button">{t("从备份恢复")}</button>}<button onClick={() => location.reload()} className="secondary-button">{t("重新打开")}</button></div>}
+    {!pendingRestore && recoveryDialog}
+  </div>;
   const trashDialog = trashOpen && <TrashDialog wiki={wikiBin} wikiError={wikiBinError} workspace={workspace} busy={fileBusy || mainBusyId !== null || annotationRequests.current.size > 0} onClose={() => setTrashOpen(false)} onPurge={purgeTrash} onRestore={restoreTrash} />;
   const wikiSurface=(wikiOpen || wikiEditing) && wikiRepository && <div hidden={!wikiOpen} inert={!wikiOpen}>
     <Suspense fallback={<div className="loading-screen"><BrandLogo size={66} /><p>{t('正在打开个人知识库…')}</p></div>}>
@@ -1747,7 +1793,7 @@ export default function App() {
   const summarySource = summaryDialog && findConversation(workspace, summaryDialog.conversationId);
   const collectionNote = collectionDialog && findConversation(workspace, collectionDialog.ownerId)?.annotations.find(annotation => annotation.id === collectionDialog.annotationId);
   const draftProject = knowledgeDraft?.projectId ? findConversation(workspace, knowledgeDraft.projectId) : undefined;
-  const shortcutsActive = !closing && !fileBusy && !turnBusy && !drawerVisible && !appearanceOpen && !settingsOpen && !apiSetupOpen && !webSearchOpen && !appSettingsOpen && !recoveryOpen && !trashOpen && !summaryDialog && !projectDialog && !organizeProjectsOpen && !collectionDialog && !knowledgeOpen && !knowledgeDraft;
+  const shortcutsActive = !closing && !fileBusy && !turnBusy && !drawerVisible && !appearanceOpen && !settingsOpen && !webSearchOpen && !appSettingsOpen && !recoveryOpen && !trashOpen && !summaryDialog && !projectDialog && !organizeProjectsOpen && !collectionDialog && !knowledgeOpen && !knowledgeDraft;
   const modelLabel = settings.mode === 'demo' ? t("演示模式") : settings.model || t("连接模型");
   const workspaceBusy = closing || fileBusy || turnBusy || mainBusyId !== null || annotationRequests.current.size > 0;
   const searchBusy = Boolean(inquiryRun?.step);
@@ -1816,6 +1862,7 @@ export default function App() {
       try {mutateConversation(a.conversationId,c=>setBranchFeedback(c,a.id,id,feedback));} catch(error){notify(errorText(error));}
     },
     addSlot: addAnnotationSlot, lastOpenedSlot: id => lastOpenedSlots.current.get(id),
+    followUpDrafts: followUpDrafts.current,
     editChild: editAnnotationChild, saveChildNote: saveAnnotationChildNote, deleteChild: deleteAnnotationChild, removeExchange, askInAnnotation,
     anchors: annotationAnchors, childWindows, windowOrder, dispatchWindow, hoveredChild, setHoveredChild, streams: subAnnotationStreams,
   }}><KnowledgeCardActions.Provider value={knowledge.available ? saveAnnotationToKnowledge : null}><AnnotationChatActions.Provider value={{ openTurn: openSourceTurn, collect: readerProject || chatVisible && activeProject ? openCollection : undefined }}><ChatTextReferenceProvider value={{ enabled: shortcutsActive, quote: quoteText }}><TranslationProvider settings={settings} scope={`${active.id}:${openDocument?.id || 'chat'}:${view.kind}:${pane?.kind || ''}`} enabled={shortcutsActive} onSaveProfile={storeTranslationProfile} onDeleteProfile={removeProfile} onNotify={notify}><div className={'app-shell reader-primary' + (readerFocused ? ' reader-focused' : '')}>
@@ -1869,6 +1916,7 @@ export default function App() {
         </div>
       </header>}
       {view.kind === 'home' && <ReaderHome menu={homeMenu} onAppearance={() => setAppearanceOpen(true)} settings={settings} onChooseModel={changeModel} onWiki={wikiRepository ? openWiki : undefined}
+        setupHint={showSetupHint && <ApiSetupPrompt busy={workspaceBusy || modelSwitchBusy} onClose={() => setSetupHintEnabled(false)} onConfigure={openModels} />}
         recent={library.recent} onSetRecentHidden={(selection, hide) => { if (!library.setRecentHidden(selection, hide)) notify(t('阅读列表整理仅在本次有效。')); }}
         conversations={workspace.conversations} busy={workspaceBusy || modelSwitchBusy} exploreBusy={searchBusy} loading={library.loading}
         onExplore={exploreQuestion} onProject={openProject} onNewProject={() => setProjectDialog({})} onOrganizeProjects={() => setOrganizeProjectsOpen(true)}
@@ -1943,10 +1991,13 @@ export default function App() {
       <span className="inquiry-spinner" aria-hidden="true" /><span>{t(chatResearchRun.mode === 'web' ? '正在联网查询…' : researchStepText[chatResearchRun.step])}</span>
       <button type="button" onClick={() => mainRequest.current?.controller.abort()}>{t('停止检索')}</button>
     </div>}
-    {notice && <div role="status" className="toast">{t(notice)}{notice === "已删除批注与高亮，可撤销。" && latestDeleted && <button className="undo-toast" onClick={undoDelete}>{t("撤销")}</button>}<button className="icon-button" aria-label={t("关闭提示")} onClick={() => setNotice('')}><X size={15} /></button></div>}
+    {confirmation}
+    {notice && <div role="status" className="toast">{t(notice)}
+      {(notice === '已删除批注与高亮，可撤销。' || notice === '已删除当前编号批注，可撤销。') && latestDeleted &&
+        <button className="undo-toast" onClick={undoDelete}>{t("撤销")}</button>}
+      <button className="icon-button" aria-label={t("关闭提示")} onClick={() => setNotice('')}><X size={15} /></button></div>}
     {saveStatus.startsWith("保存失败") && <div className="save-failure" role="alert">{t(saveStatus)}<button onClick={() => void downloadBackup()}>{t("导出备份")}</button></div>}
     {appSettingsOpen && <AppSettingsDialog onClose={() => setAppSettingsOpen(false)} onModels={() => { setAppSettingsOpen(false); openModels(); }} onAppearance={() => { setAppSettingsOpen(false); setAppearanceOpen(true); }} onWebSearch={() => { setAppSettingsOpen(false); setWebSearchOpen(true); }} />}
-    {apiSetupOpen && <ApiSetupPrompt onClose={() => setApiSetupOpen(false)} onConfigure={() => { setApiSetupOpen(false); openModels(); }} />}
     {webSearchOpen && <WebSearchDialog onClose={() => setWebSearchOpen(false)} />}
     {appearanceOpen && <AppearanceDialog appearance={appearance} onChange={setAppearance} saved={appearanceSaved} onClose={() => setAppearanceOpen(false)} />}
     {projectDialog && <ProjectDialog projects={workspace.conversations.filter(c => c.isProject && c.deletedAt === undefined)} conversation={projectDialog.conversationId ? findConversation(workspace, projectDialog.conversationId) : undefined} onApply={applyProject} onClose={() => setProjectDialog(null)} />}

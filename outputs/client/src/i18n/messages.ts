@@ -251,6 +251,7 @@ export const english: Record<string, string> = {
   "请求失败（{0}）。": "Request failed ({0}).",
   "本地服务未能处理请求（{0}）。": "The local service could not process the request ({0}).",
   "本地服务没有返回可读取的回答。": "The local service did not return a readable answer.",
+  "暂时无法连接阅读器的本地服务。请重试。": "Could not reach the reader's local service. Please try again.",
   "回答的数据格式不正确，请重试。": "The answer has an invalid data format. Please retry.",
   "所选模型": "Selected model",
   "生成回答时遇到问题。": "An error occurred while generating the answer.",

@@ -21,7 +21,9 @@
 .chat-turn-preview svg { flex: none; margin-inline-start: auto; }
 .chat-turn-preview:disabled { cursor: default; opacity: 1; }
 .chat-turn-pagination, .chat-turn-footer { font-size: 12px; }
-.chat-turn-warning { font-size: 12px; line-height: 1.7; color: var(--ls-muted); }
+.action-confirm .chat-turn-list { max-height: min(28dvh, 220px); }
+.action-confirm .chat-turn-row { align-items: baseline; padding: 7px 2px; }
+.action-confirm .chat-turn-row > span[dir] { min-width: 0; }
 .chat-turn-clear { background: transparent; border: 0; padding: 6px 0; color: var(--ls-muted); cursor: pointer; margin-inline-end: auto; font: inherit; }
 .chat-turn-footer > button { max-width: 100%; white-space: normal; }
 .chat-turn-dialog input[type=checkbox] { flex: none; accent-color: var(--ls-accent); }

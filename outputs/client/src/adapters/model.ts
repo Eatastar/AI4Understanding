@@ -13,8 +13,20 @@ async function readFailure(response: Response): Promise<string> {
   catch { return `本地服务未能处理请求（${response.status}）。`; }
 }
 
+function connectionFailure(cause: unknown, message: string, signal?: AbortSignal): never {
+  signal?.throwIfAborted();
+  if (cause instanceof TypeError || (cause instanceof DOMException && cause.name === 'NetworkError')) {
+    throw new Error(message, { cause });
+  }
+  throw cause;
+}
+
+const localUnavailable = '暂时无法连接阅读器的本地服务。请重试。';
+const incompleteReply = '连接提前结束，回答尚未完成。请重试。';
+
 export async function getSettings(): Promise<ModelSettings> {
-  const response = await fetch('/api/settings', { cache: 'no-store' });
+  const response = await fetch('/api/settings', { cache: 'no-store' })
+    .catch(error => connectionFailure(error, localUnavailable));
   if (!response.ok) throw new Error(await readFailure(response));
   return response.json() as Promise<ModelSettings>;
 }
@@ -66,12 +78,13 @@ export async function streamTranslation(request: TranslationRequest, onDelta: (t
 interface ReplyResult { modelLabel: string; usage?: TokenUsage; readerEstimate?:number; readerImage?:SelectionImageStatus }
 async function streamRequest(path: string, request: (ReplyRequest & { connection?: Connection }) | TranslationRequest, onDelta: (text: string) => void, signal?: AbortSignal): Promise<ReplyResult> {
   signal?.throwIfAborted();
-  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: crypto.randomUUID(), ...request }), signal });
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: crypto.randomUUID(), ...request }), signal })
+    .catch(error => connectionFailure(error, localUnavailable, signal));
   if (!response.ok) throw new Error(await readFailure(response));
   if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('本地服务没有返回可读取的回答。');
   const reader = response.body.getReader();
-  const batch = new TextBatch(onDelta, () => { void reader.cancel().catch(() => {}); });
   const abortRead = () => { void reader.cancel().catch(() => {}); };
+  const batch = new TextBatch(onDelta, abortRead);
   signal?.addEventListener('abort', abortRead, { once: true });
   const decoder = new TextDecoder();
   let pending = '';
@@ -88,26 +101,28 @@ async function streamRequest(path: string, request: (ReplyRequest & { connection
     else if (part.type === 'error') throw new Error(part.message || '生成回答时遇到问题。');
   };
   try {
-    while (true) {
+    // The local service sends done only after validating the provider's completion.
+    // Do not wait for HTTP teardown or process any events after that boundary.
+    while (!result) {
       batch.check();
       signal?.throwIfAborted();
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(error => connectionFailure(error, incompleteReply, signal));
       pending += decoder.decode(value, { stream: !done });
       let match: RegExpExecArray | null;
-      while ((match = /\r?\n\r?\n/.exec(pending))) {
+      while (!result && (match = /\r?\n\r?\n/.exec(pending))) {
         const event = pending.slice(0, match.index);
         pending = pending.slice(match.index + match[0].length);
         consumeEvent(event);
       }
       if (done) break;
     }
-    if (pending.trim()) consumeEvent(pending);
+    if (!result && pending.trim()) consumeEvent(pending);
     if (signal?.aborted) throw new DOMException('回答已停止。', 'AbortError');
-    if (!result) throw new Error('连接提前结束，回答尚未完成。请重试。');
+    if (!result) throw new Error(incompleteReply);
     return result;
   } finally {
     signal?.removeEventListener('abort', abortRead);
-    try { batch.flush(); } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+    try { batch.flush(); } finally { abortRead(); reader.releaseLock(); }
   }
 }
 import { TextBatch } from './text-batch';

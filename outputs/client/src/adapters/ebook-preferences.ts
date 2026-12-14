@@ -5,6 +5,7 @@ const layoutKey = (id: string) => 'learn-something.ebook.layout.v1.' + encodeURI
 const read = (key: string): unknown => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
 const save = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
 export const loadEbookPosition = (id: string, count: number) => ebookPosition(read(positionKey(id)), count);
+export const hasEbookPosition = (id: string) => localStorage.getItem(positionKey(id)) !== null;
 export const saveEbookPosition = (id: string, position: EbookPosition) => save(positionKey(id), position);
 export function loadEbookTypography(id: string): EbookTypography {
   // Keep each book's typography from older versions, including locked layouts.

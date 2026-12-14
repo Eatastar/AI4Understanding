@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Workspace } from '../domain/types';
 import { LocalDocumentIndex, localDocumentReferences, recentReadingGroups, recordRecentReading, setRecentReadingHidden } from '../domain/local-library';
 import type { LocalDocumentGroup, RecentReadingPreferences } from '../domain/local-library';
-import { getDocumentBytes } from '../adapters/storage';
+import { getDocumentBytes, savedFingerprint } from '../adapters/storage';
 import { loadRecentReading, saveRecentReading } from '../adapters/reader-session';
 
 export function useLocalLibrary(workspace: Workspace | null) {
-  const [index] = useState(() => new LocalDocumentIndex());
+  const [index] = useState(() => new LocalDocumentIndex(savedFingerprint));
   const [groups, setGroups] = useState<LocalDocumentGroup[]>([]), [loading, setLoading] = useState(false), [revision, setRevision] = useState(0);
   const [preferences, setPreferences] = useState(() => loadRecentReading());
   const currentPreferences = useRef(preferences);

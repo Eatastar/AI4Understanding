@@ -1,5 +1,6 @@
 import { t, getLocale } from '../i18n/locale';
-import { confirmationScope, confirmShortcut } from '../hooks/confirmation-shortcut';
+import { confirmShortcut } from '../hooks/confirmation-shortcut';
+import { ConfirmDialog } from './ConfirmDialog';
 import { localizedResponsePrompt } from '../domain/response-language';
 import { useLocale } from '../i18n/react';
 import { LanguageSelector } from './LanguageSelector';
@@ -117,11 +118,17 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
           <div className="profile-picker-actions">
             <button type="button" className="profile-text-button" onClick={() => currentProfile && selectProfile(currentProfile.id)} disabled={Boolean(busy) || !currentProfile || (purpose !== 'translation' && settings.activeProfileId === currentProfile.id && settings.mode === 'api')}>{purpose === 'translation' ? t("用于翻译") : currentProfile && settings.activeProfileId === currentProfile.id && settings.mode === 'api' ? t("使用中") : t("使用")}</button>
             <button type="button" className="icon-button" aria-label={t("编辑所选连接")} title={t("编辑所选连接")} onClick={() => { connectionName.current?.focus(); connectionName.current?.select(); }} disabled={Boolean(busy) || !currentProfile}><Pencil size={14} /></button>
-            <button type="button" className="icon-button" aria-label={t("删除所选连接")} title={t("删除所选连接")} onClick={() => currentProfile && setDeleteId(currentProfile.id)} disabled={Boolean(busy) || !currentProfile}><Trash2 size={14} /></button>
+            <button type="button" className="icon-button" aria-label={t("删除所选连接")} title={t("删除所选连接")} onClick={() => { setError(''); if (currentProfile) setDeleteId(currentProfile.id); }} disabled={Boolean(busy) || !currentProfile}><Trash2 size={14} /></button>
           </div>
         </div>
         {currentProfile && <p className="profile-selection-status">{currentProfile.hasApiKey ? (currentProfile.keySaved ? t("密钥已加密保存") : t("密钥仅本次有效")) : t("未设置密钥；本机服务未启用鉴权时可留空")}<span>{purpose === 'translation' ? t("选择此连接用于翻译，不切换聊天连接。") : t("选择后可在下方编辑，点击“使用”切换。")}</span></p>}
-        {deleteId && currentProfile?.id === deleteId && <div className="profile-delete-confirm" {...confirmationScope}><span>{t("删除“")}{currentProfile.name}{t("”及其密钥？聊天和批注会保留。")}</span><div><button type="button" className="profile-text-button" onClick={() => setDeleteId(null)} autoFocus disabled={Boolean(busy)}>{t("取消")}</button><button type="button" className="profile-text-button danger" {...confirmShortcut} onClick={() => deleteProfile(deleteId)} disabled={Boolean(busy)}>{busy === 'delete' ? t("删除中…") : t("确认删除")}</button></div></div>}
+        {deleteId && currentProfile?.id === deleteId && <ConfirmDialog className="profile-delete-confirm"
+          title={t('删除模型连接？')} action={t(busy === 'delete' ? '删除中…' : '确认删除')}
+          busy={Boolean(busy)} error={error && t(error)} onCancel={() => { setDeleteId(null); setError(''); }}
+          onConfirm={() => void deleteProfile(deleteId)}>
+          <strong dir="auto">{currentProfile.name}</strong>
+          <p>{t('此连接及其密钥将被删除，聊天和批注会保留。')}</p>
+        </ConfirmDialog>}
       </>}
       {purpose !== 'translation' && <button type="button" className="profile-demo-button" onClick={() => selectProfile(null)} disabled={Boolean(busy)}>{settings.mode === 'demo' && <Check size={13} />}{t("使用本地演示")}<span>{t("不调用 API")}</span></button>}
     </section>
@@ -154,7 +161,7 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
         <label className="field-label">{t('图片理解')}<SettingsSelect value={form.imageInput || 'auto'} onChange={event => setForm({ ...form, imageInput: event.target.value as ProfileInput['imageInput'] })}><option value="auto">{t('自动：按接口返回判断')}</option><option value="supported">{t('支持图片')}</option><option value="unsupported">{t('不支持图片（仅文字）')}</option></SettingsSelect></label><p className="field-help">{t('不确定时保留自动；明确只支持文字时可提前阻止图片请求。')}</p>
         {purpose !== 'translation' && <><label className="field-label">{t("回答偏好")}<textarea className="field-input" rows={3} value={localizedResponsePrompt(form.systemPrompt, getLocale())} onChange={e => setForm({ ...form, systemPrompt: e.target.value })} placeholder={t("例如：解释清楚，适当举例。")} /></label><p className="field-help">{t('默认按界面语言回答；在偏好或本次问题中指定其他语言时，按你的要求回答。')}</p></>}
       </fieldset>
-      {error && <p className="form-error" role="alert">{t(error)}</p>}
+      {!deleteId && error && <p className="form-error" role="alert">{t(error)}</p>}
       <footer className="dialog-footer profile-dialog-footer"><span>{t("保存和切换都不会发送问题")}</span><div><button type="button" className="profile-text-button" onClick={onClose} disabled={Boolean(busy)}>{t("取消")}</button><button className="primary-button" {...confirmShortcut} disabled={Boolean(busy)} type="submit"><PlugZap size={16} />{busy === 'save' ? t("保存中…") : purpose === 'translation' ? t("保存并用于翻译") : t("保存并使用")}</button></div></footer>
     </form>
     <details className="project-about"><summary>{t("关于本项目")}</summary><strong>{__APP_NAME__} ({__APP_SHORT_NAME__})</strong><p>{t("本项目的原创应用代码全部由 GPT 通过 Codex 实现；发起者负责提出想法、确定需求及功能取舍。第三方组件保留各自作者署名与许可证。")}</p><p>{t("欢迎下载、使用 AI agent 或 vibe coding 修改成适合自己的版本。发布衍生版本时，请在说明中链接本项目。")}</p><a href="https://github.com/Eatastar/AI-Embedded-Paper-PDF-Reader" target="_blank" rel="noreferrer">{t("项目源码与说明")}</a></details>

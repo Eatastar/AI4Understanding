@@ -91,6 +91,38 @@ export function subAnnotationSelection(root: HTMLElement, selection: Selection |
   return { quotedText, blockIndex, quoteOffset, range };
 }
 
+// Limit quick translation to a single passage. Never include window controls,
+// the selection toolbar, or the text of a neighbouring turn.
+const readablePassage = '.annotation-markdown, .annotation-plain-text, .annotation-question-text, .sub-annotation-question, .source-excerpt-text, .reader-reported-quote, [data-turn-revision] > strong, [data-answer-revision] > summary';
+
+export function annotationTranslationSelection(scroll: HTMLElement, selection: Selection | null) {
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
+  const range = selection.getRangeAt(0);
+  const start = elementOf(range.startContainer), end = elementOf(range.endContainer);
+  const element = start?.closest<HTMLElement>(readablePassage);
+  if (!element || !scroll.contains(element) || end?.closest(readablePassage) !== element) return;
+  const answer = element.closest<HTMLElement>(answerScopeSelector);
+  // Use the same rendered-text index as a follow-up, including one copy of each formula.
+  const text = answer && parentAnswerRange(answer, selection)
+    ? subAnnotationSelection(answer, selection)?.quotedText
+    : selection.toString().trim();
+  if (!text) return;
+  const anchor = range.cloneRange();
+  const original = anchor.toString();
+  const locate = () => {
+    if (!scroll.isConnected || !scroll.contains(element) || anchor.collapsed || !element.contains(anchor.commonAncestorContainer)
+        || anchor.toString() !== original) return null;
+    const bounds = scroll.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect();
+    const top = Math.max(0, rect.top, bounds.top), bottom = Math.min(innerHeight, rect.bottom, bounds.bottom);
+    if (!rect.width || bottom <= top || rect.right <= Math.max(0, bounds.left) || rect.left >= Math.min(innerWidth, bounds.right)) return null;
+    // Leave the entire selected passage readable, including wrapped lines.
+    return new DOMRect(bounds.left, top, bounds.width, bottom - top);
+  };
+  const rect = locate();
+  if (rect) return { element, text, rect, locate };
+}
+
 function* matchingQuotes(text: string, quote: string): Generator<QuoteLocation> {
   if (!/\s/u.test(quote)) {
     let start = text.indexOf(quote);

@@ -38,7 +38,7 @@ const electronPackage = require.resolve('electron/package.json');
 const electronVersion = require(electronPackage).version;
 const desktopFiles = [
   'main.cjs', 'startup.cjs', 'profile-store.cjs', 'model-network.cjs', 'request-log.cjs',
-  'preload.cjs', 'desktop-bridge.cjs', 'backup-store.cjs', 'backup-stream.cjs', 'backup-files.cjs',
+  'preload.cjs', 'desktop-bridge.cjs', 'linked-files.cjs', 'backup-store.cjs', 'backup-stream.cjs', 'backup-files.cjs',
   'backup-legacy.cjs', 'knowledge-store.cjs', 'wiki-store.cjs', 'icon.png',
 ];
 if (dirname(stage) !== work || basename(stage) !== 'app') throw new Error('Invalid generated staging path');

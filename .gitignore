@@ -107,3 +107,16 @@
 **/*.tsbuildinfo
 **/*备份*.json
 **/*backup*.json
+
+!/.github/workflows/rust-previews.yml
+!/native/
+/native/*
+!/native/Cargo.toml
+!/native/Cargo.lock
+!/native/build.rs
+!/native/bridge.js
+!/native/lab.rc
+!/native/README.md
+!/native/src/
+!/tools/rust-preview.py
+!/tools/rust-smoke.js

@@ -193,7 +193,7 @@ if (!ownsLock) {
     const knowledgeStore = createKnowledgeStore({ directory: join(profile, 'kb') });
     const wikiStore = createWikiStore({ directory: join(profile, 'wiki_store') });
     desktopBridge = installDesktopBridge({
-      ipcMain, window, isLocalPage, knowledgeStore, wikiStore,
+      ipcMain, window, isLocalPage, knowledgeStore, wikiStore, safeStorage,
       backupStore: createBackupStore({ directory: join(profile, 'Backups'), version: app.getVersion() }),
       onLocale: locale => { interfaceLocale = locale; refreshMenu(); },
       onTheme: ({ paper, scheme }) => {

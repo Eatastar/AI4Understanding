@@ -3,7 +3,8 @@ export const workbenchWiki = String.raw`
 个人知识库|Base de conocimiento personal|個人ナレッジベース|Persönliche Wissensdatenbank|قاعدة المعرفة الشخصية|Base de connaissances personnelle
 从一个问题开始|Empieza con una pregunta|問いから始める|Mit einer Frage beginnen|ابدأ بسؤال|Commencez par une question
 主问题|Pregunta principal|主な問い|Leitfrage|السؤال الرئيسي|Question principale
-输入想探索的问题，或拖入 PDF / 电子书…|Pregunta o arrastra un PDF o un libro electrónico…|質問を入力、またはPDF・電子書籍をドロップ…|Frage stellen oder PDF bzw. E-Book ablegen…|اكتب سؤالك أو اسحب ملف PDF أو كتابًا إلكترونيًا…|Posez une question ou glissez un PDF ou un ebook…
+输入想探索的问题…|Escribe tu pregunta…|質問を入力…|Frage eingeben…|اكتب سؤالك…|Saisissez une question…
+或将文件拖到工作台阅读|O arrastra un archivo aquí para leerlo|ここにファイルをドロップして読む|Oder eine Datei zum Lesen hierher ziehen|أو اسحب ملفًا إلى هنا لقراءته|Ou déposez un fichier ici pour le lire
 同步检索文献|Buscar artículos al preguntar|質問と同時に文献を検索|Beim Fragen Literatur suchen|ابحث عن أبحاث مع إرسال السؤال|Rechercher aussi des publications
 探索|Explorar|調べる|Erkunden|استكشف|Explorer
 打开本地 PDF / 电子书|Abrir un PDF o un libro electrónico|PDF・電子書籍を開く|PDF oder E-Book öffnen|فتح ملف PDF أو كتاب إلكتروني|Ouvrir un PDF ou un livre numérique
@@ -28,7 +29,6 @@ export const workbenchWiki = String.raw`
 删除条目「{0}」|Eliminar la entrada «{0}»|「{0}」を削除|Eintrag „{0}“ löschen|حذف المدخل «{0}»|Supprimer l’entrée « {0} »
 知识库条目已不存在。|Esta entrada ya no está disponible.|この項目はすでに削除されています。|Dieser Eintrag ist nicht mehr verfügbar.|لم يعد هذا المدخل متاحًا.|Cette entrée n’est plus disponible.
 有 {0} 个条目引用它，恢复后链接将重新可用。|Otras entradas que la citan: {0}. Sus enlaces volverán a funcionar al restaurarla.|この項目を参照する項目は {0} 件です。復元するとリンクも再び使えます。|Verweisende Einträge: {0}. Nach dem Wiederherstellen funktionieren die Links wieder.|عدد المداخل التي تشير إليه: {0}. ستعمل الروابط مجددًا بعد استعادته.|Entrées qui y font référence : {0}. Les liens seront réactivés à la restauration.
-将「{0}」移入回收站？|¿Mover «{0}» a la papelera?|「{0}」をゴミ箱に移動しますか？|„{0}“ in den Papierkorb verschieben?|هل تريد نقل «{0}» إلى سلة المحذوفات؟|Mettre « {0} » à la corbeille ?
 返回阅读器|Volver al lector|リーダーに戻る|Zurück zum Lesefenster|العودة إلى القارئ|Retour à la liseuse
 个人知识库首页|Inicio de la base de conocimiento|ナレッジベースのホーム|Startseite der Wissensdatenbank|الصفحة الرئيسية لقاعدة المعرفة|Accueil de la base de connaissances
 重新加载|Volver a cargar|再読み込み|Neu laden|إعادة التحميل|Recharger
@@ -43,7 +43,6 @@ export const workbenchWiki = String.raw`
 有未保存的修改|Cambios sin guardar|未保存の変更があります|Ungespeicherte Änderungen|تغييرات غير محفوظة|Modifications non enregistrées
 编辑模式|Modo de edición|編集モード|Bearbeitungsmodus|وضع التحرير|Mode édition
 补充已有条目|Ampliar una entrada existente|既存の項目に追記|Vorhandenen Eintrag ergänzen|الإضافة إلى مدخل موجود|Compléter une entrée existante
-切换条目会关闭当前 AI 预览，继续吗？|Cambiar de entrada cerrará la vista previa de IA. ¿Continuar?|項目を切り替えると AI のプレビューが閉じます。続けますか？|Beim Wechsel wird die KI-Vorschau geschlossen. Fortfahren?|سيؤدي تغيير المدخل إلى إغلاق المعاينة الحالية. هل تريد المتابعة؟|Changer d’entrée fermera l’aperçu de l’IA. Continuer ?
 保存条目|Guardar entrada|項目を保存|Eintrag speichern|حفظ المدخل|Enregistrer l’entrée
 返回当前版本|Volver a la versión actual|現在の版に戻る|Zur aktuellen Version|العودة إلى الإصدار الحالي|Revenir à la version actuelle
 版本记录|Historial de versiones|版の履歴|Versionsverlauf|سجل الإصدارات|Historique des versions

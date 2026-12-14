@@ -1,0 +1,68 @@
+dialog.action-confirm {
+  width: min(384px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--ls-border);
+  border-radius: 16px;
+  background: var(--ls-panel);
+  color: var(--ls-ink);
+  font: inherit;
+  text-align: start;
+  box-shadow: 0 14px 52px rgb(0 0 0 / .16), 0 2px 8px rgb(0 0 0 / .06);
+  overflow-wrap: anywhere;
+}
+dialog.action-confirm[open] { display: flex; flex-direction: column; }
+dialog.action-confirm::backdrop { background: var(--ls-backdrop); }
+.action-confirm-content { padding: 20px 22px 0; overflow: auto; overscroll-behavior: contain; }
+.action-confirm-heading { display: flex; align-items: center; gap: 11px; }
+.action-confirm-heading > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  background: var(--ls-danger-bg);
+  color: var(--ls-danger);
+  border-radius: 11px;
+}
+.action-confirm-heading h2 { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.45; }
+.action-confirm-detail, .action-confirm-content > [role="alert"] {
+  margin: 13px 0 0;
+  color: var(--ls-muted);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+.action-confirm-detail p { margin: 0; }
+.action-confirm-detail > * + * { margin-block-start: 7px; }
+.action-confirm-detail strong { color: var(--ls-ink); font-weight: 600; }
+.action-confirm-detail blockquote {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--ls-border-strong);
+  border-radius: 0 6px 6px 0;
+  background: var(--ls-surface);
+  color: var(--ls-ink);
+  max-height: 8em;
+  overflow: auto;
+}
+.action-confirm-content > [role="alert"] { color: var(--ls-danger); }
+.action-confirm-buttons { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; padding: 20px 22px 18px; }
+.action-confirm-buttons button {
+  justify-content: center;
+  min-width: min(72px, 100%);
+  max-width: 100%;
+  min-height: 34px;
+  padding: 7px 15px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  border-radius: 9px;
+}
+.action-confirm-buttons button:focus-visible { outline: 2px solid var(--ls-focus); outline-offset: 2px; }
+.action-confirm-buttons .danger-button { font-weight: 600; }
+.action-confirm-buttons .danger-button:hover:enabled { background: color-mix(in srgb, var(--ls-danger) 87%, var(--ls-ink)); }
+@media (max-height: 300px) {
+  .action-confirm-content, .action-confirm-buttons { padding-block: 10px; }
+}

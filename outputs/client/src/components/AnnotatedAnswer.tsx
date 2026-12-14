@@ -104,6 +104,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   // A PDF text layer may arrive after its canvas. Zero explicitly pauses all
   // selection/anchor work until the caller has finished building that layer.
   const isComplete = version.status === 'complete' && contentReadyKey !== 0;
+  const selectionLabel = t(plainText || content != null ? '问 AI / 写批注' : '追问 / 写批注');
   const visibleAnnotations = useMemo(() => annotations.filter(annotation =>
     annotation.messageId === messageId && annotation.versionId === version.id && annotation.deletedAt === undefined), [annotations, messageId, version.id]);
   const groups = useMemo(() => groupAnnotations(visibleAnnotations), [visibleAnnotations]);
@@ -484,7 +485,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
       </details>}
       {selectionDraft && isComplete && createPortal(
         <div ref={selectionToolbarRef} className="annotation-selection-toolbar" style={readerStyle}>
-          <button type="button" className="annotation-selection-button" data-testid="create-annotation" onPointerDown={event => event.preventDefault()} onClick={() => createAnnotation()}><MessageSquarePlus size={15} />{t(plainText || content != null ? "问 AI" : "追问这句话")}</button>
+          <button type="button" className="annotation-selection-button" data-testid="create-annotation" onPointerDown={event => event.preventDefault()} onClick={() => createAnnotation()}><MessageSquarePlus size={15} />{selectionLabel}</button>
           {annotationActions?.stageSelection && <button type="button" className="annotation-selection-button" onPointerDown={e=>e.preventDefault()} onClick={()=>stageSelection(selectionDraft)}>{t('暂存为整理卡片')}</button>}
           {annotationActions?.toWiki && <button type="button" className="annotation-selection-button" onPointerDown={e=>e.preventDefault()} onClick={()=>organizeSelection(selectionDraft)}>{t('整理到 Wiki')}</button>}
           {onExperimentSelection && <button type="button" className="annotation-selection-button" onPointerDown={e => e.preventDefault()} onClick={() => captureExperiment(selectionDraft)}><FlaskConical size={15} />{t('加入实验')}</button>}
@@ -544,7 +545,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
             {chatText?.enabled && <button type="button" role="menuitem" onClick={() => quoteSelection(answerMenu.selection!)}><MessageSquareQuote size={15} /><span>{t('引用到聊天')}</span></button>}
             {translation && <button type="button" role="menuitem" disabled={!translation.enabled} onClick={() => translateSelection(answerMenu.selection!)}><Languages size={15} /><span>{t('翻译选中文字')}</span><small>{shortcutLabel(translation.preferences.shortcut)}</small></button>}
             <button type="button" role="menuitem" onClick={() => void copyText(answerMenu.selection!.selector.quote)}><Copy size={15} /><span>{t("复制选中文字")}</span></button>
-            <button type="button" role="menuitem" onClick={() => createAnnotation(answerMenu.selection)}><MessageSquarePlus size={15} /><span>{t(plainText || content != null ? "问 AI" : "追问这句话")}</span></button>
+            <button type="button" role="menuitem" onClick={() => createAnnotation(answerMenu.selection)}><MessageSquarePlus size={15} /><span>{selectionLabel}</span></button>
             {menuAnnotations.length > 0 && <div role="separator" className="annotation-menu-separator" />}
           </>}
           {menuAnnotations.length > 1 && !menuAnnotation ? <>

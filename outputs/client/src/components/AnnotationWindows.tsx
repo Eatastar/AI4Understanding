@@ -110,7 +110,7 @@ function SourceAnnotationWindow({ source, slots, actions }: {
       if (rect) lastAnchor.current = rect;
       const next = annotationPopupPosition(lastAnchor.current, readPopupViewport(), popup.current?.offsetHeight || undefined, undefined, reading);
       setPosition(previous => previous.left === next.left && previous.top === next.top && previous.width === next.width
-        && previous.maxHeight === next.maxHeight ? previous : next);
+        && previous.maxHeight === next.maxHeight && previous.answerMaxHeight === next.answerMaxHeight ? previous : next);
     };
     const schedule = () => { if (!frame && !moved.current) frame = requestAnimationFrame(place); };
     const resize = () => {
@@ -133,7 +133,11 @@ function SourceAnnotationWindow({ source, slots, actions }: {
   const { id, conversationId: owner } = annotation;
   const reference = (childId?: string) => actions.onReference(id, source.document?.id, childId);
   return <MovableAnnotationPopup popupRef={popup} id={`annotation-window-${id}`} style={{ ...position, zIndex: windowOrder.get(id) }}
-    onUserMoveOrResize={() => { moved.current = true; }}
+    answerMaxHeight={position.answerMaxHeight}
+    onUserMoveOrResize={() => {
+      moved.current = true;
+      if (position.answerMaxHeight !== undefined) setPosition(previous => ({ ...previous, answerMaxHeight: undefined }));
+    }}
     onActivate={() => dispatchWindow({ type: 'raise', id })}
     renderAttached={rect => <SubAnnotationWindows annotation={annotation} parentCard={card} parentRect={rect}
       parentId={id} level={2} disabled={disabled || annotation.status === 'generating' || !!annotation.reask} onReferenceToChat={reference} />}>

@@ -1,5 +1,7 @@
 import { prepareKnowledge, type KnowledgeBackup } from './knowledge-backup';
-import { desktop } from './desktop';
+import { captureReadingPositions, decodeReadingPositions, restoreReadingPositions, type ReadingBookmark } from './backup-reading';
+import { desktop, type DesktopBridge, type DocumentRead } from './desktop';
+import { fileContentHash } from '../domain/local-library';
 import { isEbookKind } from '../domain/types';
 import { assertEbookSignature } from '../domain/ebook';
 import Dexie, { type EntityTable } from 'dexie';
@@ -11,7 +13,7 @@ import type { SavedMetadata, SavedDocument } from './record-store';
 import { unpackWorkspace, WorkspaceCodec } from '../domain/workspace-codec';
 import { MAX_PDF_BYTES, documentByteLimit } from '../domain/document-limits';
 
-type ExportOptions = { compact?: boolean; knowledge?: KnowledgeBackup };
+type ExportOptions = { compact?: boolean; knowledge?: KnowledgeBackup; readingPositions?: ReadingBookmark[] };
 
 const database = new Dexie('margin-chat-workspace') as Dexie & { workspaces: EntityTable<SavedMetadata, 'id'>; documents: EntityTable<SavedDocument, 'id'> };
 database.version(1).stores({ workspaces: 'id' });
@@ -24,10 +26,49 @@ export async function saveDocumentBytes(id: string, bytes: Uint8Array): Promise<
   await database.documents.put({ id, bytes: new Uint8Array(bytes) });
 }
 
-export async function getDocumentBytes(id: string): Promise<Uint8Array | undefined> {
-  const saved = await database.documents.get(id);
+export const savedDocument = (id: string) => database.documents.get(id);
+export async function readSavedDocument(saved?: SavedDocument, bridge?: DesktopBridge): Promise<DocumentRead> {
+  if (!saved) return {};
+  if (saved.link) {
+    if (!saved.link.token) return { issue: 'missing' };
+    const files = (bridge ?? desktop())?.localFiles;
+    if (!files) return { issue: 'missing' };
+    return files.read(saved.link).catch(() => ({ issue: 'missing' as const }));
+  }
   // IndexedDB already returns an owned structured clone; do not copy the file again.
-  return saved ? saved.bytes instanceof Uint8Array ? saved.bytes : new Uint8Array(saved.bytes) : undefined;
+  return { bytes: saved.bytes instanceof Uint8Array ? saved.bytes : new Uint8Array(saved.bytes) };
+}
+export async function getDocumentBytes(id: string): Promise<Uint8Array | undefined> {
+  return (await readSavedDocument(await savedDocument(id))).bytes;
+}
+export async function savedFingerprint(id: string, size: number) {
+  const saved = await savedDocument(id);
+  if (saved?.link) return saved.link.size === size ? saved.link.hash : null;
+  const { bytes } = await readSavedDocument(saved);
+  return bytes?.length === size ? fileContentHash(bytes) : null;
+}
+export async function prepareDocument(id: string, bytes: Uint8Array, file: File | undefined, hash: string): Promise<SavedDocument> {
+  const token = file && await desktop()?.localFiles?.bind(file, hash).catch(() => null);
+  return token ? { id, link: { token, hash, size: bytes.length } } : { id, bytes };
+}
+
+/** Relinking never writes metadata or replaces embedded bytes. The desktop verifies the
+ * selected file against the stored digest, even if the old location and backup are gone. */
+export async function reconnectDocument(id: string, file: File) {
+  const link = (await savedDocument(id))?.link;
+  if (!link) return 'embedded';
+  if (file.size !== link.size) return 'failed';
+  const token = await desktop()?.localFiles?.bind(file, link.hash).catch(() => null);
+  if (!token) return 'failed';
+  const changed = await database.transaction('rw', database.documents, async () => {
+    const current = (await savedDocument(id))?.link;
+    if (!current || current.token !== link.token || current.hash !== link.hash || current.size !== link.size) return false;
+    await database.documents.put({ id, link: { ...current, token } });
+    return true;
+  });
+  if (!changed) return 'failed';
+  window.dispatchEvent(new CustomEvent('learn:file-reconnected', { detail: id }));
+  return 'linked';
 }
 
 export async function loadWorkspace(beforeMigration?: (workspace: Workspace) => Promise<void>, beforeOpen?: (workspace: Workspace) => Promise<void>): Promise<Workspace> {
@@ -52,7 +93,8 @@ export async function saveWorkspaceAndPruneFiles(next: Workspace, previous: Work
 export function exportWorkspace(workspace: Workspace, options: ExportOptions = {}): string {
   const clean = validateImport(workspace);
   const packed = options.compact ? backupCodec.pack(clean) : undefined;
-  return JSON.stringify({ ...(packed ? { ...packed.header, records: packed.rows } : clean), ...(options.knowledge ? { knowledge: options.knowledge } : {}) }, null, options.compact ? undefined : 2);
+  return JSON.stringify({ ...(packed ? { ...packed.header, records: packed.rows } : clean), ...(options.knowledge ? { knowledge: options.knowledge } : {}),
+    ...(options.readingPositions?.length ? { readingPositions: options.readingPositions } : {}) }, null, options.compact ? undefined : 2);
 }
 
 export function parseBackupData(text: string): unknown {
@@ -85,7 +127,9 @@ export async function exportWorkspaceBlob(workspace: Workspace, options: ExportO
 async function* workspaceFileParts(workspace: Workspace, options: ExportOptions) {
   const clean = validateImport(workspace);
   const packed = options.compact ? backupCodec.pack(clean) : undefined;
-  const metadata = { ...(packed ? { ...packed.header, records: packed.rows } : clean), ...(options.knowledge ? {knowledge: options.knowledge} : {}) };
+  const positions = options.readingPositions ?? (options.compact ? captureReadingPositions(clean) : []);
+  const metadata = { ...(packed ? { ...packed.header, records: packed.rows } : clean), ...(options.knowledge ? {knowledge: options.knowledge} : {}),
+    ...(positions.length ? { readingPositions: positions } : {}) };
   const text = JSON.stringify(metadata);
   const metadataSize = new TextEncoder().encode(text).byteLength;
   const binarySize = clean.conversations.flatMap(c => c.documents || []).reduce((sum, document) => sum + Math.ceil(document.size / 3) * 4 + new TextEncoder().encode(JSON.stringify(document.id)).byteLength + 64, 0);
@@ -106,16 +150,33 @@ async function* workspaceFileParts(workspace: Workspace, options: ExportOptions)
   if (documents.length) yield ']}';
 }
 
+export function hasLinkedOriginals(input: unknown) {
+  return !!input && typeof input === 'object' && 'linkedOriginals' in input && Array.isArray(input.linkedOriginals) && input.linkedOriginals.length > 0;
+}
+
 async function decodeWorkspaceWithFiles(input: unknown) {
-  const raw = (typeof input === 'string' ? parseBackupData(input) : input) as { documentFiles?: unknown; knowledge?: unknown };
+  const raw = (typeof input === 'string' ? parseBackupData(input) : input) as { documentFiles?: unknown; knowledge?: unknown; linkedOriginals?: unknown; readingPositions?: unknown };
   const imported = unpackBackup(raw);
   const documents = imported.conversations.flatMap(c => c.documents || []);
+  const byId = new Map(documents.map(doc => [doc.id, doc]));
+  const positions = decodeReadingPositions(raw.readingPositions, byId);
   const files = raw.documentFiles === undefined ? [] : raw.documentFiles;
-  if (!Array.isArray(files) || files.length !== documents.length) throw new Error('备份缺少附件原文件，或附件列表不完整。');
-  const decoded = new Map<string, Uint8Array>();
+  const links = raw.linkedOriginals === undefined ? [] : raw.linkedOriginals;
+  if (!Array.isArray(files) || !Array.isArray(links) || files.length + links.length !== documents.length) throw new Error('备份缺少附件原文件，或附件列表不完整。');
+  const decoded = new Map<string, SavedDocument>();
+  for (const ref of links) {
+    const doc = byId.get(ref?.documentId);
+    if (!doc || decoded.has(doc.id) || ref.size !== doc.size || !ref.size || typeof ref.hash !== 'string' || !/^[a-f0-9]{64}$/.test(ref.hash)
+      || Object.keys(ref).some(key => !['documentId', 'size', 'hash'].includes(key))) throw new Error('备份附件格式无效。');
+    // A portable recovery point never conveys a filesystem path or permission.
+    // Only reuse a previously authorized, identical local link in this profile.
+    const existing = (await savedDocument(doc.id))?.link;
+    const token = existing && existing.hash === ref.hash && existing.size === doc.size ? existing.token : '';
+    decoded.set(doc.id, { id: doc.id, link: { hash: ref.hash, size: doc.size, token } });
+  }
   for (const file of files) {
     if (!file || typeof file !== 'object' || typeof file.documentId !== 'string' || typeof file.data !== 'string' || decoded.has(file.documentId)) throw new Error('备份附件格式无效。');
-    const document = documents.find(d => d.id === file.documentId);
+    const document = byId.get(file.documentId);
     if (!document || file.data.length !== Math.ceil(document.size / 3) * 4 || file.data.length > Math.ceil(MAX_PDF_BYTES / 3) * 4) throw new Error('备份附件格式无效。');
     const padding = document.size % 3 === 0 ? '' : document.size % 3 === 1 ? '==' : '=';
     const contentLength = file.data.length - padding.length;
@@ -131,25 +192,28 @@ async function decodeWorkspaceWithFiles(input: unknown) {
     if (bytes.length !== document.size || bytes.length > documentByteLimit(document.kind)) throw new Error('备份附件大小与记录不一致。');
     if (isEbookKind(document.kind)) assertEbookSignature(bytes, document.kind);
     if (document.kind === 'pdf' && !new TextDecoder().decode(bytes.subarray(0, 1024)).includes('%PDF-')) throw new Error('备份中的 PDF 原文件无效。');
-    decoded.set(document.id, bytes);
+    decoded.set(document.id, { id: document.id, bytes });
   }
-  return { imported, decoded, knowledge: raw.knowledge };
+  return { imported, decoded: [...decoded.values()], knowledge: raw.knowledge, positions };
 }
 
 // Persist the remapped knowledge payload alongside the files and chat rows.
 // A restart can replay the exact same Wiki histories and card IDs after a lost IPC reply.
-function pendingEntry(archive: KnowledgeBackup | undefined) {
-  return archive && (archive.wiki.length || archive.cards.length)
-    ? { id: pendingKnowledgeId, workspace: { token: crypto.randomUUID(), archive } } : undefined;
+function pendingEntry(archive: KnowledgeBackup | undefined, positions: ReadingBookmark[] = []) {
+  return positions.length || (archive && (archive.wiki.length || archive.cards.length))
+    ? { id: pendingKnowledgeId, workspace: { token: crypto.randomUUID(), archive, positions } } : undefined;
 }
 async function finishPendingKnowledge() {
   const row = await database.workspaces.get(pendingKnowledgeId);
   if (!row) return;
-  const { token, archive } = row.workspace as { token: string; archive: KnowledgeBackup };
+  const { token, archive, positions } = row.workspace as { token: string; archive?: KnowledgeBackup; positions?: ReadingBookmark[] };
   try {
-    const wiki = desktop()?.wiki;
-    if (!wiki) throw new Error('个人知识库不可用。');
-    await wiki.importHistory(archive.wiki, JSON.stringify(archive.cards));
+    if (positions?.length) restoreReadingPositions(positions);
+    if (archive && (archive.wiki.length || archive.cards.length)) {
+      const wiki = desktop()?.wiki;
+      if (!wiki) throw new Error('个人知识库不可用。');
+      await wiki.importHistory(archive.wiki, JSON.stringify(archive.cards));
+    }
     await database.transaction('rw', database.workspaces, async () => {
       const current = await database.workspaces.get(pendingKnowledgeId);
       if ((current?.workspace as { token?: string } | undefined)?.token === token) await database.workspaces.delete(pendingKnowledgeId);
@@ -167,14 +231,14 @@ export async function restoreKnowledge(raw: unknown) {
 }
 
 export async function importWorkspaceWithFiles(text: unknown, current: Workspace): Promise<Workspace> {
-  const { imported, decoded, knowledge } = await decodeWorkspaceWithFiles(text);
+  const { imported, decoded, knowledge, positions } = await decodeWorkspaceWithFiles(text);
   const remapped = new Map<string, string>();
   const merged = mergeImportedWorkspace(current, imported, (oldId, newId) => remapped.set(oldId, newId), knowledge !== undefined);
   assertWorkspaceCapacity(merged);
-  const pending = pendingEntry(await prepareKnowledge(knowledge, remapped));
+  const pending = pendingEntry(await prepareKnowledge(knowledge, remapped), positions.map(row => ({ ...row, documentId: remapped.get(row.documentId)! })));
   await records.write(merged, {
     checkRevision: true, pendingKnowledge: pending,
-    documentWrites: [...decoded].map(([id, bytes]) => ({ id: remapped.get(id)!, bytes })),
+    documentWrites: decoded.map(file => ({ ...file, id: remapped.get(file.id)! })),
   });
   if (pending) await finishPendingKnowledge();
   return merged;
@@ -183,10 +247,10 @@ export async function importWorkspaceWithFiles(text: unknown, current: Workspace
 /** Recovery replaces the unreadable current record atomically with all its files.
  * The previous record is archived locally; unrelated attachments are never erased. */
 export async function restoreWorkspaceWithFiles(text: unknown): Promise<Workspace> {
-  const { imported, decoded, knowledge } = await decodeWorkspaceWithFiles(text);
+  const { imported, decoded, knowledge, positions } = await decodeWorkspaceWithFiles(text);
   assertWorkspaceCapacity(imported);
-  const pending = pendingEntry(await prepareKnowledge(knowledge));
-  await records.write(imported, { replace: true, archive: 'recovery', pendingKnowledge: pending, documentWrites: [...decoded].map(([id, bytes]) => ({ id, bytes })) });
+  const pending = pendingEntry(await prepareKnowledge(knowledge), positions);
+  await records.write(imported, { replace: true, archive: 'recovery', pendingKnowledge: pending, documentWrites: decoded });
   if (pending) await finishPendingKnowledge();
   return imported;
 }

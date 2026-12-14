@@ -1,4 +1,5 @@
 export const modelMessages = [
+  ['可以直接阅读和批注。连接模型后，就能在原文旁向 AI 提问。', 'You can read and annotate right away. Connect a model to ask AI questions as you read.', 'Ya puedes leer y anotar. Conecta un modelo para hacer preguntas a la IA mientras lees.', 'すぐに読書や注釈の追加ができます。モデルを接続すると、本文の横で AI に質問できます。', '可以直接閱讀和註記。連接模型後，就能在原文旁向 AI 提問。', 'Lesen und Notizen sind sofort möglich. Verbinde ein Modell, um beim Lesen Fragen an die KI zu stellen.', 'يمكنك القراءة وإضافة الملاحظات فورًا. اربط نموذجًا لطرح أسئلة على الذكاء الاصطناعي أثناء القراءة.', 'Vous pouvez déjà lire et annoter vos documents. Connectez un modèle pour poser des questions à l’IA en cours de lecture.'],
   ['调用模型', 'API model', 'Modelo de la API', '使用するモデル', '使用模型', 'API-Modell', 'نموذج API', 'Modèle de l’API'],
   ['选择或输入模型名', 'Choose or enter a model name', 'Elige o escribe un modelo', 'モデル名を選択または入力', '選擇或輸入模型名稱', 'Modellname wählen oder eingeben', 'اختر اسم النموذج أو أدخله', 'Choisir ou saisir un modèle'],
   ['获取列表', 'Fetch list', 'Obtener lista', '一覧を取得', '取得清單', 'Liste abrufen', 'جلب القائمة', 'Charger la liste'],

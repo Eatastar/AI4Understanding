@@ -15,6 +15,7 @@ export type AnnotationQuestion =
 export interface AnnotationSourceFocus { ownerId:string; turnId?:string; revision?:string; answerRevisionId?:string }
 
 interface AnnotationActionsValue {
+  followUpDrafts?: Map<string, string>;
   sourceTurn?: AnnotationSourceFocus;
   clearSourceTurn: () => void;
   toggleStar?:(a:Annotation,childId?:string,turnId?:string)=>void;

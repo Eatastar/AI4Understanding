@@ -18,6 +18,14 @@ function harness(timeoutMs = 1000, onLocale = (_locale: string) => {}, knowledge
   return { ipc, handlers, sent, event, bridge, captures };
 }
 
+test('file link and backup reuse IPC reject subframes and are disposed with the owning window', () => {
+  const { handlers, event, bridge } = harness();
+  const channels = ['learn:local-file-bind', 'learn:local-file-read', 'learn:backups-reuse', 'learn:backups-reference'];
+  for (const channel of channels) assert.throws(() => handlers.get(channel)!({ ...event, senderFrame: { url: event.senderFrame.url } }, {}), /无法访问/);
+  bridge.dispose();
+  for (const channel of channels) assert.equal(handlers.has(channel), false);
+});
+
 test('wiki storage is available only to the local top-level renderer and handlers are disposed', async () => {
   const { handlers, event, bridge } = harness(1000, undefined, undefined, undefined, { list: async () => ['wiki record'] });
   const list = handlers.get('learn:wiki-list')!;

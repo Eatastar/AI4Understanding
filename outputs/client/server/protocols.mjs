@@ -90,7 +90,9 @@ async function* streamEvents(body, signal) {
     aborted(signal);
   } finally {
     signal?.removeEventListener('abort', abort);
-    await reader.cancel().catch(() => {});
+    // Completion and failure are already known. A slow socket teardown must
+    // not delay either outcome or keep the reader lock alive.
+    abort();
     reader.releaseLock();
   }
 }
