@@ -163,7 +163,8 @@ void ui_run(const char *launch, const char *profile, bool testing) {
         NSApp.delegate = reader;
         menu();
         WKWebViewConfiguration *config = [WKWebViewConfiguration new];
-        if (testing) config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+        // Use a fresh, separate persistent store so CI also exercises IndexedDB writes.
+        if (testing) config.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:[NSUUID UUID]];
         [config.userContentController addScriptMessageHandler:reader name:@"ai4u"];
         view = [[WKWebView alloc] initWithFrame:NSMakeRect(0,0,1180,810) configuration:config];
         view.navigationDelegate = reader;

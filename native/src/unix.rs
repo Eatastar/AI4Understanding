@@ -199,6 +199,11 @@ unsafe extern "C" fn reader_message(text: *const c_char) {
     };
     // This message is only used in a disposable test profile on a separate port.
     // There is no test script or fixture in the published UI.
+    if local_test() && v["cmd"] == "testNote" {
+        let note: String = store::strv(&v["text"]).chars().take(240).collect();
+        println!("Isolated WebKit check {note:?}");
+        return;
+    }
     if local_test() && v["cmd"] == "testStage" {
         let stage = v["stage"].as_i64().unwrap_or(-1);
         println!("WebKit smoke stage {stage}");

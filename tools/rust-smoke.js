@@ -2,8 +2,19 @@
 (async () => {
   let stage = 0;
   const report = n => window.webkit.messageHandlers.ai4u.postMessage(JSON.stringify({ cmd: 'testStage', stage: (stage = n) }));
+  const trace = text => window.webkit.messageHandlers.ai4u.postMessage(JSON.stringify({
+    cmd: 'testNote', text: String(text).slice(0,220)
+  }));
+  addEventListener('error', e => trace(e.message || 'resource-error'));
+  addEventListener('unhandledrejection', e => trace(e.reason));
+  let lastToast = '';
+  const observer = new MutationObserver(() => {
+    const text = document.querySelector('.toast, .document-reader-empty')?.textContent;
+    if (text && text !== lastToast) trace(lastToast = text);
+  });
+  observer.observe(document.documentElement, {childList:true,subtree:true});
   const wait = async fn => {
-    for (let i = 0; i < 360; i++) {
+    for (let i = 0; i < 160; i++) {
       const value = fn();
       if (value) return value;
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -33,6 +44,8 @@
     const transfer = new DataTransfer();
     transfer.items.add(file);
     input.files = transfer.files;
+    if (!input.files[0] || (await input.files[0].arrayBuffer()).byteLength !== sample.byteLength)
+      throw Error('WebKit file transfer');
     input.dispatchEvent(new Event('change',{bubbles:true}));
     report(5);
     await wait(() => document.querySelector('.document-text-layer')?.textContent.includes('Reader smoke') &&
@@ -47,7 +60,21 @@
     report(8);
     await new Promise(resolve => setTimeout(resolve, 900));
     report(9);
-  } catch {
+  } catch (error) {
+    trace(error);
+    if (stage === 5) {
+      try {
+        const lib = await import('__PDF_LIBRARY__');
+        lib.GlobalWorkerOptions.workerSrc = '__PDF_WORKER__';
+        const task = lib.getDocument({data:new Uint8Array(await (await fetch('/sample.pdf')).arrayBuffer()),
+          useWasm:false, isEvalSupported:false, useSystemFonts:true});
+        const doc = await task.promise;
+        const page = await doc.getPage(1);
+        const text = await page.getTextContent();
+        trace('Direct PDF text runs ' + text.items.length);
+        await task.destroy();
+      } catch (failure) { trace(failure); trace(failure.stack); }
+    }
     if (stage === 5 && document.querySelector('.document-page-stage')) report(51);
     else if (stage === 5 && document.querySelector('.file-open-progress')) report(52);
     report(-Math.max(1,stage));

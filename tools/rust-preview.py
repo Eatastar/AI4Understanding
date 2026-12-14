@@ -88,7 +88,11 @@ def smoke(exe, dist, tmp):
         (folder/"sample.pdf").write_bytes(pdf())
     index = dist/"index.html"
     index.write_text(index.read_text().replace("<head>", '<head><script defer src="/smoke.js"></script>'))
-    shutil.copyfile(ROOT/"tools/rust-smoke.js",dist/"smoke.js")
+    library, = (p.name for p in (dist/"assets").glob("pdf-*.js") if not p.name.startswith("pdf-color."))
+    worker, = (p.name for p in (dist/"assets").glob("pdf.worker.min-*.mjs"))
+    script = (ROOT/"tools/rust-smoke.js").read_text()
+    (dist/"smoke.js").write_text(script.replace("__PDF_LIBRARY__","/assets/"+library)
+                               .replace("__PDF_WORKER__","/assets/"+worker))
     try:
         proc = subprocess.run([exe], env=env, stdout=subprocess.PIPE, text=True, timeout=110)
     except subprocess.TimeoutExpired as e:
