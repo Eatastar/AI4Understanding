@@ -34,6 +34,12 @@ Wiki 参考框里的勾选框决定本次 AI 编辑使用哪些参考资料。�
 
 因此，“文件保存在本机”不代表提取文字不会发送给模型，“密钥保存在本机”也不代表调用 API 时无需发送认证。本地保存避免向项目方托管凭证，但不能保证所有环境下绝无泄露；所选服务、中转站及本机环境仍需可信。服务商如何保存请求数据，以服务商规则为准。处理私密资料前，请确认选择的服务和问题范围。
 
+## 批注导出和复制 / Exporting and copying annotations
+
+Rust 版将导出的 Markdown 和你选择附带的 PDF、截图保存在系统「下载」目录下的新文件夹中。「复制给 AI」会把所选文字放入系统剪贴板。这两个操作都不会自动向外部 AI 发送材料。将内容粘贴或上传到其他服务前，请检查是否包含不打算分享的原文、笔记或回答。
+
+The Rust app saves the Markdown file and any PDF or screenshots you choose to include in a new folder under Downloads. **Copy for AI** places the selected text on the system clipboard. Neither action sends anything to an external AI service. Check the passages, notes and replies before you paste or upload them elsewhere.
+
 ## 主动引用聊天文字 / Explicit text quotations
 
 文字引用与本轮问题一起保存和备份，聊天仍按原设置带入有效聊天与文档资料。它与“只发送选段”的翻译功能不同；批注提问仍不引用聊天或其他批注。删除被引用的聊天轮次时，后续问题中的相关文字引用副本与旧重试缓存也会清除，PDF 引用和原文批注保留。新版本可读取旧备份，含文字引用的备份请使用 v0.1.22 或更新版本恢复。
