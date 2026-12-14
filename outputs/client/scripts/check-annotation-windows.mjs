@@ -105,7 +105,7 @@ async function exercise() {
   await click('[data-reader-tab=notes]');
   await click('.reader-note-results li > button');
   const parent = await el(root);
-  await wait(() => box(parent).height > 360 && box(parent).width === 500, 'Expected reading dimensions on reopen');
+  await wait(() => box(parent).height > 360 && box(parent).width === 440, 'Expected reading dimensions on reopen');
   await Promise.all(popup(parent).getAnimations().map(a => a.finished));
   select(await el('.parent-annotation-answer [data-parent-answer-block] p, .parent-annotation-answer p[data-parent-answer-block]'));
   await action(parent, '追问 / 写批注');

@@ -35,6 +35,16 @@ test('wide highlights leave room for reopened and growing answers without shrink
   assert.equal(annotationPopupPosition({...line, right: 500}, view, 600, undefined, true).answerMaxHeight, undefined);
 });
 
+test('a reopened annotation fits beside the source when there is room for the reading width', () => {
+  const view = { width: 1100, height: 800, top: 56 };
+  const source = { left: 184, right: 634, top: 111, bottom: 130 };
+  const reopened = annotationPopupPosition(source, view, 570, undefined, true);
+  assert.equal(reopened.width, 440);
+  assert.equal(reopened.left, 648);
+  assert.equal(reopened.left + reopened.width, view.width - 12);
+  assert.equal(annotationPopupPosition(source, view).width, 390);
+});
+
 test('wrapped controls raise the manual minimum, without exceeding a small viewport', () => {
   const view = { width: 760, height: 550, top: 56 };
   const rect = { left: 45, top: 75, width: 260, height: 440 };

@@ -5,11 +5,12 @@ export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 export interface PopupRect extends PopupPosition, PopupSize {}
 export type PopupEdges = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 export const ANNOTATION_POPUP_WIDTH = 390;
+const REOPENED_ANNOTATION_WIDTH = 440;
 export const POPUP_MARGIN = 12;
 export const COMPANION_GAP = 9;
 export function defaultPopupBounds(viewportWidth: number, viewportHeight: number, preferredWidth?: number, reading = false) {
   return {
-    width: Math.max(1, Math.min(preferredWidth ?? (reading ? 500 : ANNOTATION_POPUP_WIDTH), viewportWidth - 2 * POPUP_MARGIN)),
+    width: Math.max(1, Math.min(preferredWidth ?? (reading ? REOPENED_ANNOTATION_WIDTH : ANNOTATION_POPUP_WIDTH), viewportWidth - 2 * POPUP_MARGIN)),
     maxHeight: Math.max(1, Math.min(reading ? 680 : 360, Math.floor(viewportHeight * (reading ? 0.78 : 0.5)))),
   };
 }

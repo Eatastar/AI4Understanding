@@ -77,7 +77,9 @@ test('a hand-written child note keeps its own follow-up, nested selection and ex
 
 test('saved annotation reading size is larger, bounded, and independent of new drafts', () => {
   assert.deepEqual(defaultPopupBounds(1140,762),{width:390,maxHeight:360});
-  assert.deepEqual(defaultPopupBounds(1140,762,undefined,true),{width:500,maxHeight:594});
+  assert.deepEqual(defaultPopupBounds(1140,762,undefined,true),{width:440,maxHeight:594});
+  assert.deepEqual(defaultPopupBounds(1140,762,560,true),{width:560,maxHeight:594});
+  assert.equal(defaultPopupBounds(450,762,undefined,true).width,426);
   assert.deepEqual(defaultPopupBounds(320,400,undefined,true),{width:296,maxHeight:312});
 });
 function fixture() {
