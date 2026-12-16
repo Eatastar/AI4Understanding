@@ -17,7 +17,7 @@ export interface DesktopBridge {
   captureEbookSelection?: (rect: { x: number; y: number; width: number; height: number }) => Promise<string>;
   voiceTyping?: (update: (result: {
     state: 'listening' | 'processing' | 'done' | 'cancelled' | DictationError; text?: string;
-  }) => void, online?: boolean) => (action: 'stop' | 'cancel') => void;
+  }) => void, online?: boolean, choice?: import('./dictation').VoiceChoice) => (action: 'stop' | 'cancel') => void;
   setLocale?: (locale: import('../i18n/locale').Locale) => void;
   setTheme?: (theme: { paper: string; scheme: 'dark' | 'light' }) => void;
   onPrepareClose: (handler: () => Promise<void>, onCancel: () => void) => () => void;

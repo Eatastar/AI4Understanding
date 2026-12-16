@@ -224,6 +224,7 @@ export interface Workspace {
 export type ApiFormat = 'openai-chat' | 'openai-responses' | 'anthropic-messages';
 
 export interface ModelProfile {
+  speech?: { address: string; fingerprint: string; deepseek: boolean };
   imageInput?: 'auto' | 'supported' | 'unsupported';
   id: string;
   name: string;

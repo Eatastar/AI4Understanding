@@ -142,12 +142,12 @@ window.learnSomething = {
   padCaption: window.chrome?.webview ? (phase, x = 0, y = 0, dx = 0, dy = 0) => {
     host.postMessage({ cmd: 'padCaption', phase, x, y, dx, dy });
   } : undefined,
-  voiceTyping: window.chrome?.webview ? (update, online = false) => {
-    if (!document.hasFocus() || !document.activeElement?.matches('textarea[data-voice-input]:enabled:not([readonly])')) {
+  voiceTyping: window.chrome?.webview ? (update, online = false, choice) => {
+    if (!document.hasFocus() || !document.activeElement?.matches(':is(textarea,input)[data-voice-input]:enabled:not([readonly])')) {
       throw new Error('Dictation requires a focused question field.');
     }
     const id = ++nextId;
-    const send = action => host.postMessage({ cmd: 'voiceTyping', id, action, online: online === true && action === 'start' });
+    const send = action => host.postMessage({ cmd: 'voiceTyping', id, action, online: online === true && action === 'start', choice: online === true && action === 'start' ? choice : undefined });
     const clear = () => { clearTimeout(timeout); pending.delete(id); };
     const timeout = setTimeout(() => {
       clear();

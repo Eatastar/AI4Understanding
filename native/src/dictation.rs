@@ -20,15 +20,15 @@ pub struct Session {
 impl Session {
     pub fn start(
         id: u64,
-        online: Option<(std::path::PathBuf, tokio::runtime::Handle)>,
+        online: Option<(std::path::PathBuf, tokio::runtime::Handle, serde_json::Value)>,
         reply: impl Fn(&str, &str) + Send + 'static,
     ) -> Option<Self> {
         let (control, commands) = mpsc::channel();
         let worker = std::thread::Builder::new().name("dictation".into()).spawn(move || {
             // Resolve the connection before opening the microphone. Never fall back
             // between local and online recognition without the user's choice.
-            let remote = if let Some((root, runtime)) = online {
-                let Ok(request) = crate::profiles::speech_request(&root) else {
+            let remote = if let Some((root, runtime, choice)) = online {
+                let Ok(request) = crate::profiles::speech_request(&root, &choice) else {
                     return reply("onlineConfig", "");
                 };
                 Some((request, runtime))

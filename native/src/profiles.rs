@@ -119,20 +119,20 @@ fn active(v: &V) -> Res<&V> {
     }
 }
 
-// Audio never follows a chat model's base URL. Only a first-party credential
-// can authorize this specific endpoint, even when the chat model changes.
+// Existing opt-ins without a pinned profile stay restricted to DeepSeek.
+#[cfg(windows)]
+fn official_speech(url: &Url) -> bool {
+    url.scheme() == "https" && url.host_str() == Some("api.deepseek.com")
+        && url.port().is_none()
+        && matches!(url.path().trim_end_matches('/'),
+            "" | "/v1" | "/chat/completions" | "/v1/chat/completions" | "/responses" | "/v1/responses")
+}
+
 #[cfg(windows)]
 fn speech_connection(v: &V) -> Res<&V> {
     check(v["mode"] == "api", MISSING)?;
-    let eligible = |p: &V| {
-        !strv(&p["encryptedApiKey"]).is_empty() && endpoint(p).is_ok_and(|url| {
-            url.scheme() == "https" && url.host_str() == Some("api.deepseek.com")
-                && url.port().is_none()
-                && matches!(url.path().trim_end_matches('/'),
-                    "" | "/v1" | "/chat/completions" | "/v1/chat/completions"
-                    | "/responses" | "/v1/responses")
-        })
-    };
+    let eligible = |p: &V| !strv(&p["encryptedApiKey"]).is_empty()
+        && endpoint(p).is_ok_and(|url| official_speech(&url));
     let current = active(v)?;
     if eligible(current) { return Ok(current); }
     let mut options = array(&v["profiles"])?.iter().chain([&v["default"]]).filter(|p| eligible(p));
@@ -142,11 +142,53 @@ fn speech_connection(v: &V) -> Res<&V> {
 }
 
 #[cfg(windows)]
-pub fn speech_request(root: &std::path::Path) -> Res<RequestBuilder> {
-    let settings = read_at(root)?;
-    let token = key(speech_connection(&settings)?)?;
-    check(!token.is_empty(), MISSING)?;
-    Ok(http()?.post("https://api.deepseek.com/v1/tools/asr").bearer_auth(token))
+const DEEPSEEK_ASR: &str = "https://api.deepseek.com/v1/tools/asr";
+
+// The renderer can select an existing connection. It cannot supply a
+// destination or key. Require re-selection after the address changes.
+#[cfg(windows)]
+fn speech_target(p: &V) -> Res<V> {
+    let u = endpoint(p)?;
+    check(!strv(&p["encryptedApiKey"]).is_empty() || local(&u), MISSING)?;
+    let target = if official_speech(&u) {
+        DEEPSEEK_ASR.to_owned()
+    } else {
+        check(u.host_str() != Some("api.deepseek.com") &&
+            matches!(strv(&p["apiFormat"]), "openai-chat" | "openai-responses"), BAD)?;
+        if u.path().trim_end_matches('/').ends_with("/audio/transcriptions") {
+            u.as_str().trim_end_matches('/').to_owned()
+        } else { url(p, "audio/transcriptions")? }
+    };
+    Ok(json!({"address":target, "fingerprint":hash(target.as_bytes()), "deepseek":target==DEEPSEEK_ASR}))
+}
+
+#[cfg(windows)]
+pub type SpeechRequest = (RequestBuilder, Option<String>);
+
+#[cfg(windows)]
+fn build_speech_request(settings: &V, choice: &V) -> Res<SpeechRequest> {
+    if choice.is_null() {
+        let token = key(speech_connection(settings)?)?;
+        check(!token.is_empty(), MISSING)?;
+        return Ok((http()?.post(DEEPSEEK_ASR).bearer_auth(token), None));
+    }
+    let p = find(settings, &choice["profileId"])?;
+    let target = speech_target(p)?;
+    check(choice["fingerprint"] == target["fingerprint"], MISSING)?;
+    let model = if target["deepseek"] == true { None } else {
+        let value = strv(&choice["model"]).trim();
+        check(!value.is_empty() && value.len() <= 200 && !value.chars().any(char::is_control), BAD)?;
+        Some(value.to_owned())
+    };
+    let token = key(p)?;
+    let mut req = http()?.post(strv(&target["address"]));
+    if !token.is_empty() { req = req.bearer_auth(token); }
+    Ok((req, model))
+}
+
+#[cfg(windows)]
+pub fn speech_request(root: &std::path::Path, choice: &V) -> Res<SpeechRequest> {
+    build_speech_request(&read_at(root)?, choice)
 }
 
 #[cfg(all(windows, test))]
@@ -172,6 +214,35 @@ fn speech_uses_only_an_unambiguous_official_connection() {
     v["activeProfileId"] = json!("a");
     v["mode"] = json!("demo");
     assert!(speech_connection(&v).is_err());
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn dictation_pins_destination_independently_and_rejects_stale_profiles() {
+    let mut settings = json!({"mode":"api","activeProfileId":"chat","profiles":[
+        {"id":"chat","baseURL":"https://api.deepseek.com","encryptedApiKey":"unused"},
+        {"id":"speech","apiFormat":"openai-chat","baseURL":"http://127.0.0.1:9001/v1/chat/completions"}
+    ]});
+    let public_profile = public(&settings["profiles"][1], true);
+    let mut choice = json!({"profileId":"speech","fingerprint":public_profile["speech"]["fingerprint"],"model":"voice-v1"});
+    let (request,model) = build_speech_request(&settings,&choice).unwrap();
+    assert_eq!(model.as_deref(),Some("voice-v1"));
+    assert_eq!(request.build().unwrap().url().as_str(),"http://127.0.0.1:9001/v1/audio/transcriptions");
+    assert_eq!(settings["activeProfileId"],"chat");
+    for id in ["deleted","chat"] {
+        choice["profileId"]=json!(id);
+        assert!(build_speech_request(&settings,&choice).is_err());
+    }
+    choice["profileId"]=json!("speech");
+    for bad in ["","a\r\nb"] {
+        choice["model"]=json!(bad);
+        assert!(build_speech_request(&settings,&choice).is_err());
+    }
+    choice["model"]=json!("voice-v1");
+    settings["profiles"][1]["baseURL"]=json!("http://127.0.0.1:9002");
+    assert!(build_speech_request(&settings,&choice).is_err());
+    assert!(speech_target(&json!({"baseURL":"http://example.org","apiFormat":"openai-chat"})).is_err());
+    assert_eq!(speech_target(&settings["profiles"][0]).unwrap()["address"],DEEPSEEK_ASR);
 }
 
 fn checked(v: &V, old: &V, required: bool, model: bool) -> Res<V> {
@@ -242,7 +313,9 @@ fn public(p: &V, details: bool) -> V {
     if details {
         out["name"] = p["name"].clone();
         out["id"] = p["id"].clone();
-        out["keySaved"] = json!(has)
+        out["keySaved"] = json!(has);
+        #[cfg(windows)]
+        if let Ok(target) = speech_target(p) { out["speech"] = target; }
     }
     out
 }

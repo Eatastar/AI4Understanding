@@ -1,3 +1,4 @@
+import { VoiceInputButton } from './components/VoiceInputButton';
 import { t, getLocale, localeDirection } from './i18n/locale';
 import { downloadJson } from './adapters/download';
 import { useLocale } from './i18n/react';
@@ -2078,6 +2079,7 @@ export function ChatView(props: ChatViewProps) {
   useLocale();
   const wikiActions=useContext(AnnotationActions);
   const { conversation, settings, isRunning, globallyBusy } = props;
+  const [dictating, setDictating] = useState(false);
   const projectChat = Boolean(conversation.projectId);
   const [searchMode, setSearchMode] = useState<ChatSearchMode>('local');
   useEffect(() => { if (!props.visible) setSearchMode('local'); }, [props.visible]);
@@ -2297,7 +2299,13 @@ export function ChatView(props: ChatViewProps) {
       </div>
       {!atBottom && <button className="scroll-bottom icon-button" aria-label={t("回到对话底部")} onClick={chatPosition.scrollToBottom}><ArrowDown size={18} /></button>}
       <div className="composer-area">
-        <ComposerPrimitive.Root className="main-composer" {...confirmationScope}>
+        <ComposerPrimitive.Root className="main-composer" {...confirmationScope}
+          onSubmitCapture={event => { if (dictating) { event.preventDefault(); event.stopPropagation(); } }}
+          onKeyDownCapture={event => {
+            if (!dictating) return;
+            if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); }
+            if (event.key === 'Escape') { event.stopPropagation(); (event.target as HTMLElement).blur(); }
+          }}>
           {conversation.pendingSection !== undefined && <div className="inquiry-section-composer">
             <span><SeparatorHorizontal size={15} />{t('新段落')} · {t('上文已隔离')}</span>
             <input type="text" maxLength={SECTION_TITLE_LIMIT} aria-label={t('段落名称（可选）')} placeholder={t('段落名称（可选）')} value={conversation.pendingSection} disabled={globallyBusy}
@@ -2320,7 +2328,7 @@ export function ChatView(props: ChatViewProps) {
                 onClick={() => setSelectedKnowledge(previous => previous.filter(id => id !== card.id))}><X size={14} /></button>
             </div>)}
           </div>}
-          <ComposerPrimitive.Input className="composer-input" placeholder={t(props.textReference ? '就这段文字，你想问什么？' : projectChat && conversation.messages.length ? '继续追问…' : '想弄懂什么？从这里开始…')} aria-label={t("输入主对话问题")} autoFocus={false} disabled={globallyBusy} maxRows={7} addAttachmentOnPaste={false} unstable_focusOnScrollToBottom={false} unstable_focusOnRunStart={false} onChange={props.knowledge ? openKnowledgeMention : undefined} />
+          <ComposerPrimitive.Input data-voice-input className="composer-input" placeholder={t(props.textReference ? '就这段文字，你想问什么？' : projectChat && conversation.messages.length ? '继续追问…' : '想弄懂什么？从这里开始…')} aria-label={t("输入主对话问题")} autoFocus={false} disabled={globallyBusy} maxRows={7} addAttachmentOnPaste={false} unstable_focusOnScrollToBottom={false} unstable_focusOnRunStart={false} onChange={props.knowledge ? openKnowledgeMention : undefined} />
           <div className="composer-toolbar">
             <div className="composer-quick-actions"><button type="button" className="upload-document-button" aria-label={t("添加本地文件")} title={`${t(conversation.projectId ? '添加文件到当前项目' : '打开新文件时创建同名项目')}\n${t("本地文件格式：PDF、EPUB、MOBI、AZW3、TXT、Markdown。")}`} disabled={globallyBusy} onClick={props.onUpload}><Paperclip size={15} /><span className="composer-action-label">{props.fileBusy ? t("读取中…") : t("本地文件")}</span></button>
               <button type="button" className="chat-reference-trigger" data-selected={referenceCount > 0 || undefined} aria-label={t(referenceLabel)} title={t(referenceLabel)} aria-haspopup="dialog" disabled={globallyBusy} onClick={() => setPickingAnnotations(true)}><MessageSquareQuote size={15} /><span className="composer-action-label">{t(referenceLabel)}</span></button>
@@ -2338,7 +2346,9 @@ export function ChatView(props: ChatViewProps) {
             {settings.mode === 'api' && !settings.activeProfileId && <option value="__current__" disabled>{settings.model || t("当前连接（未保存）")}</option>}
             {settings.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.model}{!profile.hasApiKey && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?=[:/]|$)/.test(profile.baseURL) ? t("（需填写密钥）") : ''}</option>)}
             <option value="__manage__">{t("＋ 添加或管理模型…")}</option>
-            </NativeSelect></div>{isRunning ? <ComposerPrimitive.Cancel className="send-button" aria-label={t(props.researchRun ? '停止检索' : '停止生成')}><Square size={15} fill="currentColor" /></ComposerPrimitive.Cancel> : <ComposerPrimitive.Send className="send-button" aria-label={t("发送问题")} {...confirmShortcut}><ArrowUp size={20} /></ComposerPrimitive.Send>}
+            </NativeSelect></div>
+            {!isRunning && <VoiceInputButton disabled={globallyBusy} onActive={setDictating} />}
+            {isRunning ? <ComposerPrimitive.Cancel className="send-button" aria-label={t(props.researchRun ? '停止检索' : '停止生成')}><Square size={15} fill="currentColor" /></ComposerPrimitive.Cancel> : <ComposerPrimitive.Send data-voice-send disabled={dictating || undefined} className="send-button" aria-label={t("发送问题")} {...confirmShortcut}><ArrowUp size={20} /></ComposerPrimitive.Send>}
           </div>
         </ComposerPrimitive.Root>
         <p className="composer-footnote">{t("Enter 发送，Shift + Enter 换行")}<span>·</span>{t(hasFileChoices ? '选中的文件和批注会带入本轮对话。' : '批注独立提问，聊天只引用你主动选择的批注')}</p>

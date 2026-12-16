@@ -236,7 +236,7 @@ fn receive(
                 let Some(host) = helper.as_mut() else { return false; };
                 match action {
                     "start" if READY.get() && !SAVING.get() && unsafe { GetForegroundWindow() == hwnd } =>
-                        host.start_dictation(id, data["online"].as_bool() == Some(true)),
+                        host.start_dictation(id, data["online"].as_bool() == Some(true), data["choice"].clone()),
                     "stop" | "cancel" => { host.stop_dictation(Some(id), action == "cancel"); true }
                     _ => false,
                 }

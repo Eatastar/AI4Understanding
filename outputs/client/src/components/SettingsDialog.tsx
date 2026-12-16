@@ -22,7 +22,7 @@ function editProfile(profile: ModelProfile): ProfileInput {
 
 export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, style, onClose, onSaveProfile, onDeleteProfile, onSelectProfile }: {
   settings: ModelSettings;
-  purpose?: 'chat' | 'translation';
+  purpose?: 'chat' | 'translation' | 'dictation';
   initialProfileId?: string | null;
   style?: CSSProperties;
   onClose: () => void;
@@ -34,7 +34,7 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
   const dialog = useRef<HTMLDialogElement>(null);
   const connectionName = useRef<HTMLInputElement>(null);
   const firstProfile = initialProfileId === null ? undefined : settings.profiles.find(profile => profile.id === (initialProfileId ?? settings.activeProfileId)) ?? settings.profiles[0];
-  const [form, setForm] = useState<ProfileInput>(() => firstProfile ? editProfile(firstProfile) : { ...profileFromPreset(connectionPresets[0], purpose === 'translation' ? '' : settings.systemPrompt), name: t(connectionPresets[0].name) });
+  const [form, setForm] = useState<ProfileInput>(() => firstProfile ? editProfile(firstProfile) : { ...profileFromPreset(connectionPresets[0], purpose !== 'chat' ? '' : settings.systemPrompt), name: t(connectionPresets[0].name) });
   const [presetId, setPresetId] = useState<string | null>(firstProfile ? null : 'relay');
   const [otherPresetId, setOtherPresetId] = useState('custom');
   const [apiKey, setApiKey] = useState('');
@@ -53,14 +53,14 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
   function choosePreset(id: string) {
     const next = connectionPresets.find(item => item.id === id);
     if (!next) return;
-    setForm({ ...profileFromPreset(next, purpose === 'translation' ? '' : settings.systemPrompt), name: t(next.name) });
+    setForm({ ...profileFromPreset(next, purpose !== 'chat' ? '' : settings.systemPrompt), name: t(next.name) });
     setOtherPresetId('custom');
     setPresetId(id); setApiKey(''); setClearApiKey(false); setDeleteId(null); setError('');
   }
   function chooseOtherPreset(id: string) {
     const next = otherConnectionPresets.find(item => item.id === id);
     if (!next) return;
-    setForm({ ...profileFromPreset(next, purpose === 'translation' ? '' : settings.systemPrompt), name: t(next.name) });
+    setForm({ ...profileFromPreset(next, purpose !== 'chat' ? '' : settings.systemPrompt), name: t(next.name) });
     setOtherPresetId(id); setApiKey(''); setClearApiKey(false); setDeleteId(null); setError('');
   }
   function chooseProfile(profile: ModelProfile) {
@@ -75,7 +75,7 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setError(''); setBusy('save');
     try {
-      await onSaveProfile({ ...form, apiKey: apiKey.trim() || undefined, clearApiKey: clearApiKey && !apiKey.trim(), activate: purpose !== 'translation' });
+      await onSaveProfile({ ...form, apiKey: apiKey.trim() || undefined, clearApiKey: clearApiKey && !apiKey.trim(), activate: purpose === 'chat' });
       onClose();
     } catch (e) { setError(e instanceof Error ? e.message : '配置未能保存，请重试。'); }
     finally { setBusy(null); }
@@ -98,7 +98,7 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
 
   return <dialog className="settings-dialog profile-settings-dialog" style={style} ref={dialog} onCancel={onClose} aria-labelledby="settings-title">
     <header className="dialog-header">
-      <div><h2 id="settings-title">{purpose === 'translation' ? t("翻译的共享 API 连接") : t("我的模型")}</h2><p className="profile-dialog-intro">{purpose === 'translation' ? t("新建连接可供全程序使用；编辑共享连接会影响所有使用它的功能。翻译提示词在翻译设置中调整。") : t("提前保存连接，聊天时在输入框左下角切换。")}</p></div>
+      <div><h2 id="settings-title">{purpose === 'dictation' ? t("听写的共享 API 连接") : purpose === 'translation' ? t("翻译的共享 API 连接") : t("我的模型")}</h2><p className="profile-dialog-intro">{purpose === 'dictation' ? t("编辑共享连接会影响所有使用它的功能。") : purpose === 'translation' ? t("新建连接可供全程序使用；编辑共享连接会影响所有使用它的功能。翻译提示词在翻译设置中调整。") : t("提前保存连接，聊天时在输入框左下角切换。")}</p></div>
       <button type="button" className="icon-button" aria-label={t("关闭设置")} onClick={onClose}><X size={20} /></button>
     </header>
 
@@ -116,12 +116,12 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
             {settings.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.model}{settings.activeProfileId === profile.id && settings.mode === 'api' ? t(" ✓ 使用中") : ''}</option>)}
           </SettingsSelect>
           <div className="profile-picker-actions">
-            <button type="button" className="profile-text-button" onClick={() => currentProfile && selectProfile(currentProfile.id)} disabled={Boolean(busy) || !currentProfile || (purpose !== 'translation' && settings.activeProfileId === currentProfile.id && settings.mode === 'api')}>{purpose === 'translation' ? t("用于翻译") : currentProfile && settings.activeProfileId === currentProfile.id && settings.mode === 'api' ? t("使用中") : t("使用")}</button>
+            <button type="button" className="profile-text-button" onClick={() => currentProfile && selectProfile(currentProfile.id)} disabled={Boolean(busy) || !currentProfile || (purpose === 'chat' && settings.activeProfileId === currentProfile.id && settings.mode === 'api')}>{purpose === 'dictation' ? t("用于听写") : purpose === 'translation' ? t("用于翻译") : currentProfile && settings.activeProfileId === currentProfile.id && settings.mode === 'api' ? t("使用中") : t("使用")}</button>
             <button type="button" className="icon-button" aria-label={t("编辑所选连接")} title={t("编辑所选连接")} onClick={() => { connectionName.current?.focus(); connectionName.current?.select(); }} disabled={Boolean(busy) || !currentProfile}><Pencil size={14} /></button>
             <button type="button" className="icon-button" aria-label={t("删除所选连接")} title={t("删除所选连接")} onClick={() => { setError(''); if (currentProfile) setDeleteId(currentProfile.id); }} disabled={Boolean(busy) || !currentProfile}><Trash2 size={14} /></button>
           </div>
         </div>
-        {currentProfile && <p className="profile-selection-status">{currentProfile.hasApiKey ? (currentProfile.keySaved ? t("密钥已加密保存") : t("密钥仅本次有效")) : t("未设置密钥；本机服务未启用鉴权时可留空")}<span>{purpose === 'translation' ? t("选择此连接用于翻译，不切换聊天连接。") : t("选择后可在下方编辑，点击“使用”切换。")}</span></p>}
+        {currentProfile && <p className="profile-selection-status">{currentProfile.hasApiKey ? (currentProfile.keySaved ? t("密钥已加密保存") : t("密钥仅本次有效")) : t("未设置密钥；本机服务未启用鉴权时可留空")}<span>{purpose === 'dictation' ? t("选择此连接用于听写，不切换聊天连接。") : purpose === 'translation' ? t("选择此连接用于翻译，不切换聊天连接。") : t("选择后可在下方编辑，点击“使用”切换。")}</span></p>}
         {deleteId && currentProfile?.id === deleteId && <ConfirmDialog className="profile-delete-confirm"
           title={t('删除模型连接？')} action={t(busy === 'delete' ? '删除中…' : '确认删除')}
           busy={Boolean(busy)} error={error && t(error)} onCancel={() => { setDeleteId(null); setError(''); }}
@@ -130,7 +130,7 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
           <p>{t('此连接及其密钥将被删除，聊天和批注会保留。')}</p>
         </ConfirmDialog>}
       </>}
-      {purpose !== 'translation' && <button type="button" className="profile-demo-button" onClick={() => selectProfile(null)} disabled={Boolean(busy)}>{settings.mode === 'demo' && <Check size={13} />}{t("使用本地演示")}<span>{t("不调用 API")}</span></button>}
+      {purpose === 'chat' && <button type="button" className="profile-demo-button" onClick={() => selectProfile(null)} disabled={Boolean(busy)}>{settings.mode === 'demo' && <Check size={13} />}{t("使用本地演示")}<span>{t("不调用 API")}</span></button>}
     </section>
 
     <form onSubmit={submit}>
@@ -159,10 +159,10 @@ export function SettingsDialog({ settings, purpose = 'chat', initialProfileId, s
         <p className="field-help profile-storage-help">{settings.persistence === 'encrypted' ? t("密钥使用本机系统加密保存，重启后可继续使用。") : settings.persistence === 'configuration' ? t("连接配置会保存在本机；密钥仅本次运行有效，重启后需重新填写。") : t("当前只能在本次运行中保留连接和密钥，退出后需重新填写。")}{t("密钥不会进入聊天记录或聊天备份。")}</p>
         {settings.storageWarning && <p className="profile-key-notice">{t(settings.storageWarning)}</p>}
         <label className="field-label">{t('图片理解')}<SettingsSelect value={form.imageInput || 'auto'} onChange={event => setForm({ ...form, imageInput: event.target.value as ProfileInput['imageInput'] })}><option value="auto">{t('自动：按接口返回判断')}</option><option value="supported">{t('支持图片')}</option><option value="unsupported">{t('不支持图片（仅文字）')}</option></SettingsSelect></label><p className="field-help">{t('不确定时保留自动；明确只支持文字时可提前阻止图片请求。')}</p>
-        {purpose !== 'translation' && <><label className="field-label">{t("回答偏好")}<textarea className="field-input" rows={3} value={localizedResponsePrompt(form.systemPrompt, getLocale())} onChange={e => setForm({ ...form, systemPrompt: e.target.value })} placeholder={t("例如：解释清楚，适当举例。")} /></label><p className="field-help">{t('默认按界面语言回答；在偏好或本次问题中指定其他语言时，按你的要求回答。')}</p></>}
+        {purpose === 'chat' && <><label className="field-label">{t("回答偏好")}<textarea className="field-input" rows={3} value={localizedResponsePrompt(form.systemPrompt, getLocale())} onChange={e => setForm({ ...form, systemPrompt: e.target.value })} placeholder={t("例如：解释清楚，适当举例。")} /></label><p className="field-help">{t('默认按界面语言回答；在偏好或本次问题中指定其他语言时，按你的要求回答。')}</p></>}
       </fieldset>
       {!deleteId && error && <p className="form-error" role="alert">{t(error)}</p>}
-      <footer className="dialog-footer profile-dialog-footer"><span>{t("保存和切换都不会发送问题")}</span><div><button type="button" className="profile-text-button" onClick={onClose} disabled={Boolean(busy)}>{t("取消")}</button><button className="primary-button" {...confirmShortcut} disabled={Boolean(busy)} type="submit"><PlugZap size={16} />{busy === 'save' ? t("保存中…") : purpose === 'translation' ? t("保存并用于翻译") : t("保存并使用")}</button></div></footer>
+      <footer className="dialog-footer profile-dialog-footer"><span>{t("保存和切换都不会发送问题")}</span><div><button type="button" className="profile-text-button" onClick={onClose} disabled={Boolean(busy)}>{t("取消")}</button><button className="primary-button" {...confirmShortcut} disabled={Boolean(busy)} type="submit"><PlugZap size={16} />{busy === 'save' ? t("保存中…") : purpose === 'dictation' ? t("保存并用于听写") : purpose === 'translation' ? t("保存并用于翻译") : t("保存并使用")}</button></div></footer>
     </form>
     <details className="project-about"><summary>{t("关于本项目")}</summary><strong>{__APP_NAME__} ({__APP_SHORT_NAME__})</strong><p>{t("本项目的原创应用代码全部由 GPT 通过 Codex 实现；发起者负责提出想法、确定需求及功能取舍。第三方组件保留各自作者署名与许可证。")}</p><p>{t("欢迎下载、使用 AI agent 或 vibe coding 修改成适合自己的版本。发布衍生版本时，请在说明中链接本项目。")}</p><a href="https://github.com/Eatastar/AI-Embedded-Paper-PDF-Reader" target="_blank" rel="noreferrer">{t("项目源码与说明")}</a></details>
   </dialog>;

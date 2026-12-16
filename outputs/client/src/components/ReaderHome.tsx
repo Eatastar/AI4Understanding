@@ -1,3 +1,4 @@
+import { VoiceInputButton } from './VoiceInputButton';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { ArrowRight, ArrowUp, BookOpenText, ChevronDown, FolderClosed, FolderOpen, MessageSquare, Plus, Search, Settings2 } from 'lucide-react';
@@ -60,6 +61,7 @@ interface Props extends ToolbarProps {
 export function ReaderHome({ menu, setupHint, recent, conversations, busy, loading, exploreBusy, onOpenFile, onDropFile, onOpenDocument, onSetRecentHidden, onExplore, onProject, onNewProject, onOrganizeProjects, onChat, onSettings, onAppearance, settings, onChooseModel, onWiki }: Props) {
   useLocale();
   const [question, setQuestion] = useState('');
+  const [dictating, setDictating] = useState(false);
   const [syncSearch, setSyncSearch] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -100,17 +102,19 @@ export function ReaderHome({ menu, setupHint, recent, conversations, busy, loadi
         </div>
         <form className="inquiry-search-form" onSubmit={event => {
           event.preventDefault();
+          if (dictating) return;
           const action = homeQuestionAction(question, syncSearch);
           if (action && !busy && !exploreBusy && onExplore(action)) {
             setQuestion(''); setSyncSearch(action.nextSearch);
           }
         }}>
-          <input aria-label={t('主问题')} value={question} maxLength={INQUIRY_QUESTION_LIMIT} onChange={event => setQuestion(event.currentTarget.value)} placeholder={t('输入想探索的问题…')} />
+          <input data-voice-input aria-label={t('主问题')} value={question} maxLength={INQUIRY_QUESTION_LIMIT} onChange={event => setQuestion(event.currentTarget.value)} placeholder={t('输入想探索的问题…')} />
           <div className="inquiry-home-submit">
             <button type="button" className="research-toggle" aria-pressed={syncSearch} disabled={busy || exploreBusy} onClick={() => setSyncSearch(value => !value)}>
               <Search size={14} />{t('同步检索文献')}
             </button>
-            <button type="submit" className="primary-button" {...confirmShortcut} disabled={busy || exploreBusy || !question.trim()}>
+            <VoiceInputButton disabled={busy || exploreBusy} onActive={setDictating} />
+            <button type="submit" className="primary-button" {...confirmShortcut} disabled={busy || exploreBusy || dictating || !question.trim()}>
               {t(syncSearch ? '探索' : '提问')}{syncSearch ? <Search size={16} /> : <ArrowUp size={16} />}
             </button>
           </div>

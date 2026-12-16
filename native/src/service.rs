@@ -108,12 +108,12 @@ impl Service {
         Ok(std::mem::take(&mut self.ticket))
     }
     #[cfg(windows)]
-    pub fn start_dictation(&mut self, id: u64, online: bool) -> bool {
+    pub fn start_dictation(&mut self, id: u64, online: bool, choice: V) -> bool {
         if self.dictation.as_ref().is_some_and(|s| !s.finished()) { return false; }
         let (tx, window) = (self.tx.clone(), self.hwnd);
         let provider = if online {
             let Some(runtime) = self.runtime.as_ref() else { return false; };
-            Some((self.speech_profile.clone(), runtime.handle().clone()))
+            Some((self.speech_profile.clone(), runtime.handle().clone(), choice))
         } else { None };
         self.dictation = crate::dictation::Session::start(id, provider, move |state, text| {
             let reply = json!({"id":id,"voiceTyping":{"state":state,"text":text}});

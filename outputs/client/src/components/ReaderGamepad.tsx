@@ -66,7 +66,7 @@ function attachGamepad(navigate: Navigate) {
     if (inCaption) caption?.('hide');
     inCaption = captionHeld = false;
   }
-  let read = controllerGestures(), raf = 0, lastInput = -Infinity, aiming = false;
+  let read = controllerGestures(), raf = 0, lastInput = -Infinity, aiming = false, scrollHidden = false;
   let start: ReaderGlyph | undefined, preview: Range | undefined, level = 0;
   let frameDoc: Document | null = null, lastCard: HTMLElement | undefined, lastDialog: Element | undefined;
   let deleting: HTMLElement | undefined, dictation: { from?: HTMLElement; until: number } | undefined;
@@ -88,7 +88,7 @@ function attachGamepad(navigate: Navigate) {
     leaveCaption();
     clearSelection();
     pointer.hide();
-    aiming = auto = false;
+    aiming = auto = scrollHidden = false;
     rest = 0;
   }
   function endPeek() {
@@ -224,7 +224,13 @@ function attachGamepad(navigate: Navigate) {
     const guide = root?.querySelector<HTMLDialogElement>('.gamepad-guide') ?? document.querySelector<HTMLDialogElement>('.gamepad-guide');
     const body = card?.querySelector<HTMLElement>(scrollArea);
     const focus = document.activeElement;
-    const mic = card?.querySelector<HTMLButtonElement>('[data-voice-button]');
+    const chatSelector = '.main-composer, .inquiry-search-form';
+    const chat = !card && !dialog && (voice || select || send || back)
+      ? (aiming ? document.elementFromPoint(p.x, p.y)?.closest(chatSelector) : focus?.closest(chatSelector)) ??
+        (!surface ? Array.from(document.querySelectorAll(chatSelector)).find(visible) : null)
+      : null;
+    const mic = (voice || select || send || back ? document.querySelector<HTMLButtonElement>('[data-voice-button][aria-pressed=true]') : null)
+      ?? (card ?? chat)?.querySelector<HTMLButtonElement>('[data-voice-button]');
     const recording = mic?.getAttribute('aria-pressed') === 'true';
     if (dictation) {
       if (time > dictation.until || dialog || back || recording) dictation = undefined;
@@ -313,7 +319,8 @@ function attachGamepad(navigate: Navigate) {
     const blocked = dialog || popover || chooser;
     const crop = root?.querySelector('.figure-crop-layer');
     if (!blocked && recording && (voice || select || send || back)) {
-      if (back) card?.querySelector<HTMLTextAreaElement>('textarea[data-voice-input]')?.blur();
+      if (back) mic.closest('.main-composer, .inquiry-search-form, .annotation-draft, .sub-annotation-composer')
+        ?.querySelector<HTMLElement>('[data-voice-input]')?.blur();
       else if (voice || !mic.hasAttribute('data-online')) mic.click();
       return;
     }
@@ -374,7 +381,11 @@ function attachGamepad(navigate: Navigate) {
         if (index >= 0) slots[index + nudge]?.click();
         return;
       }
-      if (card && voice) { hide(); mic?.click(); return; }
+      if ((card || chat) && voice) { hide(); mic?.click(); return; }
+      if (chat && select && !aiming && !dx && !dy && focus?.matches('[data-voice-input]')) {
+        click(chat, chat.matches('.main-composer') ? '[data-voice-send]:enabled' : 'button[type=submit]:enabled');
+        return;
+      }
       if (card && (send || (select && !aiming && !dx && !dy))) {
         const input = card.querySelector<HTMLTextAreaElement>('textarea[data-voice-input]:enabled');
         if (input?.value.trim()) click(card, '[data-reader-send]:enabled');
@@ -407,6 +418,15 @@ function attachGamepad(navigate: Navigate) {
       pointer.release();
       return;
     }
+    // Keep the selection and last aim, but never redraw or click an invisible target while scrolling.
+    if (vertical && !dx && !dy && !pointer.dragging && !captionHeld) {
+      leaveCaption();
+      if (!pointer.dot.hidden) pointer.hide();
+      scrollHidden = aiming;
+      return;
+    }
+    if (scrollHidden && !dx && !dy && !nudge && !row) return;
+    scrollHidden = false;
     if (!aiming && !dx && !dy && !nudge && !row && !input.translate && (!surface || !select && !voice || blocked)) return;
     if (pointer.dot.hidden && !aiming) {
       const bounds = view?.getBoundingClientRect();

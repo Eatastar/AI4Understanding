@@ -1,3 +1,4 @@
+import { VoiceSettingsProvider, VoiceSettingsButton } from './VoiceSettings';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
@@ -69,7 +70,7 @@ export function TranslationButton() {
   useLocale();
   const actions = useTranslation();
   if (!actions) return null;
-  return <button type="button" className="document-tool-button translation-trigger" aria-label={t('划词翻译设置')} title={`${t('划词翻译')} · ${shortcutLabel(actions.preferences.shortcut)}`} onClick={actions.openSettings}><Languages size={17} /><span>{t('翻译')}</span></button>;
+  return <><button type="button" className="document-tool-button translation-trigger" aria-label={t('划词翻译设置')} title={`${t('划词翻译')} · ${shortcutLabel(actions.preferences.shortcut)}`} onClick={actions.openSettings}><Languages size={17} /><span>{t('翻译')}</span></button><VoiceSettingsButton /></>;
 }
 export function ShortcutButton() {
   useLocale();
@@ -235,7 +236,7 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
   }, [result?.id]);
   const sourceKey = result?.source.sourceKey ?? null;
   const value = useMemo(() => ({ preferences, sourceKey, translate: (source: TranslationSelection) => { void run(source); }, releaseSource, openSettings, openShortcuts, enabled: enabled && !settingsOpen && !shortcutsOpen }), [preferences, sourceKey, run, releaseSource, openSettings, openShortcuts, enabled, settingsOpen, shortcutsOpen]);
-  return <TranslationContext.Provider value={value}>{children}
+  return <TranslationContext.Provider value={value}><VoiceSettingsProvider settings={settings} onSaveProfile={onSaveProfile} onDeleteProfile={onDeleteProfile}>{children}</VoiceSettingsProvider>
     {settingsOpen && <TranslationSettings settings={settings} value={preferences} onSave={changePreferences} onClose={() => setSettingsOpen(false)} onSaveProfile={onSaveProfile} onDeleteProfile={onDeleteProfile} />}
     {shortcutsOpen && <ShortcutSettings value={preferences} onSave={changePreferences} onClose={() => setShortcutsOpen(false)} />}
     {result && createPortal(<MovableAnnotationPopup key={result.id} popupRef={popup} style={position}><section className="annotation-card translation-result" role="dialog" aria-label={t('临时译文')} data-testid="translation-result">

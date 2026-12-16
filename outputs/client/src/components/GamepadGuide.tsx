@@ -1,3 +1,4 @@
+import { useVoiceDestination } from './VoiceSettings';
 import { currentPadFamily } from '../adapters/gamepad';
 import { useEffect, useId, useState, type RefObject } from 'react';
 import { Gamepad2, X } from 'lucide-react';
@@ -26,6 +27,7 @@ export function GamepadGuide({ dialog }: { dialog: RefObject<HTMLDialogElement |
     switch: ['Switch', 'B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '+'],
   }[family];
   const voice = !!window.learnSomething?.voiceTyping;
+  const { choice, open, speech, stale } = useVoiceDestination();
   const online = useOnlineDictation();
   const row = (key: string, label: string) => <div><dt><kbd dir="ltr" data-face={key.length === 1 || undefined}>{key}</kbd></dt><dd>{t(label)}</dd></div>;
   return <dialog ref={dialog} className="settings-dialog gamepad-guide" data-family={family} aria-labelledby={title}
@@ -36,12 +38,13 @@ export function GamepadGuide({ dialog }: { dialog: RefObject<HTMLDialogElement |
     </header>
     {voice && <div className="dictation-setting">
       <label>
-        <input type="checkbox" data-online-dictation checked={online} aria-describedby={title + '-voice'}
+        <input type="checkbox" data-online-dictation disabled={stale && !online} checked={online} aria-describedby={title + '-voice'}
           onChange={event => setOnlineDictation(event.target.checked)} />
-        {t('DeepSeek 在线听写')}
+        {t(choice ? '在线听写' : 'DeepSeek 在线听写')}
         <kbd data-face>{voiceKey}</kbd>
       </label>
-      <p id={title + '-voice'}>{t('开启后，请在 60 秒内结束听写。仅将本次录音发送给 DeepSeek，自动识别语言，按时长计费。关闭时使用本机听写。')}</p>
+      <p id={title + '-voice'}>{stale ? t('听写连接已变更或不可用，请检查地址并重新保存。') : choice ? <><bdi>{speech?.address}</bdi> · {t('结束时仅将本次录音发送到所选服务，可能产生费用。请在 60 秒内结束，取消或超时不上传。')}</> : t('开启后，请在 60 秒内结束听写。仅将本次录音发送给 DeepSeek，自动识别语言，按时长计费。关闭时使用本机听写。')}</p>
+      <button type="button" className="profile-text-button" onClick={() => { dialog.current?.close(); open?.(); }}>{t('语音输入设置')}</button>
     </div>}
     <h3>{t('阅读与选字')}</h3>
     <dl>
