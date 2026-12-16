@@ -2,6 +2,8 @@
 
 The Rust service and reader UI are shared across the desktop hosts. Windows uses WebView2, Linux uses GTK 3 with WebKitGTK 4.1, and macOS uses Cocoa with WKWebView. Node.js and pnpm build the static UI. They are not included in the native packages.
 
+On Ubuntu install `libsdl3-dev` to build. The DEB depends on the system `libsdl3-0` library. When WebKit lacks a Gamepad API, the focused reader receives standard button positions and stick values from SDL. CI exercises SDL hotplug with a virtual controller and checks the cursor and guide in the packaged WebKit app using simulated input. Physical devices and Bluetooth drivers still need hardware testing.
+
 The macOS and Linux profiles are independent of the Electron version. File access starts with a native file selection and a matching SHA-256 digest. Dragged files without a native file grant use the existing embedded copy fallback. The local service listens only on loopback and starts with a one-use ticket. Credential and path tokens are encrypted using AES-256-GCM, with a per-user key stored by Keychain or Secret Service. Unlock the system keyring to save model connections. Windows uses DPAPI.
 
 ## Reading with an Xbox controller

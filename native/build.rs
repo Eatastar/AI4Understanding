@@ -2,7 +2,7 @@ use std::{env, process::Command};
 
 fn pkg(option: &str) -> String {
     let run = Command::new("pkg-config")
-        .args([option, "webkit2gtk-4.1", "libsecret-1"])
+        .args([option, "webkit2gtk-4.1", "libsecret-1", "sdl3"])
         .output()
         .expect("pkg-config is required");
     assert!(
@@ -29,6 +29,7 @@ fn main() {
         }
         "linux" => {
             println!("cargo:rerun-if-changed=src/gtk.c");
+            println!("cargo:rerun-if-changed=src/gtk_pad.h");
             cc::Build::new()
                 .file("src/gtk.c")
                 .flags(pkg("--cflags").split_whitespace())

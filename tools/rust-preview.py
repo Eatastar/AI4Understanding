@@ -164,7 +164,7 @@ def linux(src, out, tmp, arch):
         raise RuntimeError("Unknown glibc version")
     control.write_text(f"Package: ai4understanding-rust\nVersion: {VERSION}\nArchitecture: {cpu}\n"
         "Maintainer: Eatastar <noreply@github.com>\nSection: education\nPriority: optional\n"
-        f"Depends: libc6 (>= {libc}), libgcc-s1, libwebkit2gtk-4.1-0 (>= 2.48), libgtk-3-0t64, libsecret-1-0, libssl3t64, ca-certificates\n"
+        f"Depends: libc6 (>= {libc}), libgcc-s1, libwebkit2gtk-4.1-0 (>= 2.48), libgtk-3-0t64, libsecret-1-0, libssl3t64, libsdl3-0 (>= 3.2), ca-certificates\n"
         "Recommends: gnome-keyring, fonts-noto-cjk\n"
         "Description: AI4Understanding reading and personal wiki preview (Rust)\n")
     package=out/f"{NAME}-{VERSION}-Linux-{arch}.deb"

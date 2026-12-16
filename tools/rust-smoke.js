@@ -63,24 +63,41 @@
     if (typeof navigator.getGamepads === 'function') {
       const pad = { connected: true, id: 'Xbox', index: 0, mapping: 'standard',
         axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed: false})) };
-      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+      const nativePad = window.__ai4uPad;
+      const publish = () => nativePad?.(pad.connected ? 1 : 0,
+        pad.buttons.reduce((bits, b, i) => bits | (Number(b.pressed) << i), 0),
+        ...pad.axes.map(v => v * 256));
+      if (!nativePad) Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pad.connected ? [pad] : [] });
       // Isolated virtual displays can lack a window manager.
       if (!document.hasFocus()) Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
-      window.dispatchEvent(new Event('gamepadconnected'));
+      if (nativePad) publish();
+      else window.dispatchEvent(new Event('gamepadconnected'));
       await new Promise(resolve => setTimeout(resolve, 350));
       pad.axes[0] = .5;
+      publish();
       await wait(() => document.querySelector('.reader-gamepad-cursor:not([hidden])'));
       pad.axes[0] = 0;
       pad.buttons[9].pressed = true;
+      publish();
       await wait(() => document.querySelector('.gamepad-guide[open][data-family=xbox]'));
       pad.buttons[9].pressed = false;
       pad.buttons[1].pressed = true;
+      publish();
       await wait(() => !document.querySelector('.gamepad-guide[open]'));
       pad.connected = false;
-      window.dispatchEvent(new Event('gamepaddisconnected'));
-      trace('Gamepad API available, simulated cursor and guide passed');
+      if (nativePad) {
+        publish();
+        if (navigator.getGamepads().length) throw Error('Controller did not disconnect');
+        nativePad(2, 0, 0, 0, 0, 0);
+        if (navigator.getGamepads()[0]?.id !== 'PlayStation') throw Error('Controller did not reconnect');
+        publish();
+        trace('Linux SDL bridge passed, simulated cursor, guide and reconnect');
+      } else {
+        window.dispatchEvent(new Event('gamepaddisconnected'));
+        trace('Gamepad API available, simulated cursor and guide passed');
+      }
     } else {
-      trace('Gamepad API unavailable in this WebKit host');
+      throw Error('Gamepad API unavailable in this WebKit host');
     }
     await new Promise(resolve => setTimeout(resolve, 900));
     report(9);

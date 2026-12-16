@@ -71,7 +71,12 @@ jobs:
         name: Install WebKit development libraries and isolated display
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsecret-1-dev libsecret-tools libssl-dev pkg-config xvfb xauth dbus-x11 gnome-keyring
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsecret-1-dev libsecret-tools libssl-dev pkg-config xvfb xauth dbus-x11 gnome-keyring libsdl3-dev
+      - if: runner.os == 'Linux'
+        name: Check SDL controller input and hotplug
+        run: |
+          cc -std=c11 -DAI4U_PAD_TEST -x c native/src/gtk_pad.h $(pkg-config --cflags --libs sdl3) -o "$RUNNER_TEMP/pad-test"
+          "$RUNNER_TEMP/pad-test"
       - name: Compile and test the Rust service and native host
         working-directory: native
         run: |

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "gtk_pad.h"
 #include <gtk/gtk.h>
 #include <libsecret/secret.h>
 #include <webkit2/webkit2.h>
@@ -37,6 +38,41 @@ void ui_timeout(uint32_t n) { g_timeout_add_seconds(30, timeout, GUINT_TO_POINTE
 void ui_exit(void) { gtk_main_quit(); }
 void ui_eval(const char *script) {
     if (view) webkit_web_view_evaluate_javascript(view, script, -1, NULL, NULL, NULL, NULL, NULL);
+}
+
+// The bridge runs before the reader mounts, on its top-level page only. Pass
+// numeric samples, never raw USB names, device identifiers or system input.
+static const char pad_script[] =
+    "(()=>{if(location.hostname!=='127.0.0.1'||typeof navigator.getGamepads==='function')return;"
+    "let current=null;"
+    "Object.defineProperty(navigator,'getGamepads',{value:()=>current?[current]:[]});"
+    "window.__ai4uPad=(kind,mask,...axes)=>{"
+    "const previous=current;"
+    "current=kind?{connected:true,id:['','Xbox','PlayStation','Switch'][kind],"
+    "mapping:'standard',index:0,axes:axes.map(x=>x/256),"
+    "buttons:Array.from({length:17},(_,i)=>({pressed:!!(mask&(1<<i))}))}:null;"
+    "if(!previous!==!current)window.dispatchEvent(new Event(current?'gamepadconnected':'gamepaddisconnected'));"
+    "};})();";
+
+static guint pad_timer;
+static PadSample last_sample;
+
+static gboolean poll_pad(gpointer unused) {
+    const char *uri = webkit_web_view_get_uri(view);
+    bool active = gtk_window_is_active(window) && gtk_widget_has_focus(GTK_WIDGET(view))
+        && uri && reader_local(uri);
+    PadSample sample = {0};
+    if (active) sample = pad_read();
+    else pad_close();
+    if (memcmp(&sample, &last_sample, sizeof sample)) {
+        last_sample = sample;
+        char script[128];
+        g_snprintf(script, sizeof script, "window.__ai4uPad?.(%d,%d,%d,%d,%d,%d)",
+            sample.family, sample.buttons, sample.axes[0], sample.axes[1], sample.axes[2], sample.axes[3]);
+        ui_eval(script);
+    }
+    pad_timer = g_timeout_add(sample.family ? 16 : 650, poll_pad, NULL);
+    return G_SOURCE_REMOVE;
 }
 
 static int alert(const char *text, bool ask) {
@@ -181,6 +217,10 @@ void ui_run(const char *launch, const char *profile, bool testing) {
     webkit_web_context_set_sandbox_enabled(context, TRUE);
     view = WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(context));
     WebKitUserContentManager *content = webkit_web_view_get_user_content_manager(view);
+    WebKitUserScript *script = webkit_user_script_new(pad_script, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+    webkit_user_content_manager_add_script(content, script);
+    webkit_user_script_unref(script);
     g_signal_connect(content,"script-message-received::ai4u",G_CALLBACK(message),NULL);
     webkit_user_content_manager_register_script_message_handler(content,"ai4u");
     g_signal_connect(view,"decide-policy",G_CALLBACK(policy),NULL);
@@ -189,8 +229,15 @@ void ui_run(const char *launch, const char *profile, bool testing) {
     g_signal_connect(window,"delete-event",G_CALLBACK(closing),NULL);
     gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
     gtk_widget_show_all(GTK_WIDGET(window));
+    gtk_widget_grab_focus(GTK_WIDGET(view));
+    if (pad_start()) pad_timer = g_timeout_add(250, poll_pad, NULL);
     webkit_web_view_load_uri(view,launch);
     gtk_main();
+    if (pad_timer) {
+        g_source_remove(pad_timer);
+        pad_close();
+        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    }
     gtk_widget_destroy(GTK_WIDGET(window));
     view = NULL; window = NULL;
     g_object_unref(context);
