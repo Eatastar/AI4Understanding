@@ -19,6 +19,7 @@ const demoImages = new Set(demoImageHashes.keys());
 const staticFiles = [
   '.github/workflows/rust-previews.yml', 'tools/rust-preview.py', 'tools/rust-smoke.js',
   'native/Cargo.toml', 'native/Cargo.lock', 'native/build.rs', 'native/bridge.js', 'native/lab.rc', 'native/README.md',
+  'native/voice/recognize.rs',
   '.gitignore', '.gitattributes', 'README.md', 'AGENTS.md', 'LICENSE', 'tools/source-audit.mjs',
   '.github/workflows/native-previews.yml', 'tools/native-preview.py', 'tools/test_native_preview.py',
   'docs/PROJECT.md', 'docs/ROADMAP.md', 'docs/REPOSITORY_POLICY.md', 'docs/CHANGELOG.md',

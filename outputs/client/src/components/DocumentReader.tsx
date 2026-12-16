@@ -1,5 +1,6 @@
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
+import { ReaderGamepad } from './ReaderGamepad';
 import { lazy, Suspense, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -91,7 +92,8 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   const [navigationOpen, setNavigationOpen] = useState(false), [narrow, setNarrow] = useState(false);
   const [figureSelecting, setFigureSelecting] = useState(false), [figureStacked, setFigureStacked] = useState(false);
   const [figureDocked, setFigureDocked] = useState(true);
-  const openedFigure = annotationProps.annotations.find(annotation => annotation.id === annotationProps.openAnnotationId && annotation.figure && annotation.deletedAt === undefined);
+  const readerNote = annotationProps.annotations.find(annotation => annotation.id === annotationProps.openAnnotationId && annotation.deletedAt === undefined);
+  const openedFigure = readerNote?.figure ? readerNote : undefined;
   useEffect(() => () => clearFigureCache(), []);
   const [outline, setOutline] = useState<OutlineEntry[]>([]), [outlineLoading, setOutlineLoading] = useState(false);
   const [outlineError, setOutlineError] = useState(false), [outlineTruncated, setOutlineTruncated] = useState(false);
@@ -454,6 +456,14 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   const original = compareOriginal || appearance.preset === 'original', paper = original ? '#ffffff' : appearance.paper, ink = original ? '#000000' : appearance.ink;
   const palette = useMemo(() => readerTheme(paper, ink) as CSSProperties, [paper, ink]);
   return <section ref={rootRef} className="document-reader" role="region" aria-label={t("文档阅读：{0}", [source.name])} data-testid="document-reader" data-reader-focused={focused} data-reader-figure={!!openedFigure && figureDocked} data-figure-layout={figureStacked ? 'stacked' : 'side'} data-reader-dark={colorLuminance(paper) < .25 ? 'true' : 'false'} data-reader-narrow={narrow} data-reader-layout={continuous ? 'continuous' : 'paged'} style={palette}>
+    <ReaderGamepad pageKey={source.id + view + (continuous ? 'continuous' : pageIndex)} viewport={viewportRef}
+      position={pageIndex} documentId={source.id} onNavigate={setNavigationOpen}
+      onCapture={pdf && view === 'original' && onFigureAsk && !annotationProps.disabled ? toggleFigure : undefined}
+      openId={annotationProps.openAnnotationId} onStep={delta => {
+        const index = pageIndex + delta;
+        if (index >= 0 && index < source.pages.length) selectPage(index);
+      }} disabled={annotationProps.disabled || figureSelecting || !!openedFigure || !!experiment || (view === 'original' && (loading || !!fileError))
+        || (!!annotationProps.openAnnotationId && !readerNote)} />
     <ReaderToolbar figureSelecting={figureSelecting} onToggleFigure={pdf && onFigureAsk ? toggleFigure : undefined} onReturnFromLink={linkHistory.length ? returnFromLink : undefined}
       projectReturn={projectReturn && { title: projectReturn.title, onReturn: () => { flush(); projectReturn.onReturn(); } }}
       onOpenWiki={onOpenWiki && (() => { flush(); onOpenWiki(); })}

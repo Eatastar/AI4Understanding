@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { ReaderGamepad } from './ReaderGamepad';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import type { DocumentReaderProps } from './DocumentReader';
@@ -95,7 +96,8 @@ export default function EbookReader(props: DocumentReaderProps) {
   useEffect(() => { if (frameDoc && page) props.onLocation?.({ documentId: source.id, pageNumber: page.pageNumber }); }, [frameDoc, page, props.onLocation, source.id]);
   const capture = desktop()?.captureEbookSelection;
   const canCapture = Boolean(capture && frameDoc && page && props.onFigureAsk);
-  const openedFigure = props.annotations.find(annotation => annotation.id === props.openAnnotationId && annotation.figure?.ebook && annotation.deletedAt === undefined);
+  const readerNote = props.annotations.find(annotation => annotation.id === props.openAnnotationId && annotation.deletedAt === undefined);
+  const openedFigure = readerNote?.figure?.ebook ? readerNote : undefined;
   const toggleFigure = useCallback(() => {
     frameDoc?.getSelection()?.removeAllRanges();
     document.dispatchEvent(new Event('learn:close-translations'));
@@ -173,6 +175,7 @@ export default function EbookReader(props: DocumentReaderProps) {
     style.textContent = `
       html,body{background:${paper}!important;color:${ink}!important;color-scheme:${darkPaper ? 'dark' : 'light'}}
       html{scrollbar-gutter:stable}
+      html[data-gamepad-reading],html[data-gamepad-reading] *{cursor:none!important}
       ::-webkit-scrollbar{width:5px;height:5px}
       ::-webkit-scrollbar-thumb{background:${ink}2e;border-radius:999px}
       ::-webkit-scrollbar-thumb:hover{background:${ink}52}
@@ -364,6 +367,17 @@ export default function EbookReader(props: DocumentReaderProps) {
   const srcDoc = useMemo(() => chapter ? frameSource(chapter, paper, ink) : '', [chapter]);
   const pageAnnotations = props.annotations.filter(a => !a.figure && a.messageId === page?.messageId && a.versionId === page?.versionId);
   return <section ref={rootRef} className="document-reader ebook-reader" style={palette} data-reader-focused={props.focused} data-reader-dark={colorLuminance(paper) < .179} data-reader-narrow={narrow} data-reader-figure={!!openedFigure && figureDocked} data-figure-layout={narrow ? 'stacked' : 'side'}>
+    <ReaderGamepad viewport={frameRef} frame={frameDoc} openId={props.openAnnotationId}
+      position={chapterIndex} documentId={source.id} onNavigate={setNavigationOpen}
+      onCapture={canCapture && !props.disabled && !capturing ? toggleFigure : undefined}
+      disabled={props.disabled || figureSelecting || capturing || !!openedFigure || !chapter || !!error
+        || (!!props.openAnnotationId && !readerNote)}
+      onStep={delta => {
+        // The chapter iframe is replaced on navigation. Keep input focus in the reader.
+        const frame = frameRef.current;
+        if (frame && document.activeElement === frame) frame.parentElement?.focus({ preventScroll: true });
+        jump(chapterIndex + delta);
+      }} />
     <ReaderToolbar {...props} onClose={() => { savePosition(); props.onClose(); }}
       onOpenWiki={props.onOpenWiki && (() => { savePosition(); props.onOpenWiki?.(); })}
       projectReturn={props.projectReturn && { title: props.projectReturn.title, onReturn: () => { savePosition(); props.projectReturn?.onReturn(); } }}
@@ -372,7 +386,7 @@ export default function EbookReader(props: DocumentReaderProps) {
     {notice}
     <div className="document-reader-body">
       <ReaderNavigation open={navigationOpen} source={source} annotations={props.annotations} pageIndex={chapterIndex} outline={outline.length ? outline : source.pages.map((page, index) => ({ key: page.messageId, title: page.title || t('第 {0} 章', [index + 1]), depth: 0, pageIndex: index }))} outlineLoading={!book && loading} outlineError={outlineError} outlineTruncated={outline.length >= 1000} onClose={() => setNavigationOpen(false)} onPage={index => jump(index)} onOutline={entry => { if (entry.href) void followLink(entry.href, true); else if (entry.pageIndex !== null) jump(entry.pageIndex); }} onSearch={(hit, query) => { if (hit.pageIndex !== chapterIndex) jump(hit.pageIndex); setSearch({ hit, query }); }} onClearSearch={() => setSearch(null)} onAnnotation={selectNote} />
-      <div className="ebook-content" style={{ background: paper }}>
+      <div className="ebook-content" tabIndex={-1} style={{ background: paper }}>
         {(loading || error) && <div className="document-reader-empty" role="status">{t(error || '正在读取电子书…')}</div>}
         {chapter && page && !error && <iframe key={chapterIndex} ref={frameRef} title={t('电子书正文')} className="ebook-frame" sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={srcDoc} style={{ background: paper }} onLoad={event => { const doc = event.currentTarget.contentDocument; if (doc?.getElementById('ebook-mount')) { doc.documentElement.lang = chapter.lang; doc.documentElement.className = chapter.htmlClass; doc.body.className = chapter.bodyClass; doc.body.dir = chapter.dir; setFrameDoc(doc); } }} />}
         {frameDoc?.getElementById('ebook-mount') && page && chapter && createPortal(<><AnnotatedAnswer {...props} readerStyle={palette} annotations={pageAnnotations} messageId={page.messageId} version={{ id: page.versionId, content: page.text, createdAt: source.createdAt, status: 'complete' }} contentClassName="ebook-annotator" content={<div className="ebook-text" onClick={onSourceClick} dangerouslySetInnerHTML={{ __html: chapter.body }} />} /><nav className="ebook-chapter-navigation"><button type="button" disabled={chapterIndex === 0} onClick={() => jump(chapterIndex - 1)}>{t('上一章')}</button><span>{t('第 {0} 章', [chapterIndex + 1])} / {source.pages.length}</span><button type="button" disabled={chapterIndex >= source.pages.length - 1} onClick={() => jump(chapterIndex + 1)}>{t('下一章')}</button></nav></>, frameDoc.getElementById('ebook-mount')!)}

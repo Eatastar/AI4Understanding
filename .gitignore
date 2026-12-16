@@ -118,5 +118,8 @@
 !/native/lab.rc
 !/native/README.md
 !/native/src/
+!/native/voice/
+/native/voice/*
+!/native/voice/recognize.rs
 !/tools/rust-preview.py
 !/tools/rust-smoke.js

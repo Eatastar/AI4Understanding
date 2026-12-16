@@ -1,0 +1,85 @@
+html[data-gamepad-reading], html[data-gamepad-reading] * {
+  cursor: none !important;
+}
+/* A button can stay focused after a panel closes or the cursor goes idle. */
+[data-gamepad-click]:focus-visible,
+summary[data-gamepad-click]:focus-visible .chat-files-disclosure { outline: none !important; }
+.workspace-split-divider[data-gamepad-click]:focus-visible::after { content: none; }
+.gamepad-file-notice { pointer-events: none; }
+html[data-gamepad-peek] :is(.annotation-popup, .figure-note-rail, .annotation-choice-popup, .annotation-windows-layer),
+html[data-gamepad-peek="page"] :is(.reader-toolbar-region, .reader-navigation) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.reader-gamepad-cursor {
+  position: fixed;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2147483647;
+}
+.reader-gamepad-cursor {
+  left: 0; top: 0;
+  width: 16px; height: 16px;
+  margin: -8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid #555c69;
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff, 0 1px 5px #0004;
+}
+.reader-gamepad-cursor[data-valid="true"] { border: none; box-shadow: none; }
+.reader-gamepad-cursor[data-valid="true"]::after {
+  content: "";
+  position: absolute;
+  left: calc(50% + var(--glyph-left));
+  top: calc(50% + var(--glyph-bottom));
+  width: var(--glyph-width);
+  height: 3px;
+  background: #2959bd;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #fffc, 0 1px 3px #0003;
+}
+.annotation-choice-list .annotation-choice-button:focus {
+  background: var(--ls-surface);
+  box-shadow: inset 0 0 0 1px var(--ls-focus);
+}
+.annotation-icon-button[data-voice-button][aria-pressed=true] {
+  color: var(--ls-danger, #b43530);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.voice-input-status { color: var(--ls-muted); font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.sub-annotation-composer:has(.voice-input-status) { flex-wrap: wrap; }
+.sub-annotation-composer .voice-input-status, .annotation-draft-footer > span.voice-input-status {
+  order: 1; flex: 1 0 100%; font-size: 11px; line-height: 1.45;
+}
+.gamepad-guide.settings-dialog {
+  width: min(492px, calc(100vw - 28px));
+  padding: 20px 23px; text-align: start; white-space: normal;
+}
+.gamepad-guide .dialog-header { align-items: center; margin: 0; }
+.gamepad-guide .dialog-header h2 { display: flex; align-items: center; gap: 9px; font-size: 17px; margin: 0; }
+.gamepad-guide h3 { font-size: 12px; color: var(--ls-muted); margin: 17px 0 6px; }
+.gamepad-guide dl { margin: 0; font-size: 13px; line-height: 1.55; }
+.gamepad-guide h2 small { font-size: 12px; font-weight: 500; color: var(--ls-muted); }
+.gamepad-guide dl > div { display: grid; grid-template-columns: minmax(94px, 26%) 1fr; gap: 12px; align-items: baseline; padding: 5px 0; }
+.gamepad-guide kbd { overflow-wrap: anywhere; }
+.gamepad-guide[data-family=playstation] kbd[data-face] { font-size: 16px; line-height: 1.2; }
+html[data-gamepad-reading] select:focus { outline: 2px solid var(--ls-focus); outline-offset: 2px; }
+.gamepad-guide dl > div + div { border-top: 1px solid color-mix(in srgb, var(--ls-border) 50%, transparent); }
+.gamepad-guide kbd {
+  display: inline-block; min-width: 26px; text-align: center; padding: 1px 6px;
+  background: var(--ls-surface); border: 1px solid var(--ls-border); border-radius: 6px;
+  font: 600 12px/1.55 system-ui, sans-serif;
+}
+.gamepad-guide dd { margin: 0; }
+.gamepad-guide p { margin: 13px 0 0; font-size: 12px; line-height: 1.55; color: var(--ls-muted); }
+.gamepad-guide .dictation-setting {
+  margin-block-start: 14px; padding: 11px 13px; border-radius: 10px;
+  background: color-mix(in srgb, var(--ls-focus) 6%, transparent);
+}
+.gamepad-guide .dictation-setting label {
+  display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; font-weight: 600;
+}
+.gamepad-guide .dictation-setting input { width: 16px; height: 16px; margin: 0; accent-color: var(--ls-focus); }
+.gamepad-guide .dictation-setting kbd { margin-inline-start: auto; }
+.gamepad-guide .dictation-setting p { margin-block-start: 5px; }

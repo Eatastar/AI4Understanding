@@ -101,7 +101,18 @@ unsafe extern "system" fn window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
+            WM_ACTIVATEAPP if w.0 == 0 => {
+                caption::hide();
+                HELPER.with_borrow(|s| { if let Some(host) = s { host.stop_dictation(None, true); } });
+            }
+            WM_NCMOUSEMOVE if caption::dragging() => return DefWindowProcW(hwnd, msg, w, l),
+            WM_NCMOUSEMOVE | WM_NCLBUTTONDOWN | WM_CANCELMODE => {
+                caption::hide();
+                return DefWindowProcW(hwnd, msg, w, l);
+            }
             WM_CLOSE => {
+                caption::hide();
+                HELPER.with_borrow(|s| { if let Some(host) = s { host.stop_dictation(None, true); } });
                 if !READY.get() {
                     let _ = DestroyWindow(hwnd);
                 } else if !SAVING.replace(true) {
@@ -216,6 +227,25 @@ fn receive(
         Some("saved") => post(hwnd, SAVED),
         Some("failed") => post(hwnd, FAILED),
         Some("capture") => desktop::capture(&sender, &data)?,
+        Some("padCaption") if READY.get() && !SAVING.get() => caption::handle(hwnd, &data),
+        Some("voiceTyping") => {
+            let (Some(id), Some(action)) = (data["id"].as_u64(), data["action"].as_str()) else {
+                return Ok(());
+            };
+            let accepted = HELPER.with_borrow_mut(|helper| {
+                let Some(host) = helper.as_mut() else { return false; };
+                match action {
+                    "start" if READY.get() && !SAVING.get() && unsafe { GetForegroundWindow() == hwnd } =>
+                        host.start_dictation(id, data["online"].as_bool() == Some(true)),
+                    "stop" | "cancel" => { host.stop_dictation(Some(id), action == "cancel"); true }
+                    _ => false,
+                }
+            });
+            if !accepted {
+                let reply = json!({"id":id, "voiceTyping":{"state":"unavailable"}});
+                unsafe { sender.PostWebMessageAsJson(&HSTRING::from(reply.to_string()))?; }
+            }
+        }
         Some("theme") => desktop::theme(&sender, &data),
         Some("locale") => desktop::set_locale(data["locale"].as_str().unwrap_or("")),
         Some("bind") => {

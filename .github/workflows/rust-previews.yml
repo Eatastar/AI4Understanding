@@ -2,7 +2,7 @@ name: Build Rust previews
 on:
   workflow_dispatch:
   push:
-    branches: ['rust-preview-0.2.11']
+    branches: ['rust-preview-0.2.18']
 
 permissions:
   contents: read

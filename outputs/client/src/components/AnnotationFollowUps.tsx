@@ -1,4 +1,5 @@
 import { AnnotationStar } from './AnnotationStar';
+import { VoiceInputButton } from './VoiceInputButton';
 import { useCallback, useContext, useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { LoaderCircle, RotateCcw, Send, Square } from 'lucide-react';
 import type { Annotation, SubAnnotation, SubAnnotationFollowUp } from '../domain/types';
@@ -121,18 +122,20 @@ export function FollowUpComposer({ value, onChange, onSend, onStop, disabled }: 
   value: string; onChange: (text: string) => void; onSend: () => void; onStop?: () => void; disabled?: boolean;
 }) {
   const composing = useRef(false);
-  const canSend = !disabled && !onStop && !!value.trim();
+  const [dictating, setDictating] = useState(false);
+  const canSend = !disabled && !dictating && !onStop && !!value.trim();
   const submit = () => { if (canSend && !composing.current) onSend(); };
   return <form className="sub-annotation-composer" onSubmit={event => { event.preventDefault(); submit(); }}>
-    <textarea rows={1} value={value} aria-label={t('继续追问…')} placeholder={t('继续追问，或直接说哪里需要纠正…')}
+    <textarea data-voice-input rows={1} value={value} aria-label={t('继续追问…')} placeholder={t('继续追问，或直接说哪里需要纠正…')}
       onChange={event => onChange(event.target.value)} onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
         if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
           || event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return;
         event.preventDefault(); if (!event.repeat) submit();
       }} />
+    {!onStop && <VoiceInputButton disabled={disabled} onActive={setDictating} />}
     {onStop ? <button type="button" className="annotation-icon-button" aria-label={t('停止回答')} title={t('停止回答')} onClick={onStop}><Square size={13} /></button>
-      : <button type="submit" className="annotation-icon-button sub-annotation-send" {...confirmShortcut} disabled={!canSend}
+      : <button type="submit" data-reader-send className="annotation-icon-button sub-annotation-send" {...confirmShortcut} disabled={!canSend}
         aria-label={t('发送')} title={t('发送')}><Send size={15} /></button>}
   </form>;
 }

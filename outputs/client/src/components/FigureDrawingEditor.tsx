@@ -92,7 +92,7 @@ export function DrawingEditor({ src, width, height, initial, onSave, onClose }: 
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary || live.current) return;
           if (strokes.length >= MAX_STROKES) { setError('这张图已有 40 笔，请先撤销或清空。'); return; }
-          event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId);
+          event.preventDefault(); if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
           const p = point(event); live.current = { tool, color, width: lineWidth, points: [p, p] }; setCurrent(live.current);
         }} onPointerMove={event => {
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;

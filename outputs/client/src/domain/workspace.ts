@@ -151,7 +151,7 @@ export function buildMainContext(conversation: Conversation, systemPrompt = '', 
 }
 
 import { readerIndex } from './reader-evidence';
-import { annotationReaderPlan } from './reader-context';
+import { annotationAttempt, annotationReaderPlan } from './reader-context';
 import { readReaderReport, type ReaderPlan, type ReaderReport } from './reader-report';
 import { previousRevision, readRevisions } from './answer-revisions';
 
@@ -318,7 +318,9 @@ export function prepareAnnotationRequest(conversation: Conversation, annotationI
   if (isAnnotationGenerating(source)) throw new Error('这条批注正在回答，请稍候。');
   function prepare(ask:Annotation,pref:string,mode:'auto'|'full'|'relevant') {
     assertAnnotationSource(conversation,ask);
-    const plan=annotationReaderPlan(conversation,ask,pref,mode,options.engine,undefined,options.projectQuestion);
+    const attempt = ask.reask ?? ask;
+    const policy = annotationAttempt(options.engine, attempt.status === 'error' ? attempt.error : undefined);
+    const plan=annotationReaderPlan(conversation,ask,pref,mode,policy,undefined,options.projectQuestion);
     return plan ? {messages:plan.messages,plan} : {messages:freezeContext(buildAnnotationContext(conversation,ask,pref,{...options,mode})).slice()};
   }
   if (source.reask) {

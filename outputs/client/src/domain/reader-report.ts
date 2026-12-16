@@ -10,6 +10,7 @@ export interface ReaderPolicy {
   inputCap: number;
   maxUSD?: number;
   connection?: ReaderConnection & { id?: string | null };
+  retryAfterOutputLimit?: boolean;
 }
 export interface BranchRecord { excerpt?:string; mandatory?:boolean; question: string; answer: string; kind: 'answer' | 'note' | 'selection'; hash: string }
 export type SourceUse = 'focus' | 'proof' | 'condition' | 'nearby' | 'expanded';

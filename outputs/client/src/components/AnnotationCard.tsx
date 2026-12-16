@@ -1,4 +1,5 @@
 import { AnnotationStar, AnnotationStarScope } from './AnnotationStar';
+import { VoiceInputButton } from './VoiceInputButton';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -78,7 +79,8 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const showStarScope = !isDraft && !!annotationActions?.setStars && (!annotation.qaRemoved || !!annotation.followUps?.length || !!annotation.subAnnotations?.length);
   const canSaveKnowledge = canReferenceAnnotation(annotation) && Boolean((isNote ? annotation.note : annotation.answer)?.trim()) && saveKnowledge;
   const canChooseMode = isDraft && annotation.context === undefined && annotation.originalQuestion === undefined && annotation.originalAnswer === undefined;
-  const sendDisabled = disabled || requestDisabled;
+  const [dictating, setDictating] = useState(false);
+  const sendDisabled = disabled || requestDisabled || dictating;
   const slotCount = slots?.length ?? 0;
   const deleteLabel = slotCount > 1 ? '删除当前编号批注' : '删除批注与高亮';
   const children = annotationActions?.childWindows.get(annotation.id);
@@ -223,10 +225,10 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
             title={t('新增同位置批注')} aria-label={t('新增同位置批注')}
             onClick={() => { flushRef.current(); annotationActions.addSlot(annotation); }}><Plus size={16} /></button>}
           {headerActions}
-          <button type="button" className="annotation-icon-button annotation-delete-button" aria-label={t(deleteLabel)}
+          <button type="button" className="annotation-icon-button annotation-delete-button" data-reader-delete aria-label={t(deleteLabel)}
             title={t(isGenerating || conversationBusy ? '请等回答完成后再删除' : slotCount > 1 ? '删除当前编号批注，可撤销' : '删除这条批注及其高亮，可撤销')}
             disabled={isGenerating || conversationBusy} onClick={event => { event.stopPropagation(); onDelete(); }}><Trash2 size={15} /></button>
-          <button type="button" className="annotation-icon-button" aria-label={t('关闭批注')} title={t('关闭，批注会保留')} onClick={closeCard}><X size={17} /></button>
+          <button type="button" data-reader-close className="annotation-icon-button" aria-label={t('关闭批注')} title={t('关闭，批注会保留')} onClick={closeCard}><X size={17} /></button>
         </div>
       </header>
 
@@ -263,6 +265,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
             <textarea
               ref={questionRef}
               id={`annotation-question-${annotation.id}`}
+              data-voice-input
               className="annotation-textarea"
               placeholder={t("写下你的问题…")}
               rows={3}
@@ -272,7 +275,8 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
             />
             <div className="annotation-draft-footer">
               <span>{t(annotation.figure ? '提问会附上截图、圈画和相关原文' : annotation.anchorGroupId ? '仅引用所属文档或原回答，不带聊天和其他批注。' : '仅引用所属原文，资料按阅读设置引用')}</span>
-              <button type="button" className="annotation-primary-button" {...confirmShortcut} disabled={!annotation.question.trim() || sendDisabled} onClick={onAsk}><Send size={14} />{t("提问")}</button>
+              <VoiceInputButton disabled={disabled} onActive={setDictating} />
+              <button type="button" data-reader-send className="annotation-primary-button" {...confirmShortcut} disabled={!annotation.question.trim() || sendDisabled} onClick={onAsk}><Send size={14} />{t("提问")}</button>
             </div>
             <p className="annotation-shortcut"><CornerDownLeft size={11} />{t("Ctrl / ⌘ + Enter 发送 · 草稿自动保存")}</p>
           </div>
@@ -281,8 +285,12 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
             {!annotation.qaRemoved && <p className="annotation-footnote">{t("新回答成功后替换当前问答，原高亮继续保留。")}</p>}
             {reask.status === 'draft' ? <div className="annotation-draft">
               <label htmlFor={`annotation-reask-${annotation.id}`}>{t(annotation.figure ? '关于这张图，你想了解什么？' : "关于这段原文，你想重新问什么？")}</label>
-              <textarea ref={questionRef} id={`annotation-reask-${annotation.id}`} className="annotation-textarea" rows={4} value={reask.question} disabled={disabled} onChange={event => onUpdate({ reask: { ...reask, question: event.target.value } })} />
-              <div className="annotation-edit-actions"><button className="annotation-text-button" onClick={() => onReask('cancel')}>{t("取消重新提问")}</button><button className="annotation-primary-button" {...confirmShortcut} disabled={sendDisabled || !reask.question.trim()} onClick={onAsk}><Send size={14} />{t(annotation.qaRemoved ? "发送问题" : "发送并替换")}</button></div>
+              <textarea data-voice-input ref={questionRef} id={`annotation-reask-${annotation.id}`} className="annotation-textarea" rows={4} value={reask.question} disabled={disabled} onChange={event => onUpdate({ reask: { ...reask, question: event.target.value } })} />
+              <div className="annotation-edit-actions">
+                <button className="annotation-text-button" onClick={() => onReask('cancel')}>{t("取消重新提问")}</button>
+                <VoiceInputButton disabled={disabled} onActive={setDictating} />
+                <button data-reader-send className="annotation-primary-button" {...confirmShortcut} disabled={sendDisabled || !reask.question.trim()} onClick={onAsk}><Send size={14} />{t(annotation.qaRemoved ? "发送问题" : "发送并替换")}</button>
+              </div>
               <p className="annotation-footnote">{t(annotation.figure ? '提问会附上截图、圈画和相关原文' : '仅引用所属文档或原回答，不带聊天和其他批注。')}</p>
             </div> : <div className="annotation-response">
               <p className="annotation-question-text">{reask.question}</p>

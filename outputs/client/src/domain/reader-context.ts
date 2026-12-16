@@ -14,6 +14,16 @@ interface PlanInput {
   branch?: ReaderBranch; projectQuestion?: string; previousFull?:string;
 }
 
+// Saved failures contain the transport's message followed by a diagnostic ID.
+// Match only these exact native and desktop errors, never the question or answer.
+export function annotationAttempt(policy: ReaderPolicy | undefined, error?: string): ReaderPolicy | undefined {
+  if (!policy || !error || policy.maxUSD !== undefined) return policy;
+  const reason = error.split('\n', 1)[0].trim();
+  if (reason !== '达到输出上限，回答未完成。可调整预留输出或缩小范围后重试。' &&
+      reason !== '模型达到输出长度限制，回答尚未完成。可以缩小问题范围，分段提问。') return policy;
+  return { ...policy, retryAfterOutputLimit: true };
+}
+
 export function planReaderContext(input: PlanInput): ReaderPlan {
   const { document, page, quote, question, preference, mode, policy, branch } = input;
   const index = readerIndex(document);
@@ -49,7 +59,9 @@ export function planReaderContext(input: PlanInput): ReaderPlan {
       if (neighbor && !optional.has(neighbor) && !critical.has(neighbor)) optional.set(neighbor, 'nearby');
     }
   }
-  const guard = { ...(policy.connection?.mode==='api'?{connection:{model:policy.connection.model,baseURL:policy.connection.baseURL,apiFormat:policy.connection.apiFormat}}:{}),inputCap:policy.inputCap, outputCap:2048, ...(policy.maxUSD===undefined?{}:{maxUSD:policy.maxUSD})};
+  const guard = { ...(policy.connection?.mode==='api'?{connection:{model:policy.connection.model,baseURL:policy.connection.baseURL,apiFormat:policy.connection.apiFormat}}:{}),
+    inputCap:policy.inputCap, outputCap:policy.retryAfterOutputLimit && policy.maxUSD===undefined ? 4096 : 2048,
+    ...(policy.maxUSD===undefined?{}:{maxUSD:policy.maxUSD})};
   const system = preference.trim() ? ANNOTATION_INSTRUCTIONS+'\n\n'+preference : ANNOTATION_INSTRUCTIONS;
   const focusText = JSON.stringify({documentSelection:quote,page,...(branch?{answerSelection:branch.selected}:{}),question});
   const history=branch?.records.map(({question,answer,kind,hash})=>({question,answer,kind,hash}))??[];

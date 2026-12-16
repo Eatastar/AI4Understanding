@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { readerSelections } from './reader-selection';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageSquarePlus } from 'lucide-react';
@@ -85,6 +86,32 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
     rootRef.current?.ownerDocument.getSelection()?.removeAllRanges();
     onSelect({ quotedText, blockIndex, quoteOffset, parentAnswerHash: answerHash });
   };
+
+  const askFromReader = useEffectEvent(() => {
+    const root = rootRef.current;
+    const part = enabled && root && subAnnotationSelection(root, root.ownerDocument.getSelection());
+    if (!part || !onSelect) return false;
+    const { quotedText, blockIndex, quoteOffset } = part;
+    setSelection(null);
+    onSelect({ quotedText, blockIndex, quoteOffset, parentAnswerHash: answerHash });
+    return true;
+  });
+  const openFromReader = useEffectEvent((x: number, y: number) => {
+    const root = rootRef.current;
+    if (!root || !onOpenMarker) return false;
+    const hits = subAnnotationsAtPoint(root, root.ownerDocument.elementFromPoint(x, y), x, y)
+      ?.filter(hit => markers.some(marker => marker.id === hit.id));
+    if (!hits?.length) return false;
+    if (hits.length === 1) openHit(hits[0]);
+    else setChoices({ hits, x, y });
+    return true;
+  });
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || streaming) return;
+    readerSelections.set(root, { ask: () => askFromReader(), openAt: (x, y) => openFromReader(x, y) });
+    return () => { readerSelections.delete(root); };
+  }, [streaming]);
 
   const renderMarkers = (index: number | undefined, count: number) => {
     const items = markers.filter(child => subAnnotationBlock(child, answerHash, count) === index);

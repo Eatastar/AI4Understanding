@@ -3,6 +3,12 @@
 mod annotation_export;
 mod backup;
 mod desktop;
+#[cfg(windows)]
+mod dictation;
+#[cfg(windows)]
+mod caption;
+#[cfg(windows)]
+mod voice_pack;
 mod library;
 mod model;
 mod profiles;

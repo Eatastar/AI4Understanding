@@ -35,7 +35,7 @@ export function FigureSelectionLayer({ enabled, annotations, openedId, onSelect,
       const r = event.currentTarget.getBoundingClientRect();
       const x = coordinate((event.clientX - r.left) / r.width), y = coordinate((event.clientY - r.top) / r.height);
       start.current = { x, y, pointerId: event.pointerId };
-      setSelection({ x, y, width: 0, height: 0 }); event.currentTarget.setPointerCapture(event.pointerId);
+      setSelection({ x, y, width: 0, height: 0 }); if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerMove={event => {
       const first = start.current;
       if (first?.pointerId !== event.pointerId) return;

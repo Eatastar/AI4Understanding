@@ -1,8 +1,28 @@
-# AI4Understanding · Rust 0.2.11
+# AI4Understanding · Rust 0.2.18
 
 The Rust service and reader UI are shared across the desktop hosts. Windows uses WebView2, Linux uses GTK 3 with WebKitGTK 4.1, and macOS uses Cocoa with WKWebView. Node.js and pnpm build the static UI. They are not included in the native packages.
 
 The macOS and Linux profiles are independent of the Electron version. File access starts with a native file selection and a matching SHA-256 digest. Dragged files without a native file grant use the existing embedded copy fallback. The local service listens only on loopback and starts with a one-use ticket. Credential and path tokens are encrypted using AES-256-GCM, with a per-user key stored by Keychain or Secret Service. Unlock the system keyring to save model connections. Windows uses DPAPI.
+
+## Reading with an Xbox controller
+
+Press a button to wake the controller while a book is open. The reader accepts the standard Gamepad API layout and the 15-button Bluetooth Xbox layout that Windows WebView2 can expose without a standard mapping. Use the right stick to scroll and LB or RB to move between chapters or PDF pages. Aim the left stick at the first character, press A, then move to the last character. Use the left and right D-pad buttons to fine-tune either end. Press A again to open the question or B to cancel. A selection stays within one chapter or PDF page and needs selectable text.
+
+Press A on a highlight to reopen it. If annotations overlap, use the D-pad to choose one and press A. Use X to start a new selection inside a highlight. In an annotation, left and right cycle through notes at the same location. Find the controller guide in the home menu or reading settings, or press Menu (≡) while reading.
+
+In a question or follow-up on Windows, press X to start dictation and X again to finish. B cancels. Review the text and press A to send. The right stick scrolls the answer. B returns to the document. Y opens the deletion dialog, where A confirms and B cancels.
+
+Dictation defaults to local recognition with AI4U-Voice, or Windows desktop speech recognition if no pack is installed. Audio stays in memory. In the controller guide, enable **DeepSeek online dictation** to use the [DeepSeek speech API](https://api-docs.deepseek.com/zh-cn/guides/asr/). While reading, press Menu (≡) and then X to change this setting. Online dictation uses the active official DeepSeek connection or the sole saved official connection in API mode. It does not change the chat model.
+
+Finish within 60 seconds. Only the current recording goes to DeepSeek for automatic language detection and transcription, billed by duration. Cancelling before finishing, leaving the window while recording or reaching the time limit discards online audio without uploading. Cancelling after submission ignores the result but cannot recall audio already sent. The reader never retries with another provider.
+
+### Optional local speech pack on Windows x64
+
+Place `AI4U-Voice` beside the versioned reader folder (shared across previews) or inside it next to the EXE. Only launch the reader. It verifies the pack before starting an offline worker. After each question, the worker releases its model memory. A damaged pack is rejected. There is no automatic network fallback.
+
+The separate worker in `voice/recognize.rs` targets the Windows x64 C ABI of [sherpa-onnx v1.12.23](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.23). It accepts 16 kHz mono signed 16-bit PCM via stdin. It returns UTF-8 text via stdout. For the local preview use the three DLLs from the shared MT Release no-TTS archive with [SenseVoiceSmall](https://github.com/FunAudioLLM/SenseVoice) INT8 (2024-07-17, model and tokens). Keep the upstream license files and model attribution with the pack.
+
+Build the worker separately with `rustc --edition=2024 -C opt-level=s -C strip=symbols -C panic=abort voice/recognize.rs -o AI4U-Voice.exe`. The SHA-256 list in `src/voice_pack.rs` identifies the tested pack, including the precise worker binary. If rebuilding, verify the worker against synthetic speech and refresh its digest before building the host. Keep model weights and binaries out of the source tree.
 
 ## Native builds
 

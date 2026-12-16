@@ -1,4 +1,4 @@
-import { annotationReaderPlan, type ReaderBranch } from './reader-context';
+import { annotationAttempt, annotationReaderPlan, type ReaderBranch } from './reader-context';
 import { answerRevisionId, bindFollowUps, currentFollowUpIndexes, followUpContext, previousRevision, revisionOf } from './answer-revisions';
 import type { ReaderPolicy, ReaderReport } from './reader-report';
 import { isParentAnswerGenerating } from './annotation-state';
@@ -188,7 +188,8 @@ export function prepareSubAnnotationRequest(conversation: Conversation, parentId
   if (child.request?.status === 'generating' || isParentAnswerGenerating(parent)) throw new Error('请等这条批注当前的回答完成。');
   if (parent.reask) throw new Error('请完成或取消父批注的重新提问。');
   const text = question.trim();
-  const plan=annotationReaderPlan(conversation,{...parent,question:text},preference,mode,policy,branchFor(parent,child));
+  const previousError = child.request?.status === 'error' && child.request.question === text ? child.request.error : undefined;
+  const plan=annotationReaderPlan(conversation,{...parent,question:text},preference,mode,annotationAttempt(policy,previousError),branchFor(parent,child));
   const messages = plan?.messages ?? buildSubAnnotationContext(conversation, parent, child, text, preference);
   const pending = { ...child, request: { question: text, status: 'generating' as const } };
   return { conversation: replaceChild(conversation, parent, pending), quote: parent.quote, messages, plan };
@@ -224,7 +225,8 @@ export function prepareSubAnnotationFollowUp(conversation: Conversation, parentI
     records: [{...initial,kind:note?'note':'answer',hash:contentHash(initial.answer)},
       ...history.map(({ question, answer }) => ({ question, answer, kind: 'answer' as const, hash: contentHash(answer) }))],
   };
-  const plan = annotationReaderPlan(conversation,{...parent,question:text},preference,mode,policy,branch);
+  const previousError = existing?.question === text && !replace ? existing.incomplete?.error : undefined;
+  const plan = annotationReaderPlan(conversation,{...parent,question:text},preference,mode,annotationAttempt(policy,previousError),branch);
   const messages = plan?.messages ?? (originalChild ? buildSubAnnotationContext(conversation, parent, originalChild, text, preference, history) : [
     ...(note ? [...buildAnnotationContext(conversation,{...parent,mode:'ask',question:text},preference,{mode}).slice(0,-1),
       {role:'user' as const,content:JSON.stringify({selectedQuote:parent.quote,readerNote:initial.answer})}]

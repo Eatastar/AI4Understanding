@@ -1,6 +1,7 @@
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { readerSelections } from './reader-selection';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Clipboard, Copy, FlaskConical, Languages, MessageSquare, MessageSquarePlus, MessageSquareQuote, Trash2, X } from 'lucide-react';
@@ -285,29 +286,43 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     return () => { sourceDocument.removeEventListener('selectionchange', clearSelection); document.removeEventListener('pointerdown', dismiss); if (sourceDocument !== document) sourceDocument.removeEventListener('pointerdown', dismiss); };
   }, []);
 
+  const selectionFromRange = (range: Range): SelectionDraft | null => {
+    const element = proseRef.current;
+    if (!element || !isComplete || !element.contains(range.startContainer) || !element.contains(range.endContainer) || !range.toString().trim()) return null;
+    const revived = element.ownerDocument === document ? rangeToSelector(range, element) : ebookRangeSelector(range, element);
+    return { selector: { start: revived.start, end: revived.end, quote: revived.quote },
+      rect: annotationViewportRect(range.getBoundingClientRect(), element.ownerDocument), range: range.cloneRange() };
+  };
+
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!isComplete || event.button !== 0) return;
     const element = proseRef.current;
     const selection = proseRef.current?.ownerDocument.getSelection();
     if (!element || !selection) return;
     if (!selection.isCollapsed && selection.rangeCount) {
-      const range = selection.getRangeAt(0);
-      if (!element.contains(range.startContainer) || !element.contains(range.endContainer) || !range.toString().trim()) return;
-      const revived = element.ownerDocument === document ? rangeToSelector(range, element) : ebookRangeSelector(range, element);
+      const draft = selectionFromRange(selection.getRangeAt(0));
+      if (!draft) return;
       setAnnotationChoice(null);
-      setSelectionDraft({ selector: { start: revived.start, end: revived.end, quote: revived.quote },
-        rect: annotationViewportRect(range.getBoundingClientRect(), element.ownerDocument), range: range.cloneRange() });
+      setSelectionDraft(draft);
       return;
     }
     setSelectionDraft(null);
+    if (!openAt(event.clientX, event.clientY) && onSourceClick?.({ x: event.clientX, y: event.clientY })) {
+      event.preventDefault();
+    }
+  };
+
+  const openAt = (x: number, y: number) => {
+    const element = proseRef.current;
+    if (!element || !isComplete) return false;
     const rect = element.getBoundingClientRect();
     // Recogito's public all=true overload returns every range under the pointer.
     // Deduplicate IDs because a wrapped annotation may have several hit rects.
-    const hits = annotatorRef.current?.state.store.getAt(event.clientX - rect.left, event.clientY - rect.top, true) || [];
+    const hits = annotatorRef.current?.state.store.getAt(x - rect.left, y - rect.top, true) || [];
     const hitIds = new Set(hits.map((annotation) => annotation.id));
     const matching = annotationsAt(hitIds);
     if (matching.length) {
-      const point = annotationViewportRect(new DOMRect(event.clientX, event.clientY, 1, 18), element.ownerDocument);
+      const point = annotationViewportRect(new DOMRect(x, y, 1, 18), element.ownerDocument);
       if (matching.length > 1) {
         setAnnotationChoice({ ids: matching.map((annotation) => annotation.id), rect: point });
       } else {
@@ -315,9 +330,8 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
         openingHint.current = { id: annotationGroupId(matching[0]), rect: point };
         onOpen(matching[0].id);
       }
-    } else if (onSourceClick?.({ x: event.clientX, y: event.clientY })) {
-      event.preventDefault();
     }
+    return matching.length > 0;
   };
 
   function selectionOffset(draft: SelectionDraft) {
@@ -355,6 +369,19 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     proseRef.current?.ownerDocument.getSelection()?.removeAllRanges();
     return true;
   };
+
+  const askFromReader = useEffectEvent((range: Range) => !disabled && createAnnotation(selectionFromRange(range)));
+  const openFromReader = useEffectEvent(openAt);
+  const translateFromReader = useEffectEvent((range: Range) => {
+    const draft = selectionFromRange(range);
+    if (draft) translateSelection(draft);
+  });
+  useLayoutEffect(() => {
+    const element = proseRef.current;
+    if (!isComplete || !element || (!plainText && content == null)) return;
+    readerSelections.set(element, { ask: range => askFromReader(range), translate: range => translateFromReader(range), openAt: (x, y) => openFromReader(x, y) });
+    return () => { readerSelections.delete(element); };
+  }, [isComplete, plainText, content != null]);
 
   const translateSelection = (draft: SelectionDraft) => {
     const element = proseRef.current;
@@ -496,6 +523,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
         <div
           ref={chooserRef}
           className="annotation-choice-popup"
+          data-reader-choices={plainText || content != null ? '' : undefined}
           role="dialog"
           aria-label={t("选择批注")}
           data-testid="annotation-chooser"

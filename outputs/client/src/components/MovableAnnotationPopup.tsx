@@ -129,7 +129,7 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
     if (!event.target.closest('.annotation-card-header') || event.target.closest('button, a, input, textarea, select, summary, .highlight-color-picker, [contenteditable="true"]')) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     dragRef.current = { pointerId: event.pointerId, offsetX: event.clientX - bounds.left, offsetY: event.clientY - bounds.top, startX: event.clientX, startY: event.clientY, announced: false };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
   };
   const finishDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -208,7 +208,7 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
   ><AnnotationAnswerStarted.Provider value={onAnswerStart}>{children}</AnnotationAnswerStarted.Provider>{resizable && (['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeEdge[]).map(edge => <button key={edge} type="button" className={`annotation-resize-handle resize-${edge}`} aria-label={t('调整批注框大小：{0}', [edge])} title={t('拖动调整大小，双击恢复')} onPointerDown={event => {
     if (event.button !== 0 || !event.isPrimary) return; event.preventDefault(); event.stopPropagation();
     const r = popupRef.current!.getBoundingClientRect(); resizeRef.current = { pointerId: event.pointerId, edge, startX: event.clientX, startY: event.clientY, rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
-    setResizing(edge); event.currentTarget.setPointerCapture(event.pointerId);
+    setResizing(edge); if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
   }} onPointerMove={event => {
     const start = resizeRef.current; if (!start || start.edge !== edge || event.pointerId !== start.pointerId) return;
     if (!start.last) {

@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, BookOpenText, ChevronLeft, ChevronRight, Columns2, Crop, Eye, FolderOpen, Keyboard, Maximize2, Minus, PanelLeft, Plus, RotateCcw, Settings2, SlidersHorizontal, X } from 'lucide-react';
 import type { ReaderAppearance } from '../domain/reader';
 import { ReaderEngineOptions } from './ReaderEngineOptions';
+import { Gamepad2 } from 'lucide-react';
+import { GamepadGuide } from './GamepadGuide';
 import { readReaderOptions } from '../adapters/reader-policy';
 import { LanguageSelector } from './LanguageSelector';
 import { ReaderAppearancePanel } from './ReaderAppearancePanel';
@@ -61,6 +63,7 @@ export function ReaderToolbar(props: Props) {
   const [panel, setPanel] = useState<'reading' | 'typography' | null>(null);
   const panelRef = useRef<HTMLDivElement>(null), settingsTrigger = useRef<HTMLButtonElement>(null), typographyTrigger = useRef<HTMLButtonElement>(null);
   const settingsId = useId(), typographyId = useId();
+  const guide = useRef<HTMLDialogElement>(null);
   const trigger = panel === 'typography' ? typographyTrigger : settingsTrigger;
   const closePanel = () => { setPanel(null); trigger.current?.focus({ preventScroll: true }); };
   useEffect(() => {
@@ -96,6 +99,7 @@ export function ReaderToolbar(props: Props) {
     </button>
   );
   return <div className="reader-toolbar-region">
+    <GamepadGuide dialog={guide} />
     <header className="reader-toolbar" aria-label={t("阅读工具栏")} data-testid="reader-toolbar">
       <div className="reader-toolbar-document">
         {props.focused && props.projectReturn && <button type="button" className="document-tool-button reader-project-return"
@@ -147,6 +151,7 @@ export function ReaderToolbar(props: Props) {
       {props.onOpenExperiment && <button type="button" className="document-tool-button" onClick={() => { closePanel(); props.onOpenExperiment?.(); }}><BookOpenText size={15} />{t('论文对照实验')}</button>}
       <div className="reader-setting-actions"><button type="button" className="document-tool-button" aria-pressed={props.compareOriginal} disabled={props.appearance.preset === 'original'} onClick={props.onCompareOriginal}><Eye size={14} />{t("原色对照")}</button>
         {!figureInToolbar && figureControl}
+        <button type="button" className="document-tool-button" onClick={() => { closePanel(); guide.current?.showModal(); }}><Gamepad2 size={15} />{t('手柄操作')}</button>
         {!props.focused && translation && <button type="button" className="document-tool-button" onClick={() => { closePanel(); translation.openShortcuts(); }}><Keyboard size={14} />{t('快捷键')}</button>}
         {props.onBackup && <button type="button" className="document-tool-button" onClick={() => { closePanel(); props.onBackup?.(); }}><RotateCcw size={14} />{t("备份与恢复")}</button>}
       </div>

@@ -52,7 +52,7 @@ export function WorkspaceSplit({ split, hidden, children, reader }: { split: boo
     event.preventDefault();
     const direction = getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1;
     event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { pointerId: event.pointerId, startX: event.clientX, ratio, width, direction };
     setDragRatio(ratio);
   }

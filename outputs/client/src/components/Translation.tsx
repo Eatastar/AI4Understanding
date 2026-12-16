@@ -45,8 +45,8 @@ export function useAnnotationTranslation(scroll: RefObject<HTMLElement | null>, 
     const root = scroll.current;
     if (!root || !translation?.enabled) return;
     const doc = root.ownerDocument;
-    const keydown = (event: KeyboardEvent) => {
-      if (!canTranslateWithShortcut(event, translation.preferences.shortcut)) return;
+    const translateSelection = (event: Event) => {
+      if (event instanceof KeyboardEvent && !canTranslateWithShortcut(event, translation.preferences.shortcut)) return;
       const selection = doc.getSelection();
       const passage = annotationTranslationSelection(root, selection);
       if (!passage) return;
@@ -55,8 +55,12 @@ export function useAnnotationTranslation(scroll: RefObject<HTMLElement | null>, 
       translation.translate({ sourceKey, ...passage });
     };
     // Child windows stop bubbling key events. Focus can also stay on the page.
-    doc.addEventListener('keydown', keydown, true);
-    return () => doc.removeEventListener('keydown', keydown, true);
+    doc.addEventListener('keydown', translateSelection, true);
+    root.addEventListener('learn:translate-selection', translateSelection);
+    return () => {
+      doc.removeEventListener('keydown', translateSelection, true);
+      root.removeEventListener('learn:translate-selection', translateSelection);
+    };
   }, [scroll, sourceKey, translation]);
   return translation?.sourceKey === sourceKey;
 }
@@ -242,7 +246,7 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
           try { result.source.save(result.text, result.model); reset(); onNotify('译文已保留为普通批注。'); }
           catch (error) { onNotify(error instanceof Error ? error.message : '无法保留译文，请重试。'); }
         }}><Pin size={15} /></button>}
-        <button type="button" className="annotation-icon-button" aria-label={t('关闭翻译')} onClick={dismiss}><X size={17} /></button>
+        <button type="button" data-translation-close className="annotation-icon-button" aria-label={t('关闭翻译')} onClick={dismiss}><X size={17} /></button>
       </div></header>
       <div className="annotation-card-scroll" aria-live="polite" aria-busy={result.status === 'streaming'}>
         {result.text && <MathMarkdown streaming={result.status === 'streaming'}>{result.text}</MathMarkdown>}

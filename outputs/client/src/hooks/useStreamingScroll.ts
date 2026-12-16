@@ -31,8 +31,17 @@ export function useStreamingScroll(ref: RefObject<HTMLDivElement | null>, active
     onStart?.();
     following.current = true;
     let lastTop = body.scrollTop;
+    let manual = false;
+    const move = () => {
+      manual = body.scrollTop < targetTop(body, activeTurn.current) - .5;
+      following.current = !manual;
+      lastTop = body.scrollTop;
+    };
+    body.addEventListener('learn:scroll-answer', move);
     const track = () => {
       const top = body.scrollTop;
+      if (manual && top < targetTop(body, activeTurn.current) - .5) { lastTop = top; return; }
+      manual = false;
       following.current = shouldFollowStream(following.current, lastTop, top, targetTop(body, activeTurn.current));
       lastTop = top;
     };
@@ -53,6 +62,7 @@ export function useStreamingScroll(ref: RefObject<HTMLDivElement | null>, active
     follow();
     return () => {
       body.removeEventListener('scroll', track);
+      body.removeEventListener('learn:scroll-answer', move);
       content.disconnect();
       size.disconnect();
     };

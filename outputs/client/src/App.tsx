@@ -44,6 +44,7 @@ import type { TrashedWiki } from './knowledge/wiki-types';
 import { TrashDialog, type BinTarget } from './components/TrashDialog';
 import { BrandLogo } from './components/BrandLogo';
 import { ReaderHome } from './components/ReaderHome';
+import { AppGamepad } from './components/ReaderGamepad';
 import { ReaderHomeMenu } from './components/ReaderHomeMenu';
 import { AppearanceButton, AppearanceDialog } from './components/ReaderAppearancePanel';
 import { loadDocumentContextMode, saveDocumentContextMode } from './adapters/document-context';
@@ -1282,8 +1283,8 @@ export default function App() {
     if (owner?.deletedAt !== undefined) return;
     return owner?.annotations.find(item => item.id === id && item.deletedAt === undefined);
   }
-  function confirmRemoval(title: string, message: string, descendants: number, turns: number) {
-    return confirmAction({ title, action: t('删除'), children: <>
+  function confirmRemoval(title: string, message: string, descendants: number, turns: number, annotationId?: string) {
+    return confirmAction({ title, action: t('删除'), annotationId, children: <>
       <p>{message}</p>
       {(descendants > 0 || turns > 0) && <p><strong>{t('同时移除')}</strong>{' '}
         {[descendants > 0 && t('{0} 条子批注', [descendants]), turns > 0 && t('{0} 轮追问', [turns])].filter(Boolean).join(' · ')}
@@ -1303,7 +1304,7 @@ export default function App() {
       const neighbor = adjacentAnnotationSlot(owner.annotations, removed);
       if (!await confirmRemoval(neighbor ? t('删除当前编号批注？') : t('删除这条批注？'),
         neighbor ? t('其他编号的批注和原文高亮会保留。可从回收站恢复。') : t('原文标记会一并移除，可从回收站恢复。'),
-        children.length, turns)) return;
+        children.length, turns, id)) return;
       if (activeAnnotation(conversationId, id) !== removed) return;
       mutateConversation(conversationId, c => deleteAnnotation(c, id));
       if (removed?.subAnnotations?.length) subAnnotationStreams.stopNodes(id, new Set(removed.subAnnotations.map(child => child.id)));
@@ -1439,7 +1440,7 @@ export default function App() {
       notify('请等批注回答完成后再删除。'); return;
     }
     const turns = children.filter(node => removed.has(node.id)).reduce((n,node) => n + (node.followUps?.filter(turn => !turn.removed).length ?? 0),0);
-    if (!await confirmRemoval(t('删除这条子批注？'), t('上级回答中的对应标记也会移除。此操作无法撤销。'), removed.size - 1, turns)) return;
+    if (!await confirmRemoval(t('删除这条子批注？'), t('上级回答中的对应标记也会移除。此操作无法撤销。'), removed.size - 1, turns, childId)) return;
     if (activeAnnotation(annotation.conversationId, annotation.id) !== parent) return;
     try {
       mutateConversation(annotation.conversationId, c => deleteSubAnnotation(c, annotation.id, childId));
@@ -1773,7 +1774,18 @@ export default function App() {
   const recoveryDialog = recoveryOpen && <RecoveryDialog recovery={Boolean(loadError)} onClose={() => setRecoveryOpen(false)} onRestore={restoreBackup} onCreate={() => checkpoint({ force: true })} onDeleted={invalidateCheckpoint}
     onExport={workspace ? (legacy, currentOnly) => downloadBackup(currentOnly ? current.current?.activeConversationId : undefined, legacy, true) : undefined}
     onExportKnowledge={knowledge.available ? downloadKnowledge : undefined} />;
+  const gamepad = <AppGamepad onNavigate={action => {
+    if (loadError || !workspace || !active || fileBusy || closing || wikiOpen || knowledgeOpen) return;
+    if (action === 'home') showHome();
+    if (action === 'split' && !readerSplit) {
+      if (readerFocused) toggleReaderFocus();
+      else if (reopenDocument && !turnBusy) expandReader('split');
+    }
+    if (action === 'wiki' && wikiRepository && !turnBusy) openWiki();
+    if (action === 'cards' && knowledge.available) openKnowledge();
+  }} />;
   if (loadError || !workspace || !active) return <div className="loading-screen">
+    {(loadError || blockedFile) && gamepad}
     <BrandLogo size={78} /><h1>{__APP_NAME__}</h1><p>{t(loadError || t("正在打开你的阅读空间…"))}</p>
     {blockedFile && <FileNotice source={blockedFile} startup />}
     {loadError && <div className="recovery-toolbar">{!pendingRestore && <button onClick={() => setRecoveryOpen(true)} className="primary-button">{t("从备份恢复")}</button>}<button onClick={() => location.reload()} className="secondary-button">{t("重新打开")}</button></div>}
@@ -1786,7 +1798,7 @@ export default function App() {
         onChanged={invalidateCheckpoint} onRemember={setWikiResume} flushRef={wikiFlush} onExit={() => setWikiOpen(false)} onOpenSource={openWikiSource}
         onSaveCard={knowledge.save} />
     </Suspense></div>;
-  if (wikiOpen && wikiRepository) return <>{wikiSurface}
+  if (wikiOpen && wikiRepository) return <>{wikiSurface}{gamepad}
     {trashDialog}
     {closing && <div className="closing-overlay" role="status">{t('正在保存并关闭…')}</div>}
   </>;
@@ -1825,7 +1837,7 @@ export default function App() {
         onNotify={notify} disabled={mainBusyId !== null || fileBusy || turnBusy} onClose={readerFocused ? showHome : closeReader} />
     </div>
   </div> : null;
-  return <>{wikiSurface}<AnnotationActions.Provider value={{
+  return <>{wikiSurface}{gamepad}<AnnotationActions.Provider value={{
     toggleStar:(note,childId,turnId)=>mutateConversation(note.conversationId,c=>({...c,annotations:c.annotations.map(a=>
       a.id===note.id?toggleExchangeStar(a,childId,turnId):a)})),
     setStars:(note,childId,descendants,starred)=>mutateConversation(note.conversationId,c=>({...c,annotations:c.annotations.map(a=>

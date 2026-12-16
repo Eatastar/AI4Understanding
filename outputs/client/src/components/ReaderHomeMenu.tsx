@@ -3,6 +3,8 @@ import { BookMarked, BookOpenText, FileUp, FolderOpen, FolderPlus, Languages, Me
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useTranslation } from './Translation';
+import { Gamepad2 } from 'lucide-react';
+import { GamepadGuide } from './GamepadGuide';
 import './reader-home-menu.css';
 
 interface Props {
@@ -22,6 +24,7 @@ export function ReaderHomeMenu(props: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const guide = useRef<HTMLDialogElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const firstFocus = useRef<'first' | 'last'>('first');
   const id = useId();
@@ -50,6 +53,7 @@ export function ReaderHomeMenu(props: Props) {
     ],
     [
       { label: '设置', icon: Settings2, run: props.onSettings },
+      { label: '手柄操作', icon: Gamepad2, run: () => guide.current?.showModal() },
       { label: '模型与 API 连接', icon: Settings2, run: props.onModels },
       ...(translation ? [{ label: '翻译设置', icon: Languages, run: translation.openSettings }] : []),
     ],
@@ -66,6 +70,7 @@ export function ReaderHomeMenu(props: Props) {
     <button ref={trigger} type="button" className="document-tool-button home-menu-trigger" id={id} aria-label={t('菜单')} title={t('菜单')} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? `${id}-panel` : undefined} onClick={() => { firstFocus.current = 'first'; setOpen(value => !value); }} onKeyDown={event => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); firstFocus.current = event.key === 'ArrowUp' ? 'last' : 'first'; setOpen(true); }
     }}><Menu size={18} /><span>{t('菜单')}</span></button>
+    <GamepadGuide dialog={guide} />
     {open && <div ref={panel} className="home-menu-panel" role="menu" id={`${id}-panel`} aria-labelledby={id} onKeyDown={event => {
       const buttons = items();
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);

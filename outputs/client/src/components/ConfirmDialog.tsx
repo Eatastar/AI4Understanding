@@ -10,6 +10,7 @@ type Confirmation = {
   action: string;
   children: ReactNode;
   discard?: boolean;
+  annotationId?: string;
 };
 
 type Props = Confirmation & {
@@ -22,7 +23,7 @@ type Props = Confirmation & {
 };
 
 /** Keep the underlying editor mounted. Only this dialog owns focus and Escape. */
-export function ConfirmDialog({ title, action, children, discard, onCancel, onConfirm, busy, disabled, error, className }: Props) {
+export function ConfirmDialog({ title, action, children, discard, annotationId, onCancel, onConfirm, busy, disabled, error, className }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -34,6 +35,7 @@ export function ConfirmDialog({ title, action, children, discard, onCancel, onCo
     return () => dialog.close();
   }, []);
   return createPortal(<dialog ref={ref} className={'action-confirm ' + (className ?? '')} role="alertdialog"
+    data-annotation-removal={annotationId}
     aria-modal="true" aria-labelledby={id} aria-describedby={id + '-detail'} aria-busy={!!busy}
     onCancel={event => {
       event.preventDefault();

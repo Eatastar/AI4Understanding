@@ -85,7 +85,10 @@ fn key(p: &V) -> Res<String> {
     )
 }
 fn read(app: &App) -> Res<V> {
-    let file = app.root.join("models.json");
+    read_at(&app.root)
+}
+fn read_at(root: &std::path::Path) -> Res<V> {
+    let file = root.join("models.json");
     if !file.try_exists().map_err(io_err)? {
         return Ok(json!({"mode":"demo","profiles":[],"activeProfileId":null,"default":base()}));
     }
@@ -115,6 +118,62 @@ fn active(v: &V) -> Res<&V> {
         find(v, &v["activeProfileId"])
     }
 }
+
+// Audio never follows a chat model's base URL. Only a first-party credential
+// can authorize this specific endpoint, even when the chat model changes.
+#[cfg(windows)]
+fn speech_connection(v: &V) -> Res<&V> {
+    check(v["mode"] == "api", MISSING)?;
+    let eligible = |p: &V| {
+        !strv(&p["encryptedApiKey"]).is_empty() && endpoint(p).is_ok_and(|url| {
+            url.scheme() == "https" && url.host_str() == Some("api.deepseek.com")
+                && url.port().is_none()
+                && matches!(url.path().trim_end_matches('/'),
+                    "" | "/v1" | "/chat/completions" | "/v1/chat/completions"
+                    | "/responses" | "/v1/responses")
+        })
+    };
+    let current = active(v)?;
+    if eligible(current) { return Ok(current); }
+    let mut options = array(&v["profiles"])?.iter().chain([&v["default"]]).filter(|p| eligible(p));
+    let one = options.next().ok_or(MISSING)?;
+    check(options.next().is_none(), MISSING)?;
+    Ok(one)
+}
+
+#[cfg(windows)]
+pub fn speech_request(root: &std::path::Path) -> Res<RequestBuilder> {
+    let settings = read_at(root)?;
+    let token = key(speech_connection(&settings)?)?;
+    check(!token.is_empty(), MISSING)?;
+    Ok(http()?.post("https://api.deepseek.com/v1/tools/asr").bearer_auth(token))
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn speech_uses_only_an_unambiguous_official_connection() {
+    let mut v = json!({"mode":"api", "activeProfileId":null,
+        "default":{"baseURL":"https://example.org","encryptedApiKey":"stub"},
+        "profiles":[{"id":"a","encryptedApiKey":"stub"}]});
+    for url in ["https://api.deepseek.com.example.org", "http://api.deepseek.com",
+        "https://api.deepseek.com:8080", "https://api.deepseek.com/?q=bad", "https://api.deepseek.com/other"] {
+        v["profiles"][0]["baseURL"] = json!(url);
+        assert!(speech_connection(&v).is_err());
+    }
+    v["profiles"][0]["baseURL"] = json!("https://api.deepseek.com/v1/");
+    assert_eq!(speech_connection(&v).unwrap()["id"], "a");
+    v["default"]["baseURL"] = json!("https://api.deepseek.com");
+    v["activeProfileId"] = json!("a");
+    assert_eq!(speech_connection(&v).unwrap()["id"], "a");
+    v["default"]["baseURL"] = json!("https://example.org");
+    v["activeProfileId"] = V::Null;
+    v["profiles"].as_array_mut().unwrap().push(json!({"id":"b","baseURL":"https://api.deepseek.com","encryptedApiKey":"stub"}));
+    assert!(speech_connection(&v).is_err());
+    v["activeProfileId"] = json!("a");
+    v["mode"] = json!("demo");
+    assert!(speech_connection(&v).is_err());
+}
+
 fn checked(v: &V, old: &V, required: bool, model: bool) -> Res<V> {
     check(v.is_object(), BAD)?;
     let mut p = old.clone();

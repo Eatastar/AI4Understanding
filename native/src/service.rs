@@ -31,6 +31,10 @@ pub struct App {
     pub profiles: Mutex<()>,
 }
 pub struct Service {
+    #[cfg(windows)]
+    dictation: Option<crate::dictation::Session>,
+    #[cfg(windows)]
+    speech_profile: PathBuf,
     runtime: Option<tokio::runtime::Runtime>,
     tx: Sender<String>,
     pub replies: Receiver<String>,
@@ -63,6 +67,8 @@ impl Service {
         let ticket = random();
         let root = profile.join("Library");
         std::fs::create_dir_all(&root)?;
+        #[cfg(windows)]
+        let speech_profile = root.clone();
         let svc = Arc::new(App {
             backups: Mutex::new(backup::Backups::new(root.join("Backups"))?),
             root,
@@ -86,6 +92,10 @@ impl Service {
             }
         });
         Ok(Self {
+            #[cfg(windows)]
+            dictation: None,
+            #[cfg(windows)]
+            speech_profile,
             runtime: Some(runtime),
             tx,
             replies,
@@ -96,6 +106,26 @@ impl Service {
     }
     pub fn ticket(&mut self) -> LabResult<String> {
         Ok(std::mem::take(&mut self.ticket))
+    }
+    #[cfg(windows)]
+    pub fn start_dictation(&mut self, id: u64, online: bool) -> bool {
+        if self.dictation.as_ref().is_some_and(|s| !s.finished()) { return false; }
+        let (tx, window) = (self.tx.clone(), self.hwnd);
+        let provider = if online {
+            let Some(runtime) = self.runtime.as_ref() else { return false; };
+            Some((self.speech_profile.clone(), runtime.handle().clone()))
+        } else { None };
+        self.dictation = crate::dictation::Session::start(id, provider, move |state, text| {
+            let reply = json!({"id":id,"voiceTyping":{"state":state,"text":text}});
+            if tx.send(reply.to_string()).is_ok() { wake(window, REPLY); }
+        });
+        self.dictation.is_some()
+    }
+    #[cfg(windows)]
+    pub fn stop_dictation(&self, id: Option<u64>, cancel: bool) {
+        if let Some(s) = &self.dictation {
+            if id.is_none_or(|id| id == s.id) { s.stop(cancel); }
+        }
     }
     pub fn bind(&self, request: &V) -> bool {
         let Some(rt) = self.runtime.as_ref() else {
@@ -115,6 +145,8 @@ impl Service {
 }
 impl Drop for Service {
     fn drop(&mut self) {
+        #[cfg(windows)]
+        self.stop_dictation(None, true);
         if let Some(tx) = self.stop.take() {
             let _ = tx.send(());
         }

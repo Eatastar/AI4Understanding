@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkReaderBudget, countReaderInput, receiptCost } from '../shared/reader-budget.mjs';
-import { planReaderContext } from '../src/domain/reader-context';
+import { ANNOTATION_INSTRUCTIONS } from '../shared/reading-context.mjs';
+import { annotationAttempt, planReaderContext } from '../src/domain/reader-context';
 import { evidenceSearchHit, readerIndex, readerIndexBytes, selectedBlocks } from '../src/domain/reader-evidence';
 import { finishReport, type ReaderReport } from '../src/domain/reader-report';
 import { sourceSelectionStart } from '../src/domain/reader-selection';
 import { contentHash } from '../src/domain/context-pool';
-import { addSubAnnotation, boundParentTurn, prepareSubAnnotationRequest, setBranchFeedback } from '../src/domain/sub-annotations';
-import { changeAnnotationReask, completeAnnotation, createAnnotation, createConversation, deleteAnnotation, mergeImportedWorkspace, prepareAnnotationRequest, validateImport } from '../src/domain/workspace';
+import { addSubAnnotation, boundParentTurn, finishSubAnnotationFollowUp, finishSubAnnotationRequest, prepareSubAnnotationFollowUp, prepareSubAnnotationRequest, setBranchFeedback } from '../src/domain/sub-annotations';
+import { changeAnnotationReask, completeAnnotation, createAnnotation, createConversation, deleteAnnotation, mergeImportedWorkspace, prepareAnnotationRequest, updateAnnotationRequest, validateImport } from '../src/domain/workspace';
 import { WorkspaceCodec, unpackWorkspace } from '../src/domain/workspace-codec';
 import type { DocumentAttachment, Workspace, Conversation } from '../src/domain/types';
 
@@ -68,6 +69,51 @@ test('ordinary selection sends only authorized document evidence, including its 
   assert.equal(evidenceSearchHit({...d,pages:d.pages.map((p,i)=>i===3?{...p,text:p.text+' revised'}:p)},report,eq.id),undefined);
   assert.equal(prepareAnnotationRequest(c,a.id).plan,undefined);
   assert.throws(()=>prepareAnnotationRequest(deleteAnnotation(c,a.id),a.id,'',{engine:policy}));
+});
+
+test('annotation brevity is shared by roots, selections and follow-ups without reducing the budget or overriding preferences', () => {
+  const {c,a}=fixture();
+  const preference='保留公式，用中文回答。', detail='请逐步写出完整的推导。';
+  const root=prepareAnnotationRequest(c,a.id,preference,{engine:policy});
+  const answer='A product has an even exponent.';
+  const done=completeAnnotation(root.conversation,a.id,answer);
+  const child=addSubAnnotation(done,a.id,{quotedText:'even exponent',parentAnswerHash:contentHash(answer)});
+  const local=prepareSubAnnotationRequest(child.conversation,a.id,child.id,detail,preference,policy);
+  const follow=prepareSubAnnotationFollowUp(done,a.id,undefined,detail,preference,undefined,policy);
+  for (const request of [root,local,follow]) {
+    assert.equal(request.plan!.guard.outputCap,2048);
+    assert.deepEqual(request.messages.filter(m=>m.role==='system'),
+      [{role:'system',content:ANNOTATION_INSTRUCTIONS+'\n\n'+preference}]);
+  }
+  for (const request of [local,follow]) assert.equal(JSON.parse(request.messages.at(-1)!.content).question,detail);
+});
+
+test('only a manual retry of the truncated turn gets extra room, with the same messages', () => {
+  const {c,a}=fixture();
+  const error='达到输出上限，回答未完成。可调整预留输出或缩小范围后重试。\n诊断编号：fixture';
+  const failure={error,interrupted:false};
+  const root=prepareAnnotationRequest(c,a.id,'pref',{engine:policy});
+  const failed=updateAnnotationRequest(root.conversation,a.id,'partial',failure);
+  const retry=prepareAnnotationRequest(failed,a.id,'changed',{engine:policy});
+  assert.equal(retry.plan!.guard.outputCap,4096);
+  assert.deepEqual(retry.messages,root.messages);
+  const answer='First result.';
+  const done=completeAnnotation(retry.conversation,a.id,answer);
+  const child=addSubAnnotation(done,a.id,{quotedText:answer,parentAnswerHash:contentHash(answer)});
+  const first=prepareSubAnnotationRequest(child.conversation,a.id,child.id,'why?','',policy);
+  assert.equal(first.plan!.guard.outputCap,2048);
+  const stopped=finishSubAnnotationRequest(first.conversation,a.id,child.id,failure);
+  assert.equal(prepareSubAnnotationRequest(stopped,a.id,child.id,'why?','',policy).plan!.guard.outputCap,4096);
+  assert.equal(prepareSubAnnotationRequest(stopped,a.id,child.id,'different?','',policy).plan!.guard.outputCap,2048);
+  const next=prepareSubAnnotationFollowUp(done,a.id,undefined,'why?','',undefined,policy);
+  assert.equal(next.plan!.guard.outputCap,2048);
+  const incomplete=finishSubAnnotationFollowUp(next.conversation,{annotationId:a.id,followUpId:next.followUpId},{error,partial:'partial'});
+  const again=prepareSubAnnotationFollowUp(incomplete,a.id,undefined,'why?','',next.followUpId,policy);
+  assert.equal(again.plan!.guard.outputCap,4096);
+  assert.deepEqual(again.messages,next.messages);
+  assert.equal(annotationAttempt(policy,'网络请求中断。'),policy);
+  const priced={...policy,maxUSD:0.05};
+  assert.equal(annotationAttempt(priced,error),priced);
 });
 
 test('old answer text, citations and selection bindings survive backup and restore', () => {

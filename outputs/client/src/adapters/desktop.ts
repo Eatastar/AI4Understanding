@@ -4,7 +4,9 @@ import type { WikiRepository } from '../knowledge/wiki-types';
 export interface LocalBackup { id: string; createdAt: number; size: number; baseline?: boolean; sharedAttachments?: boolean; linkedOriginals?: boolean }
 export interface LocalFileLink { token: string; hash: string; size: number }
 export interface DocumentRead { bytes?: Uint8Array; issue?: 'changed' | 'missing' }
+export type DictationError = 'silent' | 'unavailable' | 'onlineConfig' | 'onlineBalance' | 'onlineBusy' | 'onlineFailed' | 'onlineTimeout';
 export interface DesktopBridge {
+  padCaption?: (phase: 'move' | 'down' | 'drag' | 'up' | 'hide', x?: number, y?: number, dx?: number, dy?: number) => void;
   exportAnnotations?: (name: string, markdown: string, pdf?: { link?: LocalFileLink; bytes?: Uint8Array | ArrayBuffer }, images?: Blob[]) =>
     Promise<{ folder: string } | { missing: true } | { tooLarge: true }>;
   localFiles?: {
@@ -13,6 +15,9 @@ export interface DesktopBridge {
   };
   wiki?: WikiRepository;
   captureEbookSelection?: (rect: { x: number; y: number; width: number; height: number }) => Promise<string>;
+  voiceTyping?: (update: (result: {
+    state: 'listening' | 'processing' | 'done' | 'cancelled' | DictationError; text?: string;
+  }) => void, online?: boolean) => (action: 'stop' | 'cancel') => void;
   setLocale?: (locale: import('../i18n/locale').Locale) => void;
   setTheme?: (theme: { paper: string; scheme: 'dark' | 'light' }) => void;
   onPrepareClose: (handler: () => Promise<void>, onCancel: () => void) => () => void;

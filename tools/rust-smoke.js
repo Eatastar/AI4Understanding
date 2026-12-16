@@ -58,6 +58,30 @@
     report(7);
     await bridge.backups.list();
     report(8);
+    // This script runs only in the unpacked test copy. Check what the host
+    // actually exposes before exercising the app with simulated input.
+    if (typeof navigator.getGamepads === 'function') {
+      const pad = { connected: true, id: 'Xbox', index: 0, mapping: 'standard',
+        axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed: false})) };
+      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+      // Isolated virtual displays can lack a window manager.
+      if (!document.hasFocus()) Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
+      window.dispatchEvent(new Event('gamepadconnected'));
+      await new Promise(resolve => setTimeout(resolve, 350));
+      pad.axes[0] = .5;
+      await wait(() => document.querySelector('.reader-gamepad-cursor:not([hidden])'));
+      pad.axes[0] = 0;
+      pad.buttons[9].pressed = true;
+      await wait(() => document.querySelector('.gamepad-guide[open][data-family=xbox]'));
+      pad.buttons[9].pressed = false;
+      pad.buttons[1].pressed = true;
+      await wait(() => !document.querySelector('.gamepad-guide[open]'));
+      pad.connected = false;
+      window.dispatchEvent(new Event('gamepaddisconnected'));
+      trace('Gamepad API available, simulated cursor and guide passed');
+    } else {
+      trace('Gamepad API unavailable in this WebKit host');
+    }
     await new Promise(resolve => setTimeout(resolve, 900));
     report(9);
   } catch (error) {

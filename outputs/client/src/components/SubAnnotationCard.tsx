@@ -23,6 +23,7 @@ import { MathMarkdown } from './MathMarkdown';
 import { AnnotationWindowTitle, MovableAnnotationPopup } from './MovableAnnotationPopup';
 import type { PopupRect } from './popup-position';
 import './sub-annotation-card.css';
+import { VoiceInputButton } from './VoiceInputButton';
 
 interface CompanionProps {
   annotation: Annotation;
@@ -90,9 +91,9 @@ function SubAnnotationCard({ annotation, parentCard, parentRect, parentId, level
         <div className="sub-annotation-card-header-actions">
           {child && <button type="button" className="annotation-icon-button" disabled={disabled}
             title={t('新增同位置批注')} aria-label={t('新增同位置批注')} onClick={addSibling}><Plus size={14} /></button>}
-          {child && <button type="button" className="annotation-icon-button" title={t('删除子批注及其下级')} aria-label={t('删除子批注')}
+          {child && <button type="button" className="annotation-icon-button" data-reader-delete title={t('删除子批注及其下级')} aria-label={t('删除子批注')}
             onClick={() => actions.deleteChild(annotation, child.id)}><Trash2 size={14} /></button>}
-          <button type="button" className="annotation-icon-button" aria-label={t('关闭子批注')} title={t('关闭子批注')} onClick={close}><X size={16} /></button>
+          <button type="button" data-reader-close className="annotation-icon-button" aria-label={t('关闭子批注')} title={t('关闭子批注')} onClick={close}><X size={16} /></button>
         </div>
       </header>
       <SubAnnotationConversation key={selection.id} annotation={annotation} selection={selection} child={child}
@@ -121,6 +122,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const translating = useAnnotationTranslation(scroll, selection.id);
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  const [dictating, setDictating] = useState(false);
   const stream = useAnnotationStream(child?.id);
   const legacyTurns = useMemo(() => child && bindFollowUps(child).filter(turn=>turn.parentRevisionId===unknownRevision && !turn.removed),[child]);
   const request = child?.request;
@@ -163,6 +165,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   }, [selection.draft, Boolean(editor), saved, pending, Boolean(firstError), writingNote]);
 
   const submit = () => {
+    if (dictating) return;
     if (disabled || pending || composing.current || !value.trim()) return;
     if (writingNote) {
       const accepted = selection.draft
@@ -249,7 +252,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
     <footer className="sub-annotation-card-footer">
       {saved && !editor ? <FollowUpComposer value={followUp} onChange={setFollowUp} onSend={submit} disabled={disabled}
         onStop={pending && child ? () => actions.streams.stop(child.id) : undefined} /> : showComposer && <form className="sub-annotation-composer" data-writing-note={writingNote || undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
-        <textarea ref={input} rows={writingNote ? 3 : 1} value={value} aria-label={t(inputLabel)}
+        <textarea data-voice-input={writingNote ? undefined : true} ref={input} rows={writingNote ? 3 : 1} value={value} aria-label={t(inputLabel)}
           placeholder={t(prompt)} onChange={event => changeText(event.target.value)}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
@@ -261,9 +264,10 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
         {editor?.kind === 'edit' && <textarea rows={3} value={editor.answer} aria-label={t('回答')}
           onChange={event => setEditor({ ...editor, answer: event.target.value })} />}
         <div className="sub-annotation-composer-actions">
+          {!writingNote && <VoiceInputButton disabled={disabled || pending} onActive={setDictating} />}
           {(selection.draft || editor) && <button type="button" className="annotation-text-button"
             onClick={() => editor ? setEditor(null) : onCancelDraft()}>{t('取消')}</button>}
-          <button type="submit" className="annotation-icon-button sub-annotation-send" {...confirmShortcut} disabled={disabled || pending || !value.trim() || editor?.kind === 'edit' && !editor.answer.trim()}
+          <button type="submit" data-reader-send className="annotation-icon-button sub-annotation-send" {...confirmShortcut} disabled={disabled || pending || dictating || !value.trim() || editor?.kind === 'edit' && !editor.answer.trim()}
             aria-label={t(submitLabel)} title={t(submitLabel)}>
             {submitLabel === '发送' ? <Send size={15} /> : t(submitLabel)}
           </button>

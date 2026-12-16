@@ -134,11 +134,37 @@ host.addEventListener('message', async ({ data }) => {
     ++attempt;
     cancelClose?.();
   } else if (Number.isSafeInteger(data?.id)) {
-    pending.get(data.id)?.('crop' in data ? data : data.token);
+    pending.get(data.id)?.('crop' in data ? data : data.voiceTyping ?? data.token);
   }
 });
 window.learnSomething = {
   wiki, backups, localFiles, captureEbookSelection,
+  padCaption: window.chrome?.webview ? (phase, x = 0, y = 0, dx = 0, dy = 0) => {
+    host.postMessage({ cmd: 'padCaption', phase, x, y, dx, dy });
+  } : undefined,
+  voiceTyping: window.chrome?.webview ? (update, online = false) => {
+    if (!document.hasFocus() || !document.activeElement?.matches('textarea[data-voice-input]:enabled:not([readonly])')) {
+      throw new Error('Dictation requires a focused question field.');
+    }
+    const id = ++nextId;
+    const send = action => host.postMessage({ cmd: 'voiceTyping', id, action, online: online === true && action === 'start' });
+    const clear = () => { clearTimeout(timeout); pending.delete(id); };
+    const timeout = setTimeout(() => {
+      clear();
+      try { send('cancel'); } finally { update({ state: 'unavailable' }); }
+    }, 90000);
+    pending.set(id, result => {
+      if (result?.state !== 'listening' && result?.state !== 'processing') clear();
+      update(result || { state: 'unavailable' });
+    });
+    try { send('start'); }
+    catch (error) { clear(); throw error; }
+    return action => {
+      if (!pending.has(id)) return;
+      if (action === 'cancel') clear();
+      try { send(action); } catch { clear(); update({ state: 'unavailable' }); }
+    };
+  } : undefined,
   async exportAnnotations(name, markdown, pdf, images = []) {
     // A single local write avoids WebView blocking the second automatic download.
     // Linked documents are verified and read by Rust. Embedded PDF bytes stay binary.
