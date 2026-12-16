@@ -1,8 +1,8 @@
 # 升级并删除旧版：一步一步操作 / Update and remove the old app
 
-**升级 Rust 试用版至 0.2.18**　先备份并退出旧版。在原电脑、原系统账户下升级 0.2.x 时，无需重复导入资料或重新配置模型。Windows 用户请将 ZIP 全部解压到新文件夹，双击 `AI4U-Native.exe`。macOS 和 Ubuntu 用户请按下方对应平台的步骤更新。核对阅读资料和模型连接后再清理旧程序。
+**升级 Rust 试用版至 0.2.19**　先备份并退出旧版。在原电脑、原系统账户下升级 0.2.x 时，无需重复导入资料或重新配置模型。Windows 用户请将 ZIP 全部解压到新文件夹，双击 `AI4U-Native.exe`。macOS 和 Ubuntu 用户请按下方对应平台的步骤更新。核对阅读资料和模型连接后再清理旧程序。
 
-**Updating the Rust preview to 0.2.18**　Back up your work and quit the old app. If you’re updating from 0.2.x on the same computer and user account, your library and saved model connections carry over. On Windows, extract the entire ZIP into a new folder and double-click `AI4U-Native.exe`. For macOS and Ubuntu, follow the platform instructions below. Check your library and connections before removing the old app.
+**Updating the Rust preview to 0.2.19**　Back up your work and quit the old app. If you’re updating from 0.2.x on the same computer and user account, your library and saved model connections carry over. On Windows, extract the entire ZIP into a new folder and double-click `AI4U-Native.exe`. For macOS and Ubuntu, follow the platform instructions below. Check your library and connections before removing the old app.
 
 **首次从 Electron 切换到 Rust**　两个版本各自使用独立的资料库。先从旧版导出一份完整备份，再在 Rust 版空白资料库中导入，检查文献、批注和 Wiki。保留旧版和原件，直到确认资料无误。备份不含模型密钥，请重新配置模型连接。
 

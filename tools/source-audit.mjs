@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const app = 'outputs/client/';
 const demoImageHashes = new Map([
-  ['docs/images/read-and-ask-en.gif', '539345af1e93426e165728d52ce34e0df92a60d4b233625b53e7259953f76a4e'],
+  ['docs/images/read-and-ask-en.gif', 'e0878c1980e43c2f7d94cbda634df02f3602be096f42287905ead2e05c712d01'],
   ['docs/images/controller-select-en.gif', 'f662dde1f990dfad209c34e5434d1227132a29c81f4c3084aa4540d577d6a2af'],
   ['docs/images/controller-peek-en.gif', '01739bbcbde2802a5f7ecfad72ff84a45586791c39c452cc5cd06bcdbf210008'],
   ['docs/images/split-view-en.gif', 'c6eae60dd7da600f05801b30dffda8ee2a853b88e7449642ee784c99ab2dfed3'],

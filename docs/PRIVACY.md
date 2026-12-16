@@ -36,13 +36,17 @@ Wiki 参考框里的勾选框决定本次 AI 编辑使用哪些参考资料。�
 
 ## 手柄与听写 / Controllers and dictation
 
-手柄操作在本机处理。Windows Rust 版在你主动开始听写后才使用麦克风，默认使用本机识别。开启「手柄操作 → DeepSeek 在线听写」后，结束听写时会将本次录音发送至 DeepSeek 官方语音接口进行转写，单次限 60 秒，可能产生费用。听写请求不附带书籍内容或批注。识别结果先填入输入框，确认发送后才按提问流程交给所选模型。
+手柄输入在本机处理。Windows Rust 版只在你主动开始听写后使用麦克风，默认在本机识别。工作台、聊天和批注共用「语音输入设置」。听写结束后，文字先填入输入框，核对并发送后才会交给提问模型。
 
-Controller input stays on your device. On Windows, the Rust reader uses the microphone only when you start dictating. Recognition is local by default. If you enable online dictation in the controller guide, finishing a recording sends up to 60 seconds of audio to DeepSeek’s speech service. Charges may apply. The transcription request excludes the book and annotations. You can review the text before sending your question to the selected model.
+Controller input stays on your device. The Windows Rust app uses the microphone only when you start dictating. Recognition is local by default. The workbench, chat and annotations share the same dictation settings. You can review and edit the transcript before sending it to the chat model.
 
-在线听写优先使用当前的 DeepSeek 官方连接。若当前连接不符合条件，仅在另有唯一符合条件的连接时使用它。听写偏好保存在当前设备，不随资料导出。
+开启在线听写后，请在 60 秒内手动结束。本次录音会发送到设置里显示的语音服务，可能产生费用。识别请求不附带书籍、批注、聊天记录或草稿。录音时取消、切出窗口或超时均不上传。已经上传的录音无法撤回。
 
-Online dictation uses the active official DeepSeek connection when available. Otherwise, the reader can use another saved official DeepSeek connection only if exactly one qualifies. The dictation preference stays on this device and is excluded from exports.
+For online dictation, stop within 60 seconds. Only the current recording goes to the speech service shown in settings. Charges may apply. The request excludes books, annotations, chat history and draft text. Cancelling or switching away while recording, or reaching the time limit, discards the recording. Audio already sent cannot be recalled.
+
+已指定听写连接时，删除连接或更改目标地址会暂停在线听写，请核对后重新保存。仅通过手柄指南开启或沿用旧版设置、尚未指定连接时，使用当前的 DeepSeek 官方连接，或唯一符合条件的官方连接。听写偏好只保存在当前设备，不随资料导出。
+
+If you delete your chosen connection or change its destination, check and save the dictation settings again before recording online. If you enabled online dictation in an earlier version or from the controller guide without choosing a connection, the app uses your active official DeepSeek connection or the only eligible official DeepSeek connection. Dictation preferences stay on this device and are excluded from exports.
 
 ## 批注导出和复制 / Exporting and copying annotations
 

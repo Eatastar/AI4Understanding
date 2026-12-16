@@ -1,4 +1,4 @@
-# AI4Understanding · Rust 0.2.18
+# AI4Understanding · Rust 0.2.19
 
 The Rust service and reader UI are shared across the desktop hosts. Windows uses WebView2, Linux uses GTK 3 with WebKitGTK 4.1, and macOS uses Cocoa with WKWebView. Node.js and pnpm build the static UI. They are not included in the native packages.
 
@@ -12,11 +12,13 @@ Press a button to wake the controller while a book is open. The reader accepts t
 
 Press A on a highlight to reopen it. If annotations overlap, use the D-pad to choose one and press A. Use X to start a new selection inside a highlight. In an annotation, left and right cycle through notes at the same location. Find the controller guide in the home menu or reading settings, or press Menu (≡) while reading.
 
-In a question or follow-up on Windows, press X to start dictation and X again to finish. B cancels. Review the text and press A to send. The right stick scrolls the answer. B returns to the document. Y opens the deletion dialog, where A confirms and B cancels.
+In a chat, annotation or follow-up on Windows, press X to start dictation and X again to finish. B cancels. Review the text and press A to send. Scrolling vertically with the right stick hides the pointer. Move the left stick to bring it back. B returns to the document. Y opens the deletion dialog, where A confirms and B cancels.
 
-Dictation defaults to local recognition with AI4U-Voice, or Windows desktop speech recognition if no pack is installed. Audio stays in memory. In the controller guide, enable **DeepSeek online dictation** to use the [DeepSeek speech API](https://api-docs.deepseek.com/zh-cn/guides/asr/). While reading, press Menu (≡) and then X to change this setting. Online dictation uses the active official DeepSeek connection or the sole saved official connection in API mode. It does not change the chat model.
+Dictation defaults to AI4U-Voice or Windows desktop speech recognition. The waveform icon next to Translate opens **Dictation settings**. For online recognition, choose a saved official [DeepSeek speech API](https://api-docs.deepseek.com/zh-cn/guides/asr/) connection or a service compatible with the [audio transcription endpoint](https://developers.openai.com/api/docs/guides/speech-to-text). For the latter, enter the service’s transcription model. The request sends a WAV file and model to `/audio/transcriptions` and expects a JSON `text` field. Chat and translation keep their model selections.
 
-Finish within 60 seconds. Only the current recording goes to DeepSeek for automatic language detection and transcription, billed by duration. Cancelling before finishing, leaving the window while recording or reaching the time limit discards online audio without uploading. Cancelling after submission ignores the result but cannot recall audio already sent. The reader never retries with another provider.
+The controller guide toggles online recognition with X. Without an explicit choice, this shortcut and earlier opt-ins use the active official DeepSeek connection, or the only eligible official DeepSeek connection. With an explicit choice, a changed destination or missing profile requires review. The reader never retries with another provider.
+
+Stop within 60 seconds. Online recognition sends only the current recording to the selected service and may incur charges. Cancelling, switching away while recording or timing out discards the recording before upload. Cancelling after submission ignores the result but cannot recall audio already sent.
 
 ### Optional local speech pack on Windows x64
 
