@@ -4,8 +4,8 @@
 </h1>
 
 <p align="center">
-  在原文旁提问，选中回答里的一句话继续追问。把想明白的内容写进自己的 Wiki。<br>
-  Ask about a passage. Select a sentence in the reply to dig deeper. Write what you learn in your own wiki.
+  读到困惑的地方，就在原文旁提问。想明白了，写进自己的 Wiki。<br>
+  Ask a question right where you’re reading. When it clicks, write it down in your own wiki.
 </p>
 
 <div align="center">
@@ -14,17 +14,13 @@
 
 | 版本 / Version | Windows · ZIP | macOS · ZIP | Linux · DEB |
 | :--- | :---: | :---: | :---: |
-| [Rust 0.2.11][rust-release] | [x64][rust-windows-zip] | [Apple silicon][rust-mac-arm64] · [Intel][rust-mac-x64] | [x64][rust-linux-x64] · [ARM64][rust-linux-arm64] |
+| [Rust 0.2.18][rust-release] | [x64][rust-windows-zip] | [Apple silicon][rust-mac-arm64] · [Intel][rust-mac-x64] | [x64][rust-linux-x64] · [ARM64][rust-linux-arm64] |
 | [Electron .99][release] | [x64][windows-zip] | [Apple silicon][mac-arm64] · [Intel][mac-x64] | [x64][linux-x64] · [ARM64][linux-arm64] |
 
-**Rust 版下载包仅 4.43–7.06 MB**，比同平台的 Electron 版小约 **95%**。<br>
-**The Rust download is just 4.43–7.06 MB**, about **95% smaller** than the Electron download for the same platform.
+**Rust 版下载包仅 4.45–7.12 MB**，比同平台的 Electron 版小约 **95%**。<br>
+**Rust downloads are just 4.45–7.12 MB**, about **95% smaller** than the corresponding Electron packages.
 
 </div>
-
-**Apple 芯片版**　0.2.11 已交叉编译并校验，尚未在 Apple 芯片上实测启动。[查看验证范围][rust-release]。
-
-**Apple silicon**　Version 0.2.11 has been cross-compiled and checked, but hasn’t been launched on Apple silicon. [See test coverage][rust-release].
 
 Rust 试用版支持 **Windows x64**、**macOS 15 及以上**和 **Ubuntu 26.04 LTS**。Ubuntu 24.04 请选 .99。Rust 和 Electron 各自使用独立资料库。首次切换前请导出完整备份，并在新版重新配置模型连接。
 
@@ -45,9 +41,9 @@ The Rust preview runs on **Windows x64**, **macOS 15 or later** and **Ubuntu 26.
 
 **Linux**　Open the DEB in Ubuntu’s software installer, then launch **AI4Understanding (Rust)** or **AI4Understanding** from the applications menu. Check your architecture with `dpkg --print-architecture` and choose x64 if the result is `amd64`.
 
-首次打开可试用本地演示，或在工作台的模型菜单选择「配置 API」。发布说明与 SHA-256 校验文件见 [Rust 0.2.11][rust-release] 和 [Electron .99][release]。
+首次打开可试用本地演示，或在工作台的模型菜单选择「配置 API」。发布说明与 SHA-256 校验文件见 [Rust 0.2.18][rust-release] 和 [Electron .99][release]。
 
-Try the local demo or choose **Configure API** from the model menu on the workbench. Release notes and SHA-256 checksums are available for [Rust 0.2.11][rust-release] and [Electron .99][release].
+Try the local demo or choose **Configure API** from the model menu on the workbench. Release notes and SHA-256 checksums are available for [Rust 0.2.18][rust-release] and [Electron .99][release].
 
 </details>
 
@@ -60,39 +56,90 @@ Try the local demo or choose **Configure API** from the model menu on the workbe
 
 </details>
 
+## 坐到沙发上读书 / Read from the couch
+
+把双手从键盘和鼠标上解放出来吧！把正在读的书投到更大的屏幕上，往沙发里一靠，或者站起来走两步。遇到一句让你好奇的话，拿起手柄，划出来，问一问。离开书桌，你可能会发现一个新的阅读世界。
+
+Give your hands a break from the keyboard and mouse. Put your book on a bigger screen, settle into the couch, or get up and stretch your legs. When a line catches your eye, pick up a controller, select it and ask away. You might discover a whole new way to read.
+
+**用手柄选一句话。** 左摇杆移动光标，在首尾各按一次 A。Windows 上按 X 开始听写，再按一次结束，核对文字后按 A 提问。
+
+**Select a passage with a controller.** Move the left stick and press A at each end of the passage. On Windows, press X to start and stop dictation. Check the text, then press A to ask.
+
+![Select a phrase in Swann’s Way, dictate a question and send it with a controller](docs/images/controller-select-en.gif)
+
+**随时回看原文。** 追问时想对照刚才那句话？按住左摇杆（L3），批注框会暂时让开。松手后，回答回到刚才读到的位置。
+
+**Peek at the passage.** Hold the left stick down (L3) to hide the notes and see the highlighted text. Release it to pick up exactly where you left off in the answer.
+
+![Ask a follow-up, hold L3 to reveal the passage and release to restore the note](docs/images/controller-peek-en.gif)
+
+<details>
+<summary><strong>Xbox · PlayStation · Nintendo Switch</strong>　常用按键 / Controller shortcuts</summary>
+
+动图采用 Xbox 键位。其他手柄按相同的物理位置操作。在正文按菜单键、Options 或 + 打开「手柄操作」，也可以从工作台菜单进入。
+
+The demos use Xbox labels. On other controllers, use the same physical positions. Press Menu, Options or + while reading to open the controller guide, or find it in the workbench menu.
+
+| 操作 / Action | Xbox | PlayStation | Switch |
+| :--- | :---: | :---: | :---: |
+| 移动光标 / Move pointer | LS | LS | LS |
+| 滚动原文或回答 / Scroll text or answer | RS | RS | RS |
+| 选字、打开高亮或发送 / Select, open a note or send | A | ✕ | B |
+| 取消或返回 / Cancel or go back | B | ○ | A |
+| 听写 / Dictate (Windows) | X | □ | Y |
+| 翻页或切换章节 / Turn page or change chapter | LB / RB | L1 / R1 | L / R |
+| 翻译 / Translate | LT | L2 | ZL |
+| 截图批注 / Clip and annotate | RT | R2 | ZR |
+| 按住查看原文 / Hold to peek | L3 | L3 | L3 |
+| 正文自动滚动 / Toggle auto-scroll in the text | R3 | R3 | R3 |
+| 文档与聊天并排 / Side-by-side chat | Y + LB | △ + L1 | X + L |
+| 回工作台 / Back to workbench | Y + RB | △ + R1 | X + R |
+
+首次从系统文件选择器打开本地文件需要键鼠。Windows 默认在本机听写，可在「手柄操作」中选择 DeepSeek 在线听写。启用后录音会发送给 DeepSeek，可能产生费用。[隐私说明](docs/PRIVACY.md)
+
+Use a mouse or keyboard to choose a local file in the system dialog. Windows dictation runs locally by default. Enabling DeepSeek online dictation in the controller guide sends recordings to DeepSeek and may incur charges. [Privacy details](docs/PRIVACY.md)
+
+</details>
+
 ## 目前可以做什么 / What you can try
 
-**Rust 0.2.11**　将 PDF 批注导出为 Markdown，可附带原始 PDF、AI 回答和圈画后的截图。也可以只复制选中的文字给外部 AI，再将回答导入个人 Wiki。
+### 从原文追问 / Ask in the margins
 
-**Rust 0.2.11**　Export PDF annotations as Markdown with optional copies of the original PDF, AI answers and marked-up screenshots. You can also copy selected text into another AI tool and import its reply into your wiki.
+选中 PDF 或电子书里的一段话，写批注、翻译，或在旁边问 AI。可以接着问，也可以选中回答里的一句话单独追问。
 
-![在原文旁提问并继续追问 / Asking follow-up questions beside the selected passage](docs/images/ai4u-reader99-en.png)
+Select a passage in a PDF or ebook to write a note, translate it or ask AI. Continue the conversation or select a sentence in the answer to explore it separately.
 
-### 阅读 / Read
+![Select a finding in a PDF and ask a follow-up about the paper bridge graph](docs/images/read-and-ask-en.gif)
 
-打开本地 PDF 或电子书，在原文旁提问、翻译和批注。对回答继续追问，或标记重点，方便之后回看。
+### 边读边聊 / Read and chat side by side
 
-Open a local PDF or ebook to ask questions, translate passages and add notes beside the text. Follow up on answers and star important exchanges for later.
+想从一句话聊到整本书？按 Y + LB，把聊天和文档并排打开。也可以从工作台自由提问，把选中的原文或批注带进对话。
 
-### 个人 Wiki / Personal wiki
+Ready to go beyond one sentence? Press Y + LB to open a chat alongside the book. You can also start a conversation from the workbench and bring in selected passages or notes.
 
-将原文、回答和批注带入 Wiki，在悬浮参考框中选择资料，与 AI 一起整理并编辑自己的理解。条目支持公式和知识链接，也可以通过来源返回原文。
+![Open a side-by-side chat and discuss the morning light in Swann’s Way](docs/images/split-view-en.gif)
 
-Bring passages, answers and annotations into the wiki. Select materials in the floating reference panel, work with AI on your notes, and edit them in your own words. Entries support equations and links to other knowledge, and source links take you back to the text.
+### 整理到个人 Wiki / Build your personal wiki
 
-![在 Wiki 中对照参考资料编辑公式和笔记 / Editing equations and notes alongside references in the wiki](docs/images/ai4u-wiki99-en.png)
+勾选批注和追问，带着出处进入 Wiki。可以自己写，也可以请 AI 起草，审阅后再插入。公式可编辑，来源能带你回到原文。
 
-### 聊天 / Chat
+Choose notes and follow-ups to bring into your wiki with their sources. Write in your own words or review an AI draft before inserting it. Equations stay editable, and source links take you back to the passage.
 
-自由讨论知识，引用选中的批注或回答继续追问。
+![Take two related notes into the wiki, review the draft and save an entry with an equation and sources](docs/images/wiki-from-notes-en.gif)
 
-Discuss ideas freely, or bring selected annotations and answers into a conversation for further questions.
+也可以导出 Markdown 批注，按需附带 PDF、AI 回答和圈画截图，或把选中的文字复制到其他 AI 工具，再把回答导入 Wiki。
 
-![在工作台提出关于纸桥的问题 / Asking a question about a paper bridge in the workbench](docs/images/ai4u-workbench99-en.png)
+Export annotations as Markdown with an optional PDF, AI replies and marked-up screenshots. Or copy selected text to another AI tool and import the reply into your wiki.
 
-当前试用版与原版 AI 阅读器功能相近，许多交互细节仍较粗糙。以下截图来自 .99 的英文界面，使用虚构的纸桥实验和示例问答。
+<details>
+<summary>演示资料与试用说明 / About these demos</summary>
 
-This early preview is close to the original AI reader in scope, and many interactions still need polish. The screenshots show the English interface in .99 with a fictional paper bridge experiment and sample questions and answers.
+本项目仍处于试用阶段，许多交互细节有待打磨。动图录自 Windows 0.2.18 的英文界面。纸桥实验为虚构示例，电子书选自普鲁斯特《追忆似水年华》第一卷卷末描写布洛涅树林的段落，由 C. K. Scott Moncrieff 英译。手柄输入、听写和 AI 回答均为模拟，按键提示为演示叠加。
+
+This is a preview, and some interactions still need polish. We recorded the English interface on Windows 0.2.18 using a fictional paper bridge experiment and a passage about the Bois de Boulogne near the end of Marcel Proust’s [*Swann’s Way*](https://www.gutenberg.org/files/7178/7178-h/7178-h.htm), translated by C. K. Scott Moncrieff. Controller input, speech recognition and AI responses are simulated. Button labels are overlays for the demos.
+
+</details>
 
 ## 为什么做这款软件 / Why this project exists
 
@@ -122,9 +169,9 @@ And for the record, GPT-6.2 is a real pain to use.
 [linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-Linux-x64.deb
 [linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.1.46-preview.99/AI4Understanding-0.1.46-preview.99-Linux-arm64.deb
 [release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.1.46-preview.99
-[rust-release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.2.11
-[rust-windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.11/AI4Understanding-0.2.11-Windows-x64.zip
-[rust-mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.11/AI4Understanding-0.2.11-macOS-arm64.zip
-[rust-mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.11/AI4Understanding-0.2.11-macOS-x64.zip
-[rust-linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.11/AI4Understanding-0.2.11-Linux-arm64.deb
-[rust-linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.11/AI4Understanding-0.2.11-Linux-x64.deb
+[rust-release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.2.18
+[rust-windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.18/AI4Understanding-0.2.18-Windows-x64.zip
+[rust-mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.18/AI4Understanding-0.2.18-macOS-arm64.zip
+[rust-mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.18/AI4Understanding-0.2.18-macOS-x64.zip
+[rust-linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.18/AI4Understanding-0.2.18-Linux-arm64.deb
+[rust-linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.18/AI4Understanding-0.2.18-Linux-x64.deb

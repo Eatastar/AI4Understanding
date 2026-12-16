@@ -34,6 +34,16 @@ Wiki 参考框里的勾选框决定本次 AI 编辑使用哪些参考资料。�
 
 因此，“文件保存在本机”不代表提取文字不会发送给模型，“密钥保存在本机”也不代表调用 API 时无需发送认证。本地保存避免向项目方托管凭证，但不能保证所有环境下绝无泄露；所选服务、中转站及本机环境仍需可信。服务商如何保存请求数据，以服务商规则为准。处理私密资料前，请确认选择的服务和问题范围。
 
+## 手柄与听写 / Controllers and dictation
+
+手柄操作在本机处理。Windows Rust 版在你主动开始听写后才使用麦克风，默认使用本机识别。开启「手柄操作 → DeepSeek 在线听写」后，结束听写时会将本次录音发送至 DeepSeek 官方语音接口进行转写，单次限 60 秒，可能产生费用。听写请求不附带书籍内容或批注。识别结果先填入输入框，确认发送后才按提问流程交给所选模型。
+
+Controller input stays on your device. On Windows, the Rust reader uses the microphone only when you start dictating. Recognition is local by default. If you enable online dictation in the controller guide, finishing a recording sends up to 60 seconds of audio to DeepSeek’s speech service. Charges may apply. The transcription request excludes the book and annotations. You can review the text before sending your question to the selected model.
+
+在线听写优先使用当前的 DeepSeek 官方连接。若当前连接不符合条件，仅在另有唯一符合条件的连接时使用它。听写偏好保存在当前设备，不随资料导出。
+
+Online dictation uses the active official DeepSeek connection when available. Otherwise, the reader can use another saved official DeepSeek connection only if exactly one qualifies. The dictation preference stays on this device and is excluded from exports.
+
 ## 批注导出和复制 / Exporting and copying annotations
 
 Rust 版将导出的 Markdown 和你选择附带的 PDF、截图保存在系统「下载」目录下的新文件夹中。「复制给 AI」会把所选文字放入系统剪贴板。这两个操作都不会自动向外部 AI 发送材料。将内容粘贴或上传到其他服务前，请检查是否包含不打算分享的原文、笔记或回答。

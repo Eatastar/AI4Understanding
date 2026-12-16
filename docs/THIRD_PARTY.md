@@ -2,6 +2,10 @@
 
 项目自身代码按根目录 MIT 许可证开放。第三方代码、字体、图标和运行时仍遵循各自许可证；项目的 MIT 许可不替代它们的版权与许可声明。
 
+Rust 版在 Ubuntu 上通过系统提供的 [SDL3](https://www.libsdl.org/) 读取手柄输入。`libsdl3-0` 由系统包管理器安装，DEB 不包含 SDL 动态库副本。
+
+The Rust reader on Ubuntu uses the system [SDL3](https://www.libsdl.org/) library for controller input. The package manager installs `libsdl3-0` as a dependency. The DEB includes no copy of the library.
+
 以下是当前直接运行依赖的锁定版本及包内许可证标识。
 
 | 组件 | 版本 | 许可证 |

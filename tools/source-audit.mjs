@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const app = 'outputs/client/';
 const demoImageHashes = new Map([
+  ['docs/images/read-and-ask-en.gif', '539345af1e93426e165728d52ce34e0df92a60d4b233625b53e7259953f76a4e'],
+  ['docs/images/controller-select-en.gif', 'f662dde1f990dfad209c34e5434d1227132a29c81f4c3084aa4540d577d6a2af'],
+  ['docs/images/controller-peek-en.gif', '01739bbcbde2802a5f7ecfad72ff84a45586791c39c452cc5cd06bcdbf210008'],
+  ['docs/images/split-view-en.gif', 'c6eae60dd7da600f05801b30dffda8ee2a853b88e7449642ee784c99ab2dfed3'],
+  ['docs/images/wiki-from-notes-en.gif', '52988f9182bc67d52219244c506562c5fc9112874f2b78536611dc3cab0f4d23'],
   ['docs/images/annotation-qa.png', '9600c81fd1d4ccfc6051d4079e55a2e09b56a48cb978025977c1d8653fe13ba9'],
   ['docs/images/reference-annotations.png', 'ab60c8d84c383c4b97d3401cc3cd6d5f5f9fb84b5965730cf8141f8772537914'],
   ['docs/images/side-by-side-discussion.png', '725145791556aaea2d0ab597757c4907dea8e8534855ce0ff04732f393121ce8'],
@@ -46,9 +51,50 @@ const slash = path => path.split(sep).join('/');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const gitHash = bytes => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 
+// Allow only reviewed screen recordings with a palette, graphic controls,
+// frame data and the standard loop marker. No comments or extra payload.
+function validRecording(bytes) {
+  if (bytes.length < 32 || bytes.length > 2_000_000 || bytes.toString('latin1', 0, 6) !== 'GIF89a') return false;
+  const width = bytes.readUInt16LE(6), height = bytes.readUInt16LE(8);
+  if (width !== 1136 || height !== 676) return false;
+  const palette = packed => (packed & 128) ? 6 << (packed & 7) : 0;
+  let offset = 13 + palette(bytes[10]), frames = 0, loop = false, control = false;
+  while (offset < bytes.length) {
+    const type = bytes[offset++];
+    if (type === 0x3b) return offset === bytes.length && loop && !control && frames > 1;
+    if (type === 0x21) {
+      const label = bytes[offset++];
+      if (label === 0xf9 && !control && bytes[offset] === 4 && bytes[offset + 5] === 0) {
+        control = true;
+        offset += 6;
+      } else if (label === 0xff && !loop && !frames && !control &&
+          bytes.toString('latin1', offset, offset + 17) === '\x0bNETSCAPE2.0\x03\x01\x00\x00\x00') {
+        loop = true;
+        offset += 17;
+      } else return false;
+      continue;
+    }
+    if (type !== 0x2c || !control || offset + 10 > bytes.length) return false;
+    const w = bytes.readUInt16LE(offset + 4), h = bytes.readUInt16LE(offset + 6);
+    if (!w || !h || bytes.readUInt16LE(offset) + w > width || bytes.readUInt16LE(offset + 2) + h > height) return false;
+    offset += 9 + palette(bytes[offset + 8]);
+    const codeSize = bytes[offset++];
+    if (!codeSize || codeSize > 8 || !bytes[offset]) return false;
+    while (bytes[offset]) offset += bytes[offset] + 1;
+    if (bytes[offset++] !== 0) return false;
+    frames++;
+    control = false;
+  }
+  return false;
+}
+
 function screenshotFindings(path, bytes, expected = demoImageHashes.get(path)) {
   const failures = [];
   if (hash(bytes) !== expected) failures.push({ path, kind: 'unreviewed-public-screenshot' });
+  if (path.endsWith('.gif')) {
+    if (!validRecording(bytes)) failures.push({ path, kind: 'invalid-public-recording-gif' });
+    return failures;
+  }
   let valid = bytes.length > 32 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   let offset = 8, header = false, data = false, end = false;
   while (valid && offset + 12 <= bytes.length) {
@@ -126,7 +172,14 @@ if (process.argv.includes('--self-test')) {
   assert.equal(screenshotFindings('synthetic-screenshot', good, hash(good)).length, 0);
   assert.ok(screenshotFindings('synthetic-screenshot', good, 'unreviewed').length);
   for (const bytes of [Buffer.alloc(0), good.subarray(0, -12), png(800, 600, [chunk('tEXt')]), png(800, 600, [chunk('iTXt')]), png(800, 600, [chunk('eXIf')]), png(80), png(2401), Buffer.concat([good.subarray(0, 33), good.subarray(-12)])]) assert.ok(screenshotFindings('synthetic-screenshot', bytes, hash(bytes)).length);
-  console.log(JSON.stringify({ passed: true, checks: 42 }));
+  const recording = await readFile(join(root, 'docs/images/read-and-ask-en.gif'));
+  assert.ok(validRecording(recording));
+  assert.ok(!validRecording(recording.subarray(0, -1)));
+  assert.ok(!validRecording(Buffer.concat([recording, Buffer.from('extra')])));
+  assert.ok(!validRecording(Buffer.concat([recording.subarray(0, -1), Buffer.from([0x21,0xfe,1,65,0,0x3b])])));
+  assert.ok(screenshotFindings('unreviewed.gif', recording).length);
+  assert.equal(allowedPath('docs/images/private.gif'), false);
+  console.log(JSON.stringify({ passed: true, checks: 48 }));
   process.exit(0);
 }
 
