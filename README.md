@@ -155,9 +155,9 @@ AI has made reading research papers easier. Sometimes, though, we want to slow d
 
 I’ve struggled to find software that really helps me learn and make sense of things more quickly on my own. I briefly tried LLM for Zotero and AtlasWork, and took a quick look at Heptabase and related work from Alibaba’s DAMO Academy. These tools are powerful for organizing papers and notes. When I sit down to read a paper closely, the AI chat that so many apps put in a right-hand sidebar feels awkward to use, and finding an earlier answer still means scrolling back through a long conversation.
 
-顺便吐槽一句，GPT-6.2 真难用。
+6.3真好用。
 
-And for the record, GPT-6.2 is a real pain to use.
+GPT-6.3 is a joy to use.
 
 ---
 
