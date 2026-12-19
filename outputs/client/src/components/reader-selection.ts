@@ -13,6 +13,17 @@ export interface ReaderGlyph {
 
 const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 
+// A chat answer has one anchor owner even when a range crosses Markdown
+// blocks. Child notes keep their narrower, per-answer binding.
+const textLayers = '[data-parent-answer-block], .ebook-text, .document-text-layer, .annotation-plain-text, .annotation-answer-ready > .annotation-markdown';
+const skipText = 'button, input, textarea, select, summary, [role=button], .katex-mathml, .not-annotatable, [hidden]';
+
+export function selectionOwner(element: Element | null) {
+  const layer = element?.closest(textLayers);
+  const owner = layer?.closest('.parent-annotation-answer, .annotation-answer-ready');
+  return owner && readerSelections.has(owner) ? owner : undefined;
+}
+
 function glyph(node: Text, offset: number) {
   if (offset < 0 || offset >= node.length) return;
   const part = segmenter?.segment(node.data).containing(offset);
@@ -32,9 +43,8 @@ export function glyphAt(surface: Element, x: number, y: number, showText = false
   const node = point?.offsetNode ?? (caret && caret.startContainer);
   const offset = point?.offset ?? (caret && caret.startOffset);
   if (!node || node.nodeType !== Node.TEXT_NODE || typeof offset !== 'number') return;
-  const answer = node.parentElement?.closest('[data-parent-answer-block]')?.closest('.parent-annotation-answer');
-  const text = node.parentElement?.closest('.ebook-text, .document-text-layer, .annotation-plain-text');
-  const source = answer ?? text?.closest('.annotation-answer-ready');
+  if (node.parentElement?.closest(skipText)) return;
+  const source = selectionOwner(node.parentElement);
   const page = source ?? (showText ? node.parentElement : null);
   if (!page || !surface.contains(page) || (!showText && !readerSelections.has(page))) return;
   if (!source && (page.closest('button, label, select, summary, [role=button], a') || getComputedStyle(page).userSelect === 'none')) return;
@@ -59,9 +69,11 @@ export function glyphAt(surface: Element, x: number, y: number, showText = false
 
 export function adjacentGlyph(from: ReaderGlyph, direction: number): ReaderGlyph | undefined {
   const { page, range } = from;
-  const layer = range.startContainer.parentElement?.closest('[data-parent-answer-block], .ebook-text, .document-text-layer, .annotation-plain-text');
+  const layer = range.startContainer.parentElement?.closest(textLayers);
   if (!layer || !page.contains(layer)) return;
-  const walker = page.ownerDocument.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  const walker = page.ownerDocument.createTreeWalker(layer, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node.parentElement?.closest(skipText) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
   walker.currentNode = range.startContainer;
   let offset = direction < 0 ? range.startOffset - 1 : range.endOffset;
   for (;;) {

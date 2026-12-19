@@ -236,7 +236,7 @@ void ui_run(const char *launch, const char *profile, bool testing) {
     if (pad_timer) {
         g_source_remove(pad_timer);
         pad_close();
-        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+        SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
     }
     gtk_widget_destroy(GTK_WIDGET(window));
     view = NULL; window = NULL;

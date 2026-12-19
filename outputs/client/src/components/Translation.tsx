@@ -18,6 +18,8 @@ import { SettingsDialog } from './SettingsDialog';
 import { NativeSelect } from './NativeSelect';
 import { MovableAnnotationPopup, readPopupViewport } from './MovableAnnotationPopup';
 import { besideSelection, defaultPopupBounds } from './popup-position';
+import { useStreamPan } from '../hooks/useStreamingScroll';
+import { useInlineMathOverflow } from '../hooks/useInlineMathOverflow';
 import { MathMarkdown } from './MathMarkdown';
 import { ShortcutField, ShortcutSettings } from './ShortcutSettings';
 import './translation.css';
@@ -125,6 +127,8 @@ export function TranslationProvider({ settings, scope, enabled, onSaveProfile, o
   const [position, setPosition] = useState(() => ({ ...defaultPopupBounds(innerWidth, innerHeight), left: 12, top: 16 }));
   const [manualCopy, setManualCopy] = useState(false);
   const popup = useRef<HTMLDivElement>(null), controller = useRef<AbortController | null>(null), sequence = useRef(0), resultRef = useRef(result);
+  useStreamPan(popup, result?.status === 'streaming', result?.id);
+  useInlineMathOverflow(popup, '.annotation-markdown .katex', result?.id);
   resultRef.current = result;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const preferencesRef = useRef(preferences); preferencesRef.current = preferences;

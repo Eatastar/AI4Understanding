@@ -95,7 +95,7 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* A keyboard-focused marker takes its own line instead of painting over the next paragraph. */
-:is(.annotation-card, .sub-annotation-card) .sub-annotation-marker[data-inline-marker]:not(:focus-visible) {
+:is(.annotation-card, .sub-annotation-card) .sub-annotation-marker[data-inline-marker]:is(:not(:focus-visible), [data-gamepad-click]) {
   position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none;
 }
 :is(.annotation-card, .sub-annotation-card) .sub-annotation-marker:is(:hover, [aria-pressed="true"]) {

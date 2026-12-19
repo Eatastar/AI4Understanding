@@ -49,8 +49,8 @@ export function GamepadGuide({ dialog }: { dialog: RefObject<HTMLDialogElement |
     <h3>{t('阅读与选字')}</h3>
     <dl>
       {row(t('左摇杆'), '移动光标，推到底约一秒后加速滚动')}
-      {row(ok, '点击，按住可拖动窗口')}
-      {row(t('右摇杆'), '上下滚动原文或回答')}
+      {row(ok, '点击，按住可拖动窗口或滚动条')}
+      {row(t('右摇杆'), '上下滚动，左右查看宽内容。用左摇杆指向要滚动的区域')}
       {row(ok, '按一次选起点，移到末字再按一次提问')}
       {row(ok, '在高亮上打开批注，重叠时用 ↑ ↓ 选择')}
       {row(voiceKey, '从高亮内开始新选区')}

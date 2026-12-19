@@ -2,7 +2,7 @@ use std::{env, process::Command};
 
 fn pkg(option: &str) -> String {
     let run = Command::new("pkg-config")
-        .args([option, "webkit2gtk-4.1", "libsecret-1", "sdl3"])
+        .args([option, "webkit2gtk-4.1", "libsecret-1", "sdl2"])
         .output()
         .expect("pkg-config is required");
     assert!(

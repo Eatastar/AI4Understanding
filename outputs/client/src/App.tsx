@@ -23,6 +23,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { AppSettingsDialog } from './components/AppSettingsDialog';
 import { useWorkspace } from './hooks/useWorkspace';
 import { useChatPosition } from './hooks/useChatPosition';
+import { useInlineMathOverflow } from './hooks/useInlineMathOverflow';
 import { pruneChatPositions } from './adapters/chat-position';
 import { DocumentReader, type ReaderPageJump } from './components/DocumentReader';
 import { FileNotice } from './components/ReaderFileLink';
@@ -2086,6 +2087,7 @@ export function ChatView(props: ChatViewProps) {
   const [atBottom, setAtBottom] = useState(true);
   const [jumpTarget, setJumpTarget] = useState<{ id: string; serial: number } | null>(null);
   const chatPosition = useChatPosition(conversation.id, props.visible, isRunning, setAtBottom, conversation.messages.length === 2 && conversation.messages[1].inquiryIntro === true);
+  useInlineMathOverflow(chatPosition.viewportRef, '.annotation-markdown .katex');
   useLayoutEffect(() => { if (props.preparingIntro) chatPosition.onSend(); }, [props.preparingIntro]);
   useEffect(() => { if (props.sourceJump) setJumpTarget(props.sourceJump); }, [props.sourceJump]);
   useLayoutEffect(() => {
@@ -2218,7 +2220,7 @@ export function ChatView(props: ChatViewProps) {
       {localFiles}
 
       <div className="chat-scroll-region">
-      <ThreadPrimitive.Viewport ref={chatPosition.viewportRef} className="chat-viewport" autoScroll={isRunning} scrollToBottomOnInitialize={false} scrollToBottomOnRunStart scrollToBottomOnThreadSwitch={false}>
+      <ThreadPrimitive.Viewport ref={chatPosition.viewportRef} className="chat-viewport" autoScroll={chatPosition.autoScroll} scrollToBottomOnInitialize={false} scrollToBottomOnRunStart scrollToBottomOnThreadSwitch={false}>
         <div ref={chatPosition.contentRef} className="reading-column">
           {conversation.collectedHistory && <CollectedHistory turns={conversation.collectedHistory.turns} />}
           {conversation.messages.length === 0 ? !conversation.collectedHistory && (projectChat ? <p className="inquiry-chat-empty">{t('从下方开始提问，也可以选择项目资料和知识卡片。')}</p> : <div className="empty-state">

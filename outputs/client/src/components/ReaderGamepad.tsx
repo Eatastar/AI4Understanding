@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, type RefObject } from 'react';
-import { adjacentGlyph, betweenGlyphs, expandPassage, glyphAt, readerSelections, type ReaderGlyph } from './reader-selection';
+import { adjacentGlyph, betweenGlyphs, expandPassage, glyphAt, readerSelections, selectionOwner, type ReaderGlyph } from './reader-selection';
 import { connectedPad, controllerGestures } from '../adapters/gamepad';
-import { changeNativeSelect, scrollAnswer, scrollSurface, virtualPointer } from './gamepad-pointer';
+import { changeNativeSelect, scrollAnswer, scrollSurface, virtualPointer, visiblePanTarget } from './gamepad-pointer';
 import './reader-gamepad.css';
 
 interface Props {
@@ -20,6 +20,7 @@ interface Props {
 type Navigate = (target: 'home' | 'split' | 'wiki' | 'cards') => void;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const scrollArea = '.annotation-card-scroll, .sub-annotation-scroll';
+const scrollPanel = '.annotation-card, .sub-annotation-card, .wiki-reference-panel, .reader-navigation, .reader-settings, .chat-viewport, .wiki-scroll, .main-composer';
 const cardSelector = '.annotation-card[data-annotation-id], .sub-annotation-card[data-sub-annotation]';
 const click = (root: Element | null | undefined, selector: string) => root?.querySelector<HTMLElement>(selector)?.click();
 const visible = (element: Element) => !!element.getClientRects().length && !element.closest('[inert],[aria-hidden=true]');
@@ -68,9 +69,11 @@ function attachGamepad(navigate: Navigate) {
   }
   let read = controllerGestures(), raf = 0, lastInput = -Infinity, aiming = false, scrollHidden = false;
   let start: ReaderGlyph | undefined, preview: Range | undefined, level = 0;
+  let positioned = false;
   let frameDoc: Document | null = null, lastCard: HTMLElement | undefined, lastDialog: Element | undefined;
   let deleting: HTMLElement | undefined, dictation: { from?: HTMLElement; until: number } | undefined;
   let sourceId: string | undefined, auto = false, speed = 48, rest = 0;
+  let pan: { area: Element; target?: Element; rest: number } | undefined;
   let pointerButton: Element | undefined;
   let peek: { surface: Element; x: number; y: number; cards: [Element, number][] } | undefined;
   let browse: { position: number; x: number; y: number; commit: boolean } | undefined;
@@ -89,6 +92,7 @@ function attachGamepad(navigate: Navigate) {
     clearSelection();
     pointer.hide();
     aiming = auto = scrollHidden = false;
+    pan = undefined;
     rest = 0;
   }
   function endPeek() {
@@ -119,6 +123,7 @@ function attachGamepad(navigate: Navigate) {
     endPeek();
     endBrowse();
     hide();
+    positioned = false;
     dictation = deleting = undefined;
     document.documentElement.removeAttribute('data-gamepad-reading');
     frameDoc?.documentElement?.removeAttribute('data-gamepad-reading');
@@ -174,6 +179,7 @@ function attachGamepad(navigate: Navigate) {
     const input = read(pad, time);
     if (!input) { reset(); return; }
     const { vertical, horizontal, dx, dy, select, back, voice, remove, send, turn, nudge, row, elapsed, combo } = input;
+    if (!horizontal || dx || dy || nudge || row) pan = undefined;
     const { viewport, frame, documentId } = reader ?? {};
     if (sourceId !== documentId) { reset(); sourceId = documentId; }
     if (frameDoc !== (frame ?? null)) {
@@ -203,6 +209,7 @@ function attachGamepad(navigate: Navigate) {
       return;
     }
     if (action) lastInput = time;
+    if (start && (!readerSelections.has(start.page) || !start.page.isConnected || !start.page.contains(start.range.startContainer))) clearSelection();
     if (!document.documentElement.hasAttribute('data-gamepad-reading')) {
       document.documentElement.setAttribute('data-gamepad-reading', '');
       markButton();
@@ -214,6 +221,7 @@ function attachGamepad(navigate: Navigate) {
     const dialog = topDialog();
     const card = activeCard();
     if (card !== lastCard || dialog !== lastDialog) {
+      if (dialog !== lastDialog) positioned = false;
       hide();
       lastCard = card;
       lastDialog = dialog;
@@ -381,7 +389,11 @@ function attachGamepad(navigate: Navigate) {
         if (index >= 0) slots[index + nudge]?.click();
         return;
       }
-      if ((card || chat) && voice) { hide(); mic?.click(); return; }
+      // On a visible text target X starts a fresh selection even inside an
+      // existing highlight. Opening a note hides the pointer for dictation.
+      if ((card || chat) && voice && (pointer.dot.hidden || !selectionOwner(document.elementFromPoint(p.x, p.y)))) {
+        hide(); mic?.click(); return;
+      }
       if (chat && select && !aiming && !dx && !dy && focus?.matches('[data-voice-input]')) {
         click(chat, chat.matches('.main-composer') ? '[data-voice-send]:enabled' : 'button[type=submit]:enabled');
         return;
@@ -400,26 +412,48 @@ function attachGamepad(navigate: Navigate) {
     if (auto && (blocked || start || card || !surface || translation || crop || dx || dy || select || voice || horizontal)) auto = false;
     const boost = !start && !pointer.dragging && !crop && !vertical ? input.boost : 0;
     if (vertical || horizontal || auto || boost) {
-      const below = aiming ? document.elementFromPoint(p.x, p.y) : null;
-      const target = blocked ? scrollSurface(below && blocked.contains(below) ? below : blocked, blocked)
-          ?? blocked.querySelector('.annotation-choice-list') ?? blocked
-        : translation?.querySelector(scrollArea) ?? body ?? scrollSurface(below) ?? surface ?? scrollSurface(focus);
-      if (target) {
+      let below = aiming ? document.elementFromPoint(p.x, p.y) : null;
+      // An explicit aim can scroll the parent of an open child. A modal
+      // always wins, even when the pointer is outside its bounds.
+      const panel = blocked ?? below?.closest(scrollPanel) ?? translation ?? card;
+      if (panel && !panel.contains(below)) below = null;
+      if (below && below === view && frame) {
+        const box = view.getBoundingClientRect();
+        below = frame.elementFromPoint(p.x - box.left - view.clientLeft, p.y - box.top - view.clientTop);
+      }
+      const area = panel?.querySelector(scrollArea + ', .annotation-choice-list, .wiki-reference-list') ?? panel
+        ?? surface ?? scrollSurface(focus) ?? Array.from(document.querySelectorAll('.wiki-scroll, .chat-viewport')).find(visible);
+      const target = scrollSurface(below, panel) ?? area;
+      // Keep the same strip for one continuous tilt, including at the ends.
+      // Small off-axis movements should not scroll the equation out of view.
+      if (horizontal && Math.abs(horizontal) * 4 >= Math.abs(vertical)) {
+        if (!pan || pan.area !== area || pan.target?.isConnected === false) {
+          const strip = scrollSurface(below, panel, 'x') ??
+            (area === surface ? surface : !below && area ? visiblePanTarget(area) : undefined);
+          const owner = area ?? strip;
+          pan = owner ? { area: owner, target: strip ?? undefined, rest: 0 } : undefined;
+        }
+        if (pan?.target) {
+          const delta = horizontal * elapsed * 940 + pan.rest;
+          pan.rest = delta - Math.trunc(delta);
+          if (Math.trunc(delta)) pan.target.scrollLeft += Math.trunc(delta);
+        }
+      }
+      if (target && (auto || boost || vertical && Math.abs(vertical) * 4 >= Math.abs(horizontal))) {
         if (auto && vertical) speed = clamp(speed + vertical * elapsed * 135, 12, 260);
         const movement = auto ? speed : (vertical || boost * 2.4) * clamp(target.clientHeight * 1.65, 500, 1700);
         const pixels = movement * elapsed + rest;
         rest = pixels - Math.trunc(pixels);
         if (Math.trunc(pixels)) scrollAnswer(target, target.scrollTop + Math.trunc(pixels));
-        if (horizontal) target.scrollLeft += horizontal * elapsed * 940;
         if (auto && target.scrollTop + target.clientHeight >= target.scrollHeight - 1) auto = false;
-      }
+      } else rest = 0;
     } else rest = 0;
     if (pointer.dragging && !pointer.cropping && !input.buttons[0]) {
       pointer.release();
       return;
     }
     // Keep the selection and last aim, but never redraw or click an invisible target while scrolling.
-    if (vertical && !dx && !dy && !pointer.dragging && !captionHeld) {
+    if ((vertical || horizontal) && !dx && !dy && !pointer.dragging && !captionHeld) {
       leaveCaption();
       if (!pointer.dot.hidden) pointer.hide();
       scrollHidden = aiming;
@@ -428,12 +462,14 @@ function attachGamepad(navigate: Navigate) {
     if (scrollHidden && !dx && !dy && !nudge && !row) return;
     scrollHidden = false;
     if (!aiming && !dx && !dy && !nudge && !row && !input.translate && (!surface || !select && !voice || blocked)) return;
-    if (pointer.dot.hidden && !aiming) {
+    // Re-enter near the previous highlight after closing a card. The hidden
+    // cursor still cannot click until the reader actively points again.
+    if (pointer.dot.hidden && !aiming && !positioned) {
       const bounds = view?.getBoundingClientRect();
       p.x = bounds && surface && !dialog ? bounds.left + bounds.width / 2 : innerWidth / 2;
       p.y = bounds && surface && !dialog ? bounds.top + bounds.height / 2 : innerHeight / 2;
     }
-    if (dx || dy || nudge || row) { aiming = true; level = 0; }
+    if (dx || dy || nudge || row) { positioned = aiming = true; level = 0; }
     const mx = dx * elapsed * 830, my = dy * elapsed * 830;
     // The Windows title bar lives outside the DOM. Once a press starts
     // there, keep it in the same window until release or cancellation.
@@ -466,6 +502,8 @@ function attachGamepad(navigate: Navigate) {
     const ox = box ? box.left + view!.clientLeft : 0, oy = box ? box.top + view!.clientTop : 0;
     const scope = book ? surface! : document.body;
     const target = book ? frame!.elementFromPoint(p.x - ox, p.y - oy) : node;
+    if (select && aiming && !start && !crop && target && (!blocked || blocked.contains(target)) &&
+        pointer.grabBar(target, { x: p.x - ox, y: p.y - oy })) return;
     const control = target?.closest('button, input, textarea, select, summary, a, [role=button], .annotation-resize-handle');
     let hit = !crop && !control && target ? glyphAt(scope, p.x - ox, p.y - oy, true) : undefined;
     if (hit && (!target || !hit.page.contains(target) && !target.contains(hit.page))) hit = undefined;
@@ -485,13 +523,22 @@ function attachGamepad(navigate: Navigate) {
     const selection = hit && readerSelections.get(hit.page);
     if (!selection || !hit || blocked || (reader?.disabled && surface?.contains(hit.page))) {
       if (select && aiming && node && !start) {
+        // A painted highlight can include gaps in a formula where the text
+        // layer has no caret. Use its real hit test before synthesizing a click.
+        const owner = !blocked && !control && !crop && selectionOwner(target);
+        if (owner && reader?.disabled && surface?.contains(owner)) return;
+        if (owner && readerSelections.get(owner)?.openAt(p.x - ox, p.y - oy)) { hide(); return; }
         if (book && control) (control as HTMLElement).click();
         else if (!book && !node.closest('.document-text-layer')) pointer.press(node);
       }
       return;
     }
-    if (start && (!start.page.isConnected || !start.page.contains(start.range.startContainer))) clearSelection();
-    if (start && start.page !== hit.page) return;
+    if (start && start.page !== hit.page) {
+      // Never join two replies. An explicit press in a different reply
+      // starts again there, instead of leaving the first range stuck.
+      if (!select || !hit.page.closest('.chat-viewport') || !start.page.closest('.chat-viewport')) return;
+      clearSelection();
+    }
     const confirm = !!start && (select || voice);
     if (!start && (select || voice)) {
       const rect = hit.range.getBoundingClientRect();

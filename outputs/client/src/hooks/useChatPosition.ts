@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { captureChatPosition, loadChatPosition, restoreChatPosition, saveChatPosition } from '../adapters/chat-position';
 
 /** Preserve reading anchors without competing with an explicit new question. */
@@ -8,6 +8,7 @@ export function useChatPosition(conversationId: string, visible: boolean, runnin
   const runningRef = useRef(running); runningRef.current = running;
   const visibleRef = useRef(visible); visibleRef.current = visible;
   const initialAtTop = useRef(startAtTop);
+  const [readingWideContent, setReadingWideContent] = useState(false);
   useLayoutEffect(() => {
     const viewport = viewportRef.current, content = contentRef.current;
     if (!viewport || !content) return;
@@ -31,22 +32,31 @@ export function useChatPosition(conversationId: string, visible: boolean, runnin
       if (event instanceof KeyboardEvent && (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key) || (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]')))) return;
       pending = false;
     };
-    const scroll = () => {
+    const scroll = ({ target }: Event) => {
       if (!readable()) return;
+      if (target !== viewport) {
+        if (target instanceof Element && target.scrollLeft && target.closest('.annotation-markdown')) {
+          pending = false;
+          if (runningRef.current) setReadingWideContent(true);
+        }
+        return;
+      }
+      if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2) setReadingWideContent(false);
       status(); if (pending) return;
       remember(); clearTimeout(timer); timer = setTimeout(write, 180);
     };
     const save = () => { if (pending && readable()) restoreChatPosition(viewport, held); write(); };
     const observer = new ResizeObserver(schedule); observer.observe(viewport); observer.observe(content);
     for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) viewport.addEventListener(type, intent, { passive: true });
-    viewport.addEventListener('scroll', scroll, { passive: true });
+    viewport.addEventListener('scroll', scroll, { passive: true, capture: true });
+    viewport.addEventListener('learn:scroll-answer', intent);
     viewport.addEventListener('load', schedule, true);
     document.fonts?.addEventListener('loadingdone', schedule);
     document.fonts?.ready.then(() => { if (!disposed) schedule(); });
     document.addEventListener('learn:save-edits', save); window.addEventListener('pagehide', save);
     control.current = {
       visibility: value => { if (value) { pending = true; restore(); schedule(); } else { clearTimeout(timer); saveChatPosition(conversationId, held); } },
-      run: () => { pending = false; },
+      run: () => { pending = false; setReadingWideContent(false); },
       jump: id => {
         const rows = [...viewport.querySelectorAll<HTMLElement>('[data-chat-message]')];
         const index = rows.findIndex(row => row.dataset.messageId === id), row = rows[index];
@@ -60,12 +70,13 @@ export function useChatPosition(conversationId: string, visible: boolean, runnin
     return () => {
       save(); disposed = true; clearTimeout(timer); cancelAnimationFrame(frame); observer.disconnect();
       for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) viewport.removeEventListener(type, intent);
-      viewport.removeEventListener('scroll', scroll); viewport.removeEventListener('load', schedule, true);
+      viewport.removeEventListener('scroll', scroll, true); viewport.removeEventListener('load', schedule, true);
+      viewport.removeEventListener('learn:scroll-answer', intent);
       document.fonts?.removeEventListener('loadingdone', schedule);
       document.removeEventListener('learn:save-edits', save); window.removeEventListener('pagehide', save); control.current = null;
     };
   }, [conversationId, onAtBottom]);
   useLayoutEffect(() => { control.current?.visibility(visible); }, [visible]);
   useLayoutEffect(() => { if (running) control.current?.run(); }, [running]);
-  return { viewportRef, contentRef, onSend: () => control.current?.run(), scrollToBottom: () => control.current?.bottom(), scrollToMessage: (id: string) => control.current?.jump(id) };
+  return { viewportRef, contentRef, autoScroll: running && !readingWideContent, onSend: () => control.current?.run(), scrollToBottom: () => control.current?.bottom(), scrollToMessage: (id: string) => control.current?.jump(id) };
 }

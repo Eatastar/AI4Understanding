@@ -133,7 +133,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const showStarScope = child && actions.setStars && (saved || child.request || child.followUps?.length || annotation.subAnnotations?.some(node=>node.parentSubId===child.id));
   const answered = saved && !isNote;
   const pending = Boolean(stream || request?.status === 'generating');
-  useStreamingScroll(scroll, pending);
+  useStreamingScroll(scroll, pending, selection.id);
   const firstError = !stream && request && request.status !== 'generating' ? request : undefined;
   const writingNote = editor?.kind === 'note' || !!selection.draft && draftMode === 'note';
   const value = editor?.kind === 'note' ? editor.note : editor?.question ?? (saved ? followUp : draftText);

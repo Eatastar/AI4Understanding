@@ -2,7 +2,7 @@ name: Build Rust previews
 on:
   workflow_dispatch:
   push:
-    branches: ['rust-preview-0.2.19']
+    branches: ['rust-preview-0.2.20']
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [Linux-x64, Linux-arm64, macOS-x64, macOS-arm64]
-    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-26.04","Linux-arm64":"ubuntu-26.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-15"}')[matrix.target] }}
+    runs-on: ${{ fromJSON('{"Linux-x64":"ubuntu-24.04","Linux-arm64":"ubuntu-24.04-arm","macOS-x64":"macos-15-intel","macOS-arm64":"macos-15"}')[matrix.target] }}
     timeout-minutes: 25
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
@@ -68,38 +68,18 @@ jobs:
           path: ${{ runner.temp }}/ui
           merge-multiple: true
       - if: runner.os == 'Linux'
-        name: Install WebKit development libraries and isolated display
+        name: Install WebKit and SDL development libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsecret-1-dev libsecret-tools libssl-dev pkg-config xvfb xauth dbus-x11 gnome-keyring libsdl3-dev
-      - if: runner.os == 'Linux'
-        name: Check SDL controller input and hotplug
-        run: |
-          cc -std=c11 -DAI4U_PAD_TEST -x c native/src/gtk_pad.h $(pkg-config --cflags --libs sdl3) -o "$RUNNER_TEMP/pad-test"
-          "$RUNNER_TEMP/pad-test"
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsecret-1-dev libssl-dev pkg-config libsdl2-dev
       - name: Compile and test the Rust service and native host
         working-directory: native
         run: |
           rustc -Vv
           cargo test --locked --release
           cargo build --locked --release
-      - name: Package and test a disposable copy of the native application
-        shell: bash
-        run: |
-          set -eu
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a dbus-run-session -- bash -eu -c '
-              export XDG_RUNTIME_DIR="$(mktemp -d)"
-              export LIBGL_ALWAYS_SOFTWARE=1
-              head -c 32 /dev/urandom | base64 | gnome-keyring-daemon --unlock --components=secrets
-              gnome-keyring-daemon --start --components=secrets
-              printf "sample" | timeout 15 secret-tool store --label=AI4U-test purpose ai4u-smoke
-              test "$(secret-tool lookup purpose ai4u-smoke)" = sample
-              python3 tools/rust-preview.py pack "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
-            '
-          else
-            python3 tools/rust-preview.py pack "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
-          fi
+      - name: Package Linux DEB or package and smoke-test macOS ZIP
+        run: python3 tools/rust-preview.py pack "$RUNNER_TEMP/ui" "$TARGET_NAME" "$RUNNER_TEMP/delivery"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Rust-${{ matrix.target }}
@@ -108,3 +88,58 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+
+  ubuntu:
+    name: Test Ubuntu ${{ matrix.version }} / ${{ matrix.arch }}
+    needs: native
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['24.04', '26.04']
+        arch: [x64, arm64]
+    runs-on: ubuntu-${{ matrix.version }}${{ matrix.arch == 'arm64' && '-arm' || '' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Rust-Linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/delivery
+      - name: Install the verified DEB with the distribution's runtime libraries
+        working-directory: ${{ runner.temp }}/delivery
+        run: |
+          set -eu
+          sha256sum --check *.deb.sha256
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 gnome-keyring libsecret-tools apparmor ./*.deb
+          dpkg-query -W ai4understanding-rust libwebkit2gtk-4.1-0 libsdl2-2.0-0 libc6
+          if sudo aa-enabled -q; then
+            sudo grep -F 'ai4understanding-rust (' /sys/kernel/security/apparmor/profiles
+          fi
+      - name: Test installed reader with WebKit sandbox and isolated keyring
+        run: |
+          xvfb-run -a dbus-run-session -- bash -eu -c '
+            export XDG_RUNTIME_DIR="$(mktemp -d)"
+            export LIBGL_ALWAYS_SOFTWARE=1
+            head -c 32 /dev/urandom | base64 | gnome-keyring-daemon --unlock --components=secrets
+            gnome-keyring-daemon --start --components=secrets
+            printf "sample" | timeout 15 secret-tool store --label=AI4U-test purpose ai4u-smoke
+            test "$(secret-tool lookup purpose ai4u-smoke)" = sample
+            python3 tools/rust-preview.py test-installed "$RUNNER_TEMP"/delivery/*.deb
+          '
+          test -z "$(dpkg -V ai4understanding-rust)"
+      - name: Check SDL controller input and hotplug
+        run: |
+          sudo apt-get install -y --no-install-recommends libsdl2-dev
+          cc -std=c11 -DAI4U_PAD_TEST -x c native/src/gtk_pad.h $(pkg-config --cflags --libs sdl2) -o "$RUNNER_TEMP/pad-test"
+          "$RUNNER_TEMP/pad-test"
+      - name: Verify package cleanup on this disposable runner
+        run: |
+          sudo dpkg --purge ai4understanding-rust
+          test ! -e /etc/apparmor.d/ai4understanding-rust
+          test ! -e /opt/ai4understanding-rust/AI4Understanding
+          if sudo aa-enabled -q; then
+            ! sudo grep -F 'ai4understanding-rust (' /sys/kernel/security/apparmor/profiles
+          fi

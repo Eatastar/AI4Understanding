@@ -69,7 +69,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const isDraft = annotation.status === 'draft';
   const reask = annotation.reask;
   const isGenerating = annotation.status === 'generating' || reask?.status === 'generating';
-  useStreamingScroll(scrollRef, isGenerating || Boolean(followUpStream));
+  useStreamingScroll(scrollRef, isGenerating || Boolean(followUpStream), annotation.id);
   const childGenerating = annotation.subAnnotations?.some(child => child.request?.status === 'generating');
   const conversationBusy = childGenerating || !!followUpStream;
   const canRetry = annotation.status === 'error' || annotation.status === 'interrupted';

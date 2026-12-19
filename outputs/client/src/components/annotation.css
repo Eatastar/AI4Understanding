@@ -25,12 +25,22 @@
 .annotation-markdown blockquote { border-left: 3px solid var(--ls-border); margin: 1em 0; padding: .3em 1em; color: var(--ls-text); }
 .annotation-markdown code { font-family: Consolas, 'SFMono-Regular', monospace; font-size: .86em; border-radius: 4px; background: var(--ls-code); padding: .15em .35em; }
 .annotation-markdown pre { overflow: auto; padding: 1em; border-radius: 10px; background: var(--ls-code); line-height: 1.6; margin: 1em 0; }
-.annotation-markdown pre code { padding: 0; background: none; }
+.annotation-markdown pre > code {
+  display: block; min-width: max-content; padding: 0; background: none;
+  white-space: pre; letter-spacing: normal; font-variant-ligatures: none; font-size: .93em; line-height: 1.5;
+}
+/* Streamdown emits one span per line, without newlines between them. Keep
+   the nested tokens inline and the original text nodes intact for anchors. */
+.annotation-markdown [data-streamdown="code-block-body"] pre > code > span { display: block; }
+/* Let box-drawing strokes meet on adjacent lines in plain-text diagrams. */
+.annotation-markdown [data-streamdown="code-block-body"]:is(
+  [data-language=""], [data-language="text" i], [data-language="plaintext" i], [data-language="txt" i], [data-language="ascii" i]
+) pre > code { line-height: 1.12; }
 .annotation-markdown [data-streamdown="code-block-header"] { display: none; }
 .annotation-markdown table { border-collapse: collapse; width: 100%; font-size: .93em; margin: 1em 0; }
 .annotation-markdown [data-streamdown="table-wrapper"] { min-width: 0; max-width: 100%; margin: 1em 0; }
 .annotation-markdown [data-streamdown="table-wrapper"] > div { max-width: 100%; overflow-x: auto; }
-.annotation-markdown [data-streamdown="table-wrapper"] table { margin: 0; }
+.annotation-markdown [data-streamdown="table-wrapper"] table { margin: 0; overflow-wrap: break-word; }
 .annotation-markdown th, .annotation-markdown td { padding: .5em .7em; border: 1px solid var(--ls-border); text-align: left; }
 .annotation-markdown th { background: var(--ls-surface); font-weight: 600; }
 .annotation-markdown hr { border: 0; border-top: 1px solid var(--ls-border); margin: 1.5em 0; }
@@ -49,7 +59,8 @@
 .annotation-resize-handle.resize-n,.annotation-resize-handle.resize-s { left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
 .annotation-resize-handle.resize-n { top: -2px; }.annotation-resize-handle.resize-s { bottom: -2px; }
 .annotation-resize-handle.resize-e,.annotation-resize-handle.resize-w { top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
-.annotation-resize-handle.resize-e { right: -2px; }.annotation-resize-handle.resize-w { left: -2px; }
+/* Leave the scrollbar inside the border fully reachable. */
+.annotation-resize-handle.resize-e { right: -5px; }.annotation-resize-handle.resize-w { left: -5px; }
 .annotation-resize-handle.resize-ne,.annotation-resize-handle.resize-nw,.annotation-resize-handle.resize-se,.annotation-resize-handle.resize-sw { width: 12px; height: 12px; }
 .annotation-resize-handle.resize-ne { top: -2px; right: -2px; cursor: nesw-resize; }.annotation-resize-handle.resize-nw { top: -2px; left: -2px; cursor: nwse-resize; }
 .annotation-resize-handle.resize-se { bottom: 1px; right: 1px; cursor: nwse-resize; border-right: 2px solid var(--ls-border-strong); border-bottom: 2px solid var(--ls-border-strong); border-radius: 0 0 7px; }
@@ -156,11 +167,19 @@ body:has(.annotation-popup-dragging), body:has(.annotation-popup-dragging) * { c
 .annotation-answer-label { margin-bottom: 9px; }
 .annotation-response .annotation-markdown { font-size: 14px; line-height: 1.7; color: var(--ls-text); }
 .annotation-card .annotation-markdown .katex-display { font-size: .92em; margin-block: .75em; padding-block: .4em; }
-:is(.annotation-card-scroll, .sub-annotation-scroll) .katex-display > .katex { min-inline-size: max-content; }
-:is(.annotation-card-scroll, .sub-annotation-scroll) .annotation-markdown .katex[data-inline-math-overflow] {
+.annotation-markdown .katex-display > .katex { min-inline-size: max-content; }
+/* Absolute equation numbers cover the final terms of a wide formula. */
+:is(.annotation-markdown, .wiki-prose) .katex-display:not(.leqno) > .katex > .katex-html:has(> .tag) {
+  display: flex; align-items: baseline; min-inline-size: max-content;
+}
+:is(.annotation-markdown, .wiki-prose) .katex-display:not(.leqno) > .katex > .katex-html:has(> .tag) > :first-child { margin-left: auto; }
+:is(.annotation-markdown, .wiki-prose) .katex-display:not(.leqno) > .katex > .katex-html > .tag {
+  position: static; margin-left: auto; padding-left: 1em;
+}
+.annotation-markdown .katex[data-inline-math-overflow] {
   display: block; max-inline-size: 100%; overflow-x: auto; overflow-y: hidden; padding-block: .22em .4em;
 }
-:is(.annotation-card-scroll, .sub-annotation-scroll) .katex[data-inline-math-overflow] > .katex-html { display: block; min-inline-size: max-content; }
+.annotation-markdown .katex[data-inline-math-overflow] > .katex-html { display: block; min-inline-size: max-content; }
 .annotation-response .annotation-markdown h2 { font-size: 1.15em; }
 .annotation-response-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: 15px; margin-top: 18px; border-top: 1px solid var(--ls-border); gap: 8px; }
 .annotation-response-actions > span { min-width: 0; color: var(--ls-muted); font-size: 10px; overflow-wrap: anywhere; }

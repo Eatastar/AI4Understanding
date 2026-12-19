@@ -9,6 +9,7 @@ import { canTranslateWithShortcut, useTranslation } from './Translation';
 import { useChatTextReference } from './ChatTextReference';
 import { shortcutLabel } from '../domain/translation';
 import { MathMarkdown } from './MathMarkdown';
+import { useStreamPan } from '../hooks/useStreamingScroll';
 import { createTextAnnotator, rangeToSelector } from '@recogito/text-annotator';
 import type { TextAnnotation, TextSelector } from '@recogito/text-annotator';
 import type { Annotation, MessageVersion } from '../domain/types';
@@ -16,6 +17,7 @@ import { annotationGroupId, groupAnnotations, preferredAnnotationSlot } from '..
 import { isAnnotationGenerating } from '../domain/annotation-state';
 import { annotationSourceViewport, annotationViewportRect, createNativeAnnotationSurface, ebookRangeSelector, elementTarget, type AnnotationSurface } from '../adapters/annotation-surface';
 import { createPdfAnnotationSurface } from '../adapters/pdf-annotation-surface';
+import { chatRangeQuote } from '../adapters/sub-annotation-selection';
 import { reviveQuoteSelector } from '../adapters/anchors';
 import { AnnotationActions } from './AnnotationActions';
 import { annotationPopupPosition, selectionToolbarPosition } from './popup-position';
@@ -50,7 +52,7 @@ export interface AnnotatedAnswerProps {
 }
 
 interface SavedAnchor { selectors: TextSelector[]; sourceStart?:number }
-interface SelectionDraft { selector: TextSelector; rect: DOMRect; range?: Range }
+interface SelectionDraft { selector: TextSelector; quote: string; rect: DOMRect; range: Range }
 interface AnnotationChoice { ids: string[]; rect: DOMRect }
 interface AnswerMenu { x: number; y: number; ids: string[]; selection: SelectionDraft | null; targetId: string | null }
 const COLORS = ['#f3cf67', '#a9c6f6', '#b7ddba', '#e6b4d7', '#c9baf1', '#f3ba95', '#94d5d3', '#d7d68d'];
@@ -89,6 +91,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   const annotationActions = useContext(AnnotationActions);
   const sourceKey = `${conversationId}:${messageId}:${version.id}`;
   const proseRef = useRef<HTMLDivElement>(null);
+  useStreamPan(proseRef, version.status === 'streaming', version.id);
   const annotatorRef = useRef<AnnotationSurface | null>(null);
   const openingHint = useRef<{ id: string; rect: DOMRect } | null>(null);
   const selectionToolbarRef = useRef<HTMLDivElement>(null);
@@ -290,7 +293,8 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     const element = proseRef.current;
     if (!element || !isComplete || !element.contains(range.startContainer) || !element.contains(range.endContainer) || !range.toString().trim()) return null;
     const revived = element.ownerDocument === document ? rangeToSelector(range, element) : ebookRangeSelector(range, element);
-    return { selector: { start: revived.start, end: revived.end, quote: revived.quote },
+    const quote = !plainText && content == null ? chatRangeQuote(range, revived.quote) : revived.quote;
+    return { quote, selector: { start: revived.start, end: revived.end, quote: revived.quote },
       rect: annotationViewportRect(range.getBoundingClientRect(), element.ownerDocument), range: range.cloneRange() };
   };
 
@@ -343,12 +347,12 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     return sourceSelectionStart(version.content,parts.join(''),draft.selector);
   }
   const stageSelection = (draft: SelectionDraft) => {
-    annotationActions?.stageSelection?.(conversationId,messageId,version.id,{quote:draft.selector.quote,start:selectionOffset(draft)});
+    annotationActions?.stageSelection?.(conversationId,messageId,version.id,{quote:draft.quote,start:selectionOffset(draft)});
     setAnswerMenu(null);
     setSelectionDraft(null);
   };
   const organizeSelection = (draft: SelectionDraft) => {
-    annotationActions?.toWiki?.(conversationId,messageId,version.id,{quote:draft.selector.quote,start:selectionOffset(draft)});
+    annotationActions?.toWiki?.(conversationId,messageId,version.id,{quote:draft.quote,start:selectionOffset(draft)});
   };
   const createAnnotation = (draft = selectionDraft, savedTranslation?: { text: string; model: string }) => {
     if (!draft || !isComplete || !annotatorRef.current || !proseRef.current?.isConnected) return false;
@@ -360,7 +364,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     while (usedColors.has(annotationColor(colorIndex).toLowerCase())) colorIndex += 1;
     const nextColor = annotationColor(colorIndex);
     const sourceStart = selectionOffset(draft);
-    try { onCreate({ id, conversationId, messageId, versionId: version.id, quote: draft.selector.quote, anchor: { selectors: [draft.selector], ...(sourceStart!==undefined?{sourceStart}:{}) } satisfies SavedAnchor, color: nextColor, mode: savedTranslation ? 'note' : 'ask', ...(savedTranslation ? { note: `${savedTranslation.text}\n\n${t('翻译模型：{0}', [savedTranslation.model])}` } : {}), question: '', answer: '', edited: false, status: savedTranslation ? 'noted' : 'draft', createdAt: now, updatedAt: now }); }
+    try { onCreate({ id, conversationId, messageId, versionId: version.id, quote: draft.quote, anchor: { selectors: [draft.selector], ...(sourceStart!==undefined?{sourceStart}:{}) } satisfies SavedAnchor, color: nextColor, mode: savedTranslation ? 'note' : 'ask', ...(savedTranslation ? { note: `${savedTranslation.text}\n\n${t('翻译模型：{0}', [savedTranslation.model])}` } : {}), question: '', answer: '', edited: false, status: savedTranslation ? 'noted' : 'draft', createdAt: now, updatedAt: now }); }
     catch (error) { if (savedTranslation) throw error; onNotify(error instanceof Error ? error.message : t("无法创建批注，请先导出备份。")); return false; }
     onOpen(id);
     setAnnotationChoice(null);
@@ -370,7 +374,10 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     return true;
   };
 
-  const askFromReader = useEffectEvent((range: Range) => !disabled && createAnnotation(selectionFromRange(range)));
+  // Just as with mouse selection, a completed chat reply can still host a
+  // draft while a later reply streams. Sending remains gated by the card.
+  const askFromReader = useEffectEvent((range: Range) =>
+    (!disabled || (!plainText && content == null)) && createAnnotation(selectionFromRange(range)));
   const openFromReader = useEffectEvent(openAt);
   const translateFromReader = useEffectEvent((range: Range) => {
     const draft = selectionFromRange(range);
@@ -378,10 +385,10 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   });
   useLayoutEffect(() => {
     const element = proseRef.current;
-    if (!isComplete || !element || (!plainText && content == null)) return;
+    if (!isComplete || !element) return;
     readerSelections.set(element, { ask: range => askFromReader(range), translate: range => translateFromReader(range), openAt: (x, y) => openFromReader(x, y) });
     return () => { readerSelections.delete(element); };
-  }, [isComplete, plainText, content != null]);
+  }, [isComplete]);
 
   const translateSelection = (draft: SelectionDraft) => {
     const element = proseRef.current;
@@ -403,7 +410,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
       }
       return null;
     };
-    translation.translate({ sourceKey, text: draft.selector.quote, element, rect: draft.rect, locate, save: (text, model) => {
+    translation.translate({ sourceKey, text: draft.quote, element, rect: draft.rect, locate, save: (text, model) => {
       if (!createAnnotation(draft, { text, model })) throw new Error('原文位置已变化，请重新选词翻译。');
     } });
   };
@@ -414,7 +421,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   };
   const quoteSelection = (draft: SelectionDraft) => {
     if (!chatText?.enabled || !isComplete) return;
-    chatText.quote({ conversationId, messageId, versionId: version.id, text: draft.selector.quote });
+    chatText.quote({ conversationId, messageId, versionId: version.id, text: draft.quote });
     setSelectionDraft(null); setAnswerMenu(null); setAnnotationChoice(null);
     proseRef.current?.ownerDocument.getSelection()?.removeAllRanges();
   };
@@ -425,11 +432,10 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
       if (!canTranslateWithShortcut(event, translation.preferences.shortcut)) return;
       const element = proseRef.current, selection = proseRef.current?.ownerDocument.getSelection();
       if (!element || !selection || selection.isCollapsed || !selection.rangeCount) return;
-      const range = selection.getRangeAt(0);
-      if (!element.contains(range.startContainer) || !element.contains(range.endContainer) || !range.toString().trim()) return;
-      const selector = element.ownerDocument === document ? rangeToSelector(range, element) : ebookRangeSelector(range, element);
+      const draft = selectionFromRange(selection.getRangeAt(0));
+      if (!draft) return;
       event.preventDefault(); event.stopPropagation();
-      translateSelection({ selector: { start: selector.start, end: selector.end, quote: selector.quote }, rect: annotationViewportRect(range.getBoundingClientRect(), element.ownerDocument) });
+      translateSelection(draft);
     };
     const sourceDocument = proseRef.current?.ownerDocument || document;
     sourceDocument.addEventListener('keydown', keydown);
@@ -450,14 +456,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     if (keyboardTriggered && openGroupId) hitIds.add(openGroupId);
     const ids = annotationsAt(hitIds).map(annotation => annotation.id);
     const selection = proseRef.current?.ownerDocument.getSelection();
-    let draft: SelectionDraft | null = null;
-    if (selection && !selection.isCollapsed && selection.rangeCount) {
-      const range = selection.getRangeAt(0);
-      if (element.contains(range.startContainer) && element.contains(range.endContainer) && range.toString().trim()) {
-        const selector = element.ownerDocument === document ? rangeToSelector(range, element) : ebookRangeSelector(range, element);
-        draft = { selector: { start: selector.start, end: selector.end, quote: selector.quote }, rect: annotationViewportRect(range.getBoundingClientRect(), element.ownerDocument) };
-      }
-    }
+    const draft = selection && !selection.isCollapsed && selection.rangeCount ? selectionFromRange(selection.getRangeAt(0)) : null;
     menuReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectionDraft(null);
     setAnnotationChoice(null);
@@ -523,7 +522,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
         <div
           ref={chooserRef}
           className="annotation-choice-popup"
-          data-reader-choices={plainText || content != null ? '' : undefined}
+          data-reader-choices=""
           role="dialog"
           aria-label={t("选择批注")}
           data-testid="annotation-chooser"
@@ -572,7 +571,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
             {onExperimentSelection && <button type="button" role="menuitem" onClick={() => captureExperiment(answerMenu.selection!)}><FlaskConical size={15} /><span>{t('加入实验')}</span></button>}
             {chatText?.enabled && <button type="button" role="menuitem" onClick={() => quoteSelection(answerMenu.selection!)}><MessageSquareQuote size={15} /><span>{t('引用到聊天')}</span></button>}
             {translation && <button type="button" role="menuitem" disabled={!translation.enabled} onClick={() => translateSelection(answerMenu.selection!)}><Languages size={15} /><span>{t('翻译选中文字')}</span><small>{shortcutLabel(translation.preferences.shortcut)}</small></button>}
-            <button type="button" role="menuitem" onClick={() => void copyText(answerMenu.selection!.selector.quote)}><Copy size={15} /><span>{t("复制选中文字")}</span></button>
+            <button type="button" role="menuitem" onClick={() => void copyText(answerMenu.selection!.quote)}><Copy size={15} /><span>{t("复制选中文字")}</span></button>
             <button type="button" role="menuitem" onClick={() => createAnnotation(answerMenu.selection)}><MessageSquarePlus size={15} /><span>{selectionLabel}</span></button>
             {menuAnnotations.length > 0 && <div role="separator" className="annotation-menu-separator" />}
           </>}

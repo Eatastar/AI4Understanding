@@ -2,7 +2,7 @@ import { useLayoutEffect, type RefObject } from 'react';
 
 // Only promote an inline formula if one of KaTeX's nonbreaking spans is
 // wider than the line. The LaTeX and MathML stay in their original nodes.
-export function useInlineMathOverflow(ref: RefObject<HTMLElement | null>, selector: string) {
+export function useInlineMathOverflow(ref: RefObject<HTMLElement | null>, selector: string, popupId?: number) {
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
@@ -32,5 +32,5 @@ export function useInlineMathOverflow(ref: RefObject<HTMLElement | null>, select
       root.removeEventListener('toggle', measure, true);
       root.ownerDocument.fonts.removeEventListener('loadingdone', measure);
     };
-  }, [ref, selector]);
+  }, [ref, selector, popupId]);
 }

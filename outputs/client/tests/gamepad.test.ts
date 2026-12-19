@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gamepadInput, readerPad, stickSpeed } from '../src/adapters/gamepad';
+import { scrollSurface, visiblePanTarget } from '../src/components/gamepad-pointer';
 
 function standardPad() {
   return { index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
@@ -33,6 +34,7 @@ test('WebView2 Bluetooth Xbox HID: both sticks work while resting triggers and P
   pad.axes[2] = 1;
   pad.axes[5] = -1;
   const scroll = frame(40);
+  assert.equal(scroll.horizontal, 1);
   assert.equal(scroll.vertical, -1);
   assert.equal(scroll.dx, 0);
   assert.equal(scroll.dy, 0);
@@ -42,6 +44,51 @@ test('WebView2 Bluetooth Xbox HID: both sticks work while resting triggers and P
   assert.equal(frame(64).nudge, -1);
   pad.axes[9] = 0;
   assert.equal(frame(80).nudge, 0);
+});
+
+test('raw Sony and Switch Pro map horizontal scroll to the right stick alone', () => {
+  for (const [id, buttons, rx] of [['054c 0ce6', 15, 2], ['057e 2009', 16, 3]] as const) {
+    const pad = { ...bluetoothXbox(), id, buttons: Array.from({ length: buttons }, () => ({ pressed: false })) };
+    pad.axes.fill(0);
+    pad.axes[rx] = -1;
+    const read = gamepadInput();
+    read(readerPad(pad)!, 0);
+    const frame = read(readerPad(pad)!, 16)!;
+    assert.deepEqual([frame.horizontal, frame.vertical, frame.dx, frame.dy], [-1, 0, 0, 0]);
+  }
+});
+
+function box(parentElement: Element | null, width: number, height: number, top = 0) {
+  return {
+    parentElement, clientWidth: 100, clientHeight: 100, scrollWidth: width, scrollHeight: height,
+    ownerDocument: { defaultView: { getComputedStyle: () => ({ overflowX: 'auto', overflowY: 'auto' }) } },
+    getBoundingClientRect: () => ({ top, bottom: top + 100, left: 0, right: 100 }),
+    contains(node: Element | null) {
+      for (let item = node; item; item = item.parentElement) if (item === this) return true;
+      return false;
+    },
+  } as unknown as Element;
+}
+
+test('an equation at the end of its range keeps horizontal input while the answer owns vertical input', () => {
+  const pdf = box(null, 900, 1200), card = box(pdf, 100, 430), math = box(card, 650, 100);
+  const symbol = box(math, 40, 40);
+  math.scrollLeft = 550;
+  assert.equal(scrollSurface(symbol, card, 'x'), math);
+  assert.equal(scrollSurface(symbol, card), card);
+  assert.equal(scrollSurface(card, card, 'x'), undefined);
+  assert.equal(scrollSurface(pdf, card, 'x'), undefined);
+});
+
+test('unaimed panning prefers central visible content and skips covered or offscreen strips', () => {
+  const area = box(null, 100, 700);
+  const far = box(area, 500, 100, -84), hidden = box(area, 600, 100), near = box(area, 400, 100, 36);
+  const offscreen = box(area, 600, 100, 120);
+  Object.assign(area, { querySelectorAll: () => [far, hidden, near, offscreen] });
+  Object.assign(area.ownerDocument, { elementFromPoint: (_: number, y: number) => y < 16 ? far : y > 55 ? near : area });
+  assert.equal(visiblePanTarget(area), near);
+  Object.assign(area.ownerDocument, { elementFromPoint: () => offscreen });
+  assert.equal(visiblePanTarget(area), undefined);
 });
 
 test('up and down choose one overlapping annotation per press on both layouts', () => {

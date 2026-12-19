@@ -79,7 +79,7 @@ def pdf():
     return (buf + f"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").encode("ascii")
 
 
-def smoke(exe, dist, tmp):
+def smoke(exe, dist, tmp, *, installed=False):
     # Test a separate staging copy. The archive contains the pristine shared assets.
     profile = tmp/"blank"
     profile.mkdir()
@@ -93,11 +93,27 @@ def smoke(exe, dist, tmp):
     script = (ROOT/"tools/rust-smoke.js").read_text()
     (dist/"smoke.js").write_text(script.replace("__PDF_LIBRARY__","/assets/"+library)
                                .replace("__PDF_WORKER__","/assets/"+worker))
+    if installed:
+        # On disposable Linux runners only. Test the actual installed binary
+        # at its AppArmor path, with a fixture UI. Never instrument the DEB.
+        live = exe.parent/"app/dist"
+        if os.environ.get("GITHUB_ACTIONS") != "true" or live != Path("/opt/ai4understanding-rust/app/dist"):
+            raise RuntimeError("Installed smoke tests require a disposable Linux runner")
+        for name in ("sample.pdf", "smoke.js"):
+            if (live/name).exists():
+                raise RuntimeError("Unexpected test file in installed package")
+        shutil.copyfile(live/"index.html", tmp/"original.html")
     try:
+        if installed:
+            run("sudo","install","-m","0644",dist/"sample.pdf",dist/"smoke.js",index,live)
         proc = subprocess.run([exe], env=env, stdout=subprocess.PIPE, text=True, timeout=110)
     except subprocess.TimeoutExpired as e:
         print(e.stdout, flush=True)
         raise
+    finally:
+        if installed:
+            run("sudo","install","-m","0644",tmp/"original.html",live/"index.html")
+            run("sudo","rm","-f","--",live/"sample.pdf",live/"smoke.js")
     print(proc.stdout, flush=True)
     proc.check_returncode()
     if "WebKit smoke stage 9" not in proc.stdout or "WebKit close acknowledged" not in proc.stdout:
@@ -141,6 +157,32 @@ def mac(src, out, tmp, arch):
     return package
 
 
+def apparmor(deb):
+    # Ubuntu 24.04 restricts the user namespaces needed by WebKit's sandbox.
+    # Grant userns to this single root-owned executable at its installed path.
+    profile = "etc/apparmor.d/ai4understanding-rust"
+    (deb/profile).parent.mkdir(parents=True)
+    (deb/profile).write_text("""abi <abi/4.0>,
+include <tunables/global>
+
+profile ai4understanding-rust /opt/ai4understanding-rust/AI4Understanding flags=(unconfined) {
+  userns,
+  include if exists <local/ai4understanding-rust>
+}
+""")
+    control = deb/"DEBIAN"
+    (control/"conffiles").write_text(f"/{profile}\n")
+    for name, action, options in (("postinst","configure","-r -W -T"), ("prerm","remove","-R")):
+        script = control/name
+        script.write_text(f"""#!/bin/sh
+set -e
+if [ "$1" = "{action}" ] && [ -f /{profile} ] && command -v apparmor_parser >/dev/null && aa-enabled -q; then
+  apparmor_parser {options} /{profile}
+fi
+""")
+        script.chmod(0o755)
+
+
 def linux(src, out, tmp, arch):
     deb = tmp/"deb"
     root = deb/"opt/ai4understanding-rust"
@@ -164,9 +206,10 @@ def linux(src, out, tmp, arch):
         raise RuntimeError("Unknown glibc version")
     control.write_text(f"Package: ai4understanding-rust\nVersion: {VERSION}\nArchitecture: {cpu}\n"
         "Maintainer: Eatastar <noreply@github.com>\nSection: education\nPriority: optional\n"
-        f"Depends: libc6 (>= {libc}), libgcc-s1, libwebkit2gtk-4.1-0 (>= 2.48), libgtk-3-0t64, libsecret-1-0, libssl3t64, libsdl3-0 (>= 3.2), ca-certificates\n"
+        f"Depends: libc6 (>= {libc}), libgcc-s1, libwebkit2gtk-4.1-0 (>= 2.48), libgtk-3-0t64, libsecret-1-0, libssl3t64, libsdl2-2.0-0 (>= 2.30), ca-certificates\n"
         "Recommends: gnome-keyring, fonts-noto-cjk\n"
         "Description: AI4Understanding reading and personal wiki preview (Rust)\n")
+    apparmor(deb)
     package=out/f"{NAME}-{VERSION}-Linux-{arch}.deb"
     run("dpkg-deb","--root-owner-group","--build",deb,package)
     run("dpkg-deb","--info",package)
@@ -174,7 +217,6 @@ def linux(src, out, tmp, arch):
     testexe=tmp/"test"/exe.relative_to(deb)
     if digest(testexe)!=digest(exe) or "not found" in subprocess.check_output(["ldd",testexe],text=True):
         raise RuntimeError("Invalid Linux runtime")
-    smoke(testexe,testexe.parent/"app/dist",tmp)
     return package
 
 
@@ -183,6 +225,16 @@ def main():
     src = Path(source).resolve()
     if action=="share":
         return share(src)
+    if action=="test-installed":
+        exe = Path("/opt/ai4understanding-rust")/NAME
+        with tempfile.TemporaryDirectory() as tmp:
+            check = Path(tmp)/"package"
+            run("dpkg-deb", "--extract", src, check)
+            package_exe = check/exe.relative_to("/")
+            if digest(exe) != digest(package_exe):
+                raise RuntimeError("Installed executable differs from DEB")
+            smoke(exe, package_exe.parent/"app/dist", Path(tmp), installed=True)
+        return
     target, output = args
     out = Path(output).resolve()
     out.mkdir(parents=True,exist_ok=True)

@@ -30,6 +30,23 @@ function latexSource(formula: Element): string {
   return delimiter + latex + delimiter;
 }
 
+// Keep the raw DOM text for restoring the highlight. The reader and the model
+// only need one copy of each formula, without KaTeX's hidden accessibility tree.
+export function chatRangeQuote(range: Range, raw: string): string {
+  if (!elementOf(range.commonAncestorContainer)?.querySelector('.katex-mathml')) return raw;
+  const fragment = range.cloneContents();
+  const hidden = fragment.querySelectorAll('.katex-mathml');
+  if (!hidden.length) return raw;
+  const endsInside = elementOf(range.endContainer)?.closest('.katex-html');
+  hidden.forEach((math, i) => {
+    const formula = math.closest('.katex');
+    // A selection ending inside the rendered expression only includes its prefix.
+    if (formula && !(endsInside && i === hidden.length - 1)) formula.replaceWith(latexSource(formula));
+    else math.remove();
+  });
+  return fragment.textContent || raw;
+}
+
 /** Index displayed words and treat each KaTeX formula as one selectable span. */
 export function indexAnnotationAnswer(root: HTMLElement): AnswerIndex {
   const blocks: AnswerBlock[] = [], pieces: AnswerPiece[] = [], parts: string[] = [];
