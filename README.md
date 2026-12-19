@@ -10,14 +10,14 @@
 
 <div align="center">
 
-**[下载 Rust 试用版 0.2.20 / Download the Rust preview][rust-release]**
+**[下载 Rust 试用版 0.2.21 / Download the Rust preview][rust-release]**
 
 | Windows · ZIP | macOS 15+ · ZIP | Ubuntu 24.04 / 26.04 LTS · DEB |
 | :---: | :---: | :---: |
 | [x64][rust-windows-zip] | [Apple silicon][rust-mac-arm64] · [Intel][rust-mac-x64] | [x64 / amd64][rust-linux-x64] · [ARM64][rust-linux-arm64] |
 
-**下载包仅 4.46–7.14 MB**，阅读器使用系统的网页渲染引擎。<br>
-**Downloads are 4.46–7.14 MB.** The reader uses your system’s web engine.
+**下载包仅 4.44–7.10 MB**，阅读器使用系统的网页渲染引擎。<br>
+**Downloads are 4.44–7.10 MB.** The reader uses your system’s web engine.
 
 </div>
 
@@ -162,9 +162,9 @@ By the way, GPT-6.3 is a joy to use.
 
 [更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MIT License](LICENSE)
 
-[rust-release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.2.20
-[rust-windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.20/AI4Understanding-0.2.20-Windows-x64.zip
-[rust-mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.20/AI4Understanding-0.2.20-macOS-arm64.zip
-[rust-mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.20/AI4Understanding-0.2.20-macOS-x64.zip
-[rust-linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.20/AI4Understanding-0.2.20-Linux-arm64.deb
-[rust-linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.20/AI4Understanding-0.2.20-Linux-x64.deb
+[rust-release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.2.21
+[rust-windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.21/AI4Understanding-0.2.21-Windows-x64.zip
+[rust-mac-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.21/AI4Understanding-0.2.21-macOS-arm64.zip
+[rust-mac-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.21/AI4Understanding-0.2.21-macOS-x64.zip
+[rust-linux-arm64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.21/AI4Understanding-0.2.21-Linux-arm64.deb
+[rust-linux-x64]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.21/AI4Understanding-0.2.21-Linux-x64.deb
