@@ -1,19 +1,18 @@
-"""Render the AI4U SVG into the checked-in desktop branding assets."""
+"""Render the AI4U SVG into the checked-in native app icons."""
 
 import argparse
-import json
 import os
 import subprocess
 from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGO = ROOT / 'public' / 'assets' / 'ai4u-logo.svg'
-DESTINATION = ROOT / 'desktop'
+DESTINATION = ROOT.parents[1] / 'native' / 'assets'
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
@@ -53,18 +52,8 @@ def render_logo(browser):
     return image
 
 
-def write_splash(logo):
-    name = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['productName']
-    splash = Image.new('RGB', (520, 300), '#fff8e7')
-    mark = logo.resize((132, 132), Image.Resampling.LANCZOS)
-    splash.paste(mark, ((splash.width - mark.width) // 2, 8), mark)
-    label = ImageDraw.Draw(splash)
-    label.text((260, 160), name, font=ImageFont.load_default(size=22), fill='#403526', anchor='mm')
-    label.text((260, 197), 'Opening your reading space…', font=ImageFont.load_default(size=13), fill='#6c5a3f', anchor='mm')
-    splash.save(DESTINATION / 'splash.bmp')
-
-
 def write_icons(logo):
+    DESTINATION.mkdir(exist_ok=True)
     logo.save(DESTINATION / 'icon.png')
     logo.save(DESTINATION / 'icon.ico', sizes=[(size, size) for size in ICON_SIZES])
 
@@ -78,7 +67,6 @@ def main():
         parser.error('Pass the path to a Chromium-based browser with --browser')
     logo = render_logo(browser)
     write_icons(logo)
-    write_splash(logo)
 
 
 if __name__ == '__main__':

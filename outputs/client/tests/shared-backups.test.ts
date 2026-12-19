@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createWorkspace, makeId } from '../src/domain/workspace';
 import { exportWorkspace, exportWorkspaceWithFiles, getDocumentBytes, importWorkspaceWithFiles, parseWorkspace, saveDocumentBytes } from '../src/adapters/storage';
-const { createBackupStore } = createRequire(import.meta.url)('../desktop/backup-store.cjs');
+const { createBackupStore } = createRequire(import.meta.url)('../server/storage/backup-store.cjs');
 const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 async function fixture(run: (directory: string) => Promise<void>) {
   const directory = await fs.mkdtemp(join(tmpdir(), 'synthetic-shared-backups-'));

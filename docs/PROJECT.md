@@ -19,7 +19,7 @@ AI4U brings chat, close reading and a personal Wiki together. Readers should be 
 
 ## 维护入口
 
-- [待办和回归验收](ROADMAP.md)记录当前优先级。客户端版本以 [package.json](../outputs/client/package.json) 为准，公开下载以仓库主页为准。本地测试版不自动成为公开版本。
+- [待办和回归验收](ROADMAP.md)记录当前优先级。桌面版入口和打包说明见 [native](../native/README.md)。[Cargo.toml](../native/Cargo.toml) 和前端的 [package.json](../outputs/client/package.json) 使用同一版本号，公开下载以仓库主页为准。本地测试版不自动成为公开版本。
 - [升级与回退](UPDATING.md)说明备份和旧版兼容性。[性能说明](PERFORMANCE.md)记录资源管理的历史基线。发布前核对[仓库文件边界](REPOSITORY_POLICY.md)。
 - 窗口的初始大小、自动增长、手动调整和重开由同一组行为用例约束。修改其中一项时，同时复测其他三项。不要把高度上限写成固定窗口高度。
 

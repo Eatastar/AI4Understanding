@@ -1,4 +1,4 @@
-# AI4Understanding · Rust 0.2.20
+# AI4Understanding · Rust 0.2.21
 
 The Rust service and reader UI are shared across the desktop hosts. Windows uses WebView2, Linux uses GTK 3 with WebKitGTK 4.1, and macOS uses Cocoa with WKWebView. Node.js and pnpm build the static UI. They are not included in the native packages.
 
@@ -28,7 +28,19 @@ The separate worker in `voice/recognize.rs` targets the Windows x64 C ABI of [sh
 
 Build the worker separately with `rustc --edition=2024 -C opt-level=s -C strip=symbols -C panic=abort voice/recognize.rs -o AI4U-Voice.exe`. The SHA-256 list in `src/voice_pack.rs` identifies the tested pack, including the precise worker binary. If rebuilding, verify the worker against synthetic speech and refresh its digest before building the host. Keep model weights and binaries out of the source tree.
 
-## Native builds
+## Windows builds
+
+Build the UI in [outputs/client](../outputs/client/README.md) with `AI4U_NATIVE_VERSION` set to the Cargo version. Leave `AI4U_WEBKIT` unset for WebView2. Use the Windows GNU Rust toolchain and MinGW binutils from this directory. With the compiled resource file in the Cargo target directory, run the following commands in PowerShell.
+
+```powershell
+cargo test --release --locked
+windres -i lab.rc -O coff -o target/lab.o
+cargo rustc --release --locked --bin ai4u-native -- -C "link-arg=$PWD\target\lab.o"
+```
+
+Place the executable as `AI4U-Native.exe` next to `AI4U.ico` (from `assets/icon.ico`), the matching x64 `WebView2Loader.dll` from the locked WebView2 dependency, the project license and dependency notices. Copy the built UI to `app/dist` in that same directory. Use a fresh staging directory for every release.
+
+## macOS and Linux builds
 
 See [the workflow](../.github/workflows/rust-previews.yml) for the exact steps. Build the web assets once under `outputs/client` with `AI4U_WEBKIT=1` and `AI4U_NATIVE_VERSION` set to the version in Cargo.toml. Run `python3 tools/rust-preview.py share /path/to/new-ui-directory` from the repository root. On each target run `cargo test --release --locked` and `cargo build --release --locked` in this directory. Use a native build host with the system WebKit SDK, a disposable user profile, a working keyring and a desktop display for packaging. Build the Linux packages on Ubuntu 24.04 LTS. For each architecture, CI installs the same DEB on 24.04 and 26.04 and runs a separate UI smoke test under a temporary user profile. On Ubuntu 24.04, WebKit needs user namespaces to create its sandbox. The DEB supplies an AppArmor profile for the installed executable at `/opt/ai4understanding-rust/AI4Understanding`. Package installation and removal load and unload this one profile on AppArmor systems. The global namespace policy stays in place. On macOS set `MACOSX_DEPLOYMENT_TARGET=15.0`.
 

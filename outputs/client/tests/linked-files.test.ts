@@ -15,20 +15,11 @@ import { saveEbookPosition, loadEbookPosition } from '../src/adapters/ebook-pref
 import { writeLocalCheckpoint } from '../src/adapters/checkpoint';
 import type { LocalFileLink } from '../src/adapters/desktop';
 
-const requireDesktop = createRequire(import.meta.url);
-const { createBackupStore } = requireDesktop('../desktop/backup-store.cjs');
-const { createLinkedFiles } = requireDesktop('../desktop/linked-files.cjs');
+const require = createRequire(import.meta.url);
+const { createBackupStore } = require('../server/storage/backup-store.cjs');
 const bytes = new TextEncoder().encode('%PDF-1.7\n' + 'Paper bridge. '.repeat(20000) + '1 N');
 const different = bytes.slice(); different[different.length - 3] = 57;
 const hash = fileContentHash(bytes);
-// Opaque stand-in for the OS store. The desktop test uses real system encryption.
-function vault() {
-  const values = new Map<string, string>();
-  return { isEncryptionAvailable: () => true,
-    encryptString(value: string) { const token = makeId(); values.set(token, value); return Buffer.from(token); },
-    decryptString(token: Buffer) { return values.get(token.toString()); } };
-}
-
 test('linked-original preference protects previous full points and never reads omitted files, even during upgrades', () => fixture(async root => {
   const values = new Map<string, string>(), folder = join(root, 'backups');
   const store = createBackupStore({ directory: folder, retain: 1 });
@@ -139,37 +130,30 @@ async function fixture(run: (root: string) => Promise<void>) {
   try { await run(root); } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
 
-test('disk reads require a sealed selection and an exact match, even after same-size replacement', () => fixture(async root => {
-  const path = join(root, 'paper.pdf'), safeStorage = vault();
-  const local = createLinkedFiles({ safeStorage });
-  await fs.writeFile(path, bytes);
-  const input = { path, hash, size: bytes.length };
-  const ref = { hash, size: bytes.length, token: await local.bind(input) };
-  assert(ref.token);
-  assert.deepEqual(await local.read(ref), { bytes });
-  assert.deepEqual(await local.read({ ...input, token: 'forged' }), { issue: 'missing' });
-  assert.equal(await local.bind({ ...input, path: 'relative.pdf' }), null);
-  assert.equal(await createLinkedFiles({ safeStorage: { isEncryptionAvailable: () => false } }).bind(input), null);
-  assert.equal(await createLinkedFiles({ safeStorage: { ...safeStorage, getSelectedStorageBackend: () => 'basic_text' } }).bind(input), null);
-  await fs.writeFile(path, different);
-  assert.deepEqual(await local.read(ref), { issue: 'changed' });
-  assert.deepEqual(await local.read({ ...ref, hash: fileContentHash(different) }), { issue: 'missing' });
-  assert.equal(await local.bind(input), null);
-  await fs.writeFile(path, bytes.subarray(0, 10));
-  assert.deepEqual(await local.read(ref), { issue: 'changed' });
-  await fs.rename(path, join(root, 'moved.pdf'));
-  assert.deepEqual(await local.read(ref), { issue: 'missing' });
-}));
-
 test('offline identity, verified backup reuse, repair, self-contained export, and no conversion of old copies', () => fixture(async root => {
   const directory = join(root, 'backups'), store = createBackupStore({ directory });
   const location = join(root, 'original.pdf'), moved = join(root, 'moved.pdf');
   await fs.writeFile(location, bytes);
-  const local = createLinkedFiles({ safeStorage: vault(), readAttachment: store.readAttachment });
+  // Simulate the native file grant for this fixture only. The client sees opaque tokens.
+  const grants = new Map<string, string>([['original.pdf', location], ['moved.pdf', moved]]);
+  const tokens = new Map<string, string>();
   let chunks = 0;
   const bridge = {
-    localFiles: { bind: (file: File, hash: string) => local.bind({ path: join(root, file.name), hash, size: file.size }),
-      read: (link: LocalFileLink) => local.read(link) },
+    localFiles: {
+      async bind(file: File, hash: string) {
+        const path = grants.get(file.name);
+        if (!path || fileContentHash(await fs.readFile(path)) !== hash) return null;
+        const token = makeId();
+        tokens.set(token, path);
+        return token;
+      },
+      async read(link: LocalFileLink) {
+        const path = tokens.get(link.token);
+        const data = path && await fs.readFile(path);
+        if (data && fileContentHash(data) === link.hash) return { bytes: new Uint8Array(data) };
+        return { issue: 'changed', bytes: await store.readAttachment({ hash: link.hash, size: link.size }) };
+      },
+    },
     wiki: { exportHistory: async () => [] }, knowledge: { list: async () => ({ cards: [] }) },
     backups: { ...store, append(input: unknown) { chunks++; return store.append(input); } },
   };

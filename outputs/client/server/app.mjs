@@ -379,7 +379,7 @@ export function createAppServer({ env = process.env, distDir = resolve('dist'), 
           clearTimeout(timeout);
           res.off('close', disconnected);
           if (!res.writableEnded) res.end();
-          // Electron can keep the upstream HTTP response open after the last SSE
+          // The HTTP response may remain open after the last SSE
           // event even when its reader is cancelled. Release only this request.
           controller.abort();
           if (activeSettings.mode !== 'demo' && typeof onRequestLog === 'function') {

@@ -2,7 +2,7 @@ name: Build Rust previews
 on:
   workflow_dispatch:
   push:
-    branches: ['rust-preview-0.2.20']
+    branches: ['rust-preview-0.2.21']
 
 permissions:
   contents: read
@@ -29,7 +29,6 @@ jobs:
       - name: Build only static assets
         working-directory: outputs/client
         env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
           AI4U_WEBKIT: '1'
         run: |
           pnpm install --frozen-lockfile --ignore-scripts

@@ -1,5 +1,4 @@
-// Entry point of the local web distribution. No Electron executable or desktop
-// preload runs here. The browser uses its supported app-window and profile options.
+// The standalone local web distribution uses a separate data directory.
 const fs=require('node:fs/promises');
 const {join,dirname,resolve}=require('node:path');
 const {spawn}=require('node:child_process');

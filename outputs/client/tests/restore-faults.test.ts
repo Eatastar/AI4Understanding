@@ -12,9 +12,8 @@ import { snapshotKnowledge } from '../src/adapters/knowledge-backup';
 import { pendingKnowledgeId, PendingKnowledgeRestore } from '../src/adapters/record-store';
 import type { DesktopBridge } from '../src/adapters/desktop';
 const require = createRequire(import.meta.url);
-const { createWikiStore } = require('../desktop/wiki-store.cjs');
-const { createKnowledgeStore } = require('../desktop/knowledge-store.cjs');
-const { installDesktopBridge } = require('../desktop/desktop-bridge.cjs');
+const { createWikiStore } = require('../server/storage/wiki-store.cjs');
+const { createKnowledgeStore } = require('../server/storage/knowledge-store.cjs');
 
 test('restore failures across IndexedDB, Wiki histories and saved cards', async t => {
   const dir = await fs.mkdtemp(join(tmpdir(), 'ai4u-synthetic-restore-'));
@@ -52,12 +51,8 @@ test('restore failures across IndexedDB, Wiki histories and saved cards', async 
     const cards = createKnowledgeStore({ directory: join(dir, fault, 'cards'), io });
     const local = await wiki.save({ expectedRevision: 0, draft: draft('Local original') });
     await cards.save({ title: 'Local', content: 'Original', tags: [], origin: { type: 'quote' } });
-    const handlers = new Map<string, (e: unknown, payload: unknown) => Promise<unknown>>();
-    const webContents = { mainFrame: { url: 'app://test' } };
-    installDesktopBridge({ window: { webContents }, ipcMain: { on() {}, handle: (k: string, cb: any) => handlers.set(k, cb) }, isLocalPage: () => true, knowledgeStore: cards, wikiStore: wiki });
-    const event = { sender: webContents, senderFrame: webContents.mainFrame };
     const bridge = { wiki: { ...wiki, async importHistory(pages: unknown, raw: string, validateOnly?: boolean) {
-      await handlers.get('learn:wiki-importHistory')!(event, { pages, cards: raw, validateOnly });
+      await wiki.importWithCards(pages, raw, cards, validateOnly === true);
       if (armed && fault === 'lost-reply' && !validateOnly) throw Error('renderer lost the receipt');
     } }, knowledge: cards };
     Object.defineProperty(globalThis, 'window', { configurable: true, value: { learnSomething: bridge } });

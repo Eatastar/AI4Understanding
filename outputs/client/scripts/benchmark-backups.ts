@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createWorkspace, makeId } from '../src/domain/workspace';
 import { exportWorkspace, parseWorkspace } from '../src/adapters/storage';
-const { createBackupStore } = createRequire(import.meta.url)('../desktop/backup-store.cjs');
+const { createBackupStore } = createRequire(import.meta.url)('../server/storage/backup-store.cjs');
 const mib = Number(process.argv.find(arg => arg.startsWith('--mib='))?.slice(6) || 8);
 if (!Number.isInteger(mib) || mib < 1 || mib > 150) throw Error('Use --mib=1..150');
 const directory = await fs.mkdtemp(join(tmpdir(), 'synthetic-backup-space-'));

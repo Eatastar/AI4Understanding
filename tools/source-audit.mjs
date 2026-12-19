@@ -26,11 +26,12 @@ const staticFiles = [
   'native/Cargo.toml', 'native/Cargo.lock', 'native/build.rs', 'native/bridge.js', 'native/lab.rc', 'native/README.md',
   'native/voice/recognize.rs',
   '.gitignore', '.gitattributes', 'README.md', 'AGENTS.md', 'LICENSE', 'tools/source-audit.mjs',
-  '.github/workflows/native-previews.yml', 'tools/native-preview.py', 'tools/test_native_preview.py',
   'docs/PROJECT.md', 'docs/ROADMAP.md', 'docs/REPOSITORY_POLICY.md', 'docs/CHANGELOG.md',
   'docs/PRIVACY.md', 'docs/RELEASE_NOTES.md', 'docs/THIRD_PARTY.md', 'docs/OPEN_SOURCE_RELEASE.md', 'docs/ATTRIBUTION.md',
   'docs/UPDATING.md', 'docs/PERFORMANCE.md',
-  'outputs/windows/开始使用.txt', ...demoImages,
+  'native/assets/icon.png', 'native/assets/icon.ico', ...demoImages,
+  ...['backup-files', 'backup-legacy', 'backup-store', 'backup-stream', 'knowledge-store', 'profile-store', 'wiki-store']
+    .map(name => app + 'server/storage/' + name + '.cjs'),
   ...['epub.js', 'mobi.js', 'epubcfi.js', 'vendor/zip.js', 'vendor/fflate.js', 'vendor/zip-LICENSE', 'vendor/fflate-LICENSE', 'LICENSE', 'ORIGIN.json'].map(name => app + 'vendor/foliate-js/' + name),
   ...['.gitignore', '.gitattributes', '.env.example', 'README.md', 'package.json', 'pnpm-lock.yaml',
     'pnpm-workspace.yaml', 'index.html', 'tsconfig.json', 'vite.config.ts', '启动客户端.cmd', '停止客户端.cmd',
@@ -44,9 +45,8 @@ const directories = new Map([
   [app + 'shared', new Set(['.mjs'])],
   [app + 'scripts', new Set(['.mjs', '.ts', '.py'])],
   [app + 'tests', new Set(['.ts'])],
-  [app + 'desktop', new Set(['.cjs', '.cmd', '.ps1', '.md', '.png', '.ico', '.bmp'])],
 ]);
-const binaryFiles = new Set([...['desktop/icon.png', 'desktop/icon.ico', 'desktop/splash.bmp'].map(name => app + name), ...demoImages]);
+const binaryFiles = new Set(['native/assets/icon.png', 'native/assets/icon.ico', ...demoImages]);
 const slash = path => path.split(sep).join('/');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const gitHash = bytes => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
@@ -122,7 +122,7 @@ function allowedPath(path) {
   if (staticFiles.includes(path)) return true;
   for (const [directory, extensions] of directories) {
     if (path.startsWith(directory + '/') && extensions.has(extname(path))) {
-      return !['.png', '.ico', '.bmp'].includes(extname(path)) || binaryFiles.has(path);
+      return true;
     }
   }
   return false;
@@ -156,8 +156,8 @@ function contentFindings(path, text) {
 }
 
 if (process.argv.includes('--self-test')) {
-  for (const path of ['work/backup.json', app + 'runtime/server.json', app + '.env', app + '.env.local', app + 'src/credentials.json', 'outputs/windows/LearnSomething.exe', 'docs/paper.pdf', 'docs/readme-private.json', app + 'desktop/photo.png', app + 'desktop/Backups/1234567890000.json', app + 'src/Backups/notes.ts']) assert.equal(allowedPath(path), false, path);
-  for (const path of ['README.md', 'AGENTS.md', 'LICENSE', 'docs/PRIVACY.md', 'docs/THIRD_PARTY.md', 'docs/OPEN_SOURCE_RELEASE.md', app + '.env.example', app + 'src/App.tsx', app + 'desktop/icon.png', app + 'tests/domain.test.ts']) assert.equal(allowedPath(path), true, path);
+  for (const path of ['work/backup.json', app + 'runtime/server.json', app + '.env', app + '.env.local', app + 'src/credentials.json', 'outputs/windows/LearnSomething.exe', 'docs/paper.pdf', 'docs/readme-private.json', 'native/assets/photo.png', app + 'desktop/main.cjs', app + 'server/storage/private.cjs', app + 'desktop/Backups/1234567890000.json', app + 'src/Backups/notes.ts']) assert.equal(allowedPath(path), false, path);
+  for (const path of ['README.md', 'AGENTS.md', 'LICENSE', 'docs/PRIVACY.md', 'docs/THIRD_PARTY.md', 'docs/OPEN_SOURCE_RELEASE.md', app + '.env.example', app + 'src/App.tsx', 'native/assets/icon.png', 'native/assets/icon.ico', app + 'server/storage/wiki-store.cjs', app + 'tests/domain.test.ts']) assert.equal(allowedPath(path), true, path);
   const credential = ['api', 'Key'].join('') + ' = ' + JSON.stringify('a'.repeat(40));
   assert.ok(contentFindings(app + 'src/unsafe.ts', credential).failures.length);
   const key = ['sk', 'proj', 'a'.repeat(60)].join('-');
@@ -225,7 +225,10 @@ if (failures.length) {
   console.error(JSON.stringify({ passed: false, findings: failures }, null, 2));
   process.exit(1);
 }
-const manifest = { checkedAt: new Date().toISOString(), version: JSON.parse(await readFile(join(root, app, 'package.json'), 'utf8')).version, files, fixtures, totalBytes: files.reduce((sum, file) => sum + file.bytes, 0) };
+const pkg = JSON.parse(await readFile(join(root, app, 'package.json'), 'utf8'));
+const nativeVersion = (await readFile(join(root, 'native/Cargo.toml'), 'utf8')).match(/^version = "([^"]+)"$/m)?.[1];
+assert.equal(pkg.version, nativeVersion, 'The reader and Rust package versions must agree');
+const manifest = { checkedAt: new Date().toISOString(), version: pkg.version, files, fixtures, totalBytes: files.reduce((sum, file) => sum + file.bytes, 0) };
 await mkdir(join(root, 'work'), { recursive: true });
 await writeFile(join(root, 'work/github-publish-manifest.json'), JSON.stringify(manifest));
 await writeFile(join(root, 'work/github-allowlist.txt'), files.map(file => file.path).join('\n') + '\n');

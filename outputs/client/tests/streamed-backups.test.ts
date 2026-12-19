@@ -9,7 +9,7 @@ import { createWorkspace, makeId } from '../src/domain/workspace';
 import { exportWorkspace, exportWorkspaceBlob, exportWorkspaceWithFiles, parseWorkspace, saveDocumentBytes } from '../src/adapters/storage';
 import { writeLocalCheckpoint, BACKUP_CHUNK_BYTES } from '../src/adapters/checkpoint';
 import type { DesktopBridge } from '../src/adapters/desktop';
-const { createBackupStore } = createRequire(import.meta.url)('../desktop/backup-store.cjs');
+const { createBackupStore } = createRequire(import.meta.url)('../server/storage/backup-store.cjs');
 async function fixture(run: (directory: string) => Promise<void>) {
   const directory = await fs.mkdtemp(join(tmpdir(), 'synthetic-streamed-backups-'));
   try { await run(directory); } finally { await fs.rm(directory, { recursive: true, force: true }); }

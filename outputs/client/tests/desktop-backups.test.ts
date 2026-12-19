@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createWorkspace } from '../src/domain/workspace';
 import { exportWorkspace } from '../src/adapters/storage';
-const { createBackupStore } = createRequire(import.meta.url)('../desktop/backup-store.cjs');
+const { createBackupStore } = createRequire(import.meta.url)('../server/storage/backup-store.cjs');
 const content = (title: string) => { const value = createWorkspace(); value.conversations[0].title = title; return JSON.stringify(value); };
 
 async function fixture(run: (directory: string) => Promise<void>) {

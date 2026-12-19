@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { createWorkspace, makeId } from '../src/domain/workspace';
 import { exportWorkspace, parseWorkspace } from '../src/adapters/storage';
-const { createBackupStore } = createRequire(import.meta.url)('../desktop/backup-store.cjs');
+const { createBackupStore } = createRequire(import.meta.url)('../server/storage/backup-store.cjs');
 const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
 async function fixture(run: (directory: string) => Promise<void>) {
   const root = await fs.mkdtemp(join(tmpdir(), 'synthetic-backup-deletion-'));

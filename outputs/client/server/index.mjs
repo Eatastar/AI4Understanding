@@ -1,7 +1,7 @@
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAppServer } from './app.mjs';
-import profileStorage from '../desktop/profile-store.cjs';
+import profileStorage from './storage/profile-store.cjs';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 try { process.loadEnvFile(resolve(projectRoot, '.env')); }

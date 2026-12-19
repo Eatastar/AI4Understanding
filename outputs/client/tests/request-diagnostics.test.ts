@@ -2,17 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 // @ts-expect-error The local HTTP server is JavaScript.
 import { createAppServer, friendlyModelError } from '../server/app.mjs';
 // @ts-expect-error The diagnostics mapper is JavaScript.
 import { errorDetails, safeRequestRecord } from '../server/diagnostics.mjs';
-const require = createRequire(import.meta.url);
-const { createModelFetch } = require('../desktop/model-network.cjs');
-const { createRequestLog } = require('../desktop/request-log.cjs');
 const post = (base: string, path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 test('network errors, including Chromium errors, are specific and never expose exception text', () => {
@@ -56,20 +49,17 @@ test('unsupported sampling exposes only a recognized parameter and keeps private
   assert.doesNotMatch(friendlyModelError(error), /private input/);
 });
 
-test('an actual chat route uses the desktop adapter, reports proxy failure once, and can recover on the next question', async () => {
-  let count = 0, reloads = 0;
+test('an actual chat route reports proxy failure once, and can recover on the next question', async () => {
+  let count = 0;
   const records: any[] = [];
-  const desktopFetch = createModelFetch({
-    async forceReloadProxyConfig() { reloads++; },
-    async fetch(_url: unknown, init: RequestInit) {
-      count++;
-      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer secret-only-for-test');
-      if (count === 1) throw new TypeError('net::ERR_PROXY_CONNECTION_FAILED secret-only-for-test');
-      const chunks = [{ choices: [{ index: 0, delta: { content: '恢复成功' }, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }];
-      return new Response(chunks.map(x => `data: ${JSON.stringify(x)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream', 'x-request-id': 'req_qa_recovered' } });
-    },
-  });
-  const server = createAppServer({ env: {}, fetch: desktopFetch, transport: 'system-proxy', onRequestLog: (record: unknown) => records.push(record) });
+  const mockFetch = async (_url: unknown, init: RequestInit) => {
+    count++;
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer secret-only-for-test');
+    if (count === 1) throw new TypeError('net::ERR_PROXY_CONNECTION_FAILED secret-only-for-test');
+    const chunks = [{ choices: [{ index: 0, delta: { content: '恢复成功' }, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }];
+    return new Response(chunks.map(x => `data: ${JSON.stringify(x)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream', 'x-request-id': 'req_qa_recovered' } });
+  };
+  const server = createAppServer({ env: {}, fetch: mockFetch, transport: 'system-proxy', onRequestLog: (record: unknown) => records.push(record) });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
@@ -80,7 +70,7 @@ test('an actual chat route uses the desktop adapter, reports proxy failure once,
     assert.equal(count, 1);
     const second = await (await post(base, '/api/chat', body)).text();
     assert.match(second, /恢复成功/); assert.match(second, /"type":"done"/);
-    assert.equal(reloads, 2); assert.equal(count, 2);
+    assert.equal(count, 2);
     assert.equal(records[0].code, 'ERR_PROXY_CONNECTION_FAILED'); assert.equal(records[0].outcome, 'error');
     assert.equal(records[1].code, 'COMPLETE'); assert.equal(records[1].upstreamRequestId, 'req_qa_recovered');
     assert.ok(first.includes(records[0].requestId));
@@ -89,16 +79,13 @@ test('an actual chat route uses the desktop adapter, reports proxy failure once,
   } finally { server.closeAllConnections(); server.close(); await once(server, 'close'); }
 });
 
-test('Responses and Claude requests both pass through the desktop session with the same error diagnostics', async () => {
+test('Responses and Claude requests both report the same error diagnostics', async () => {
   const records: any[] = [], urls: string[] = [];
-  const desktopFetch = createModelFetch({
-    async forceReloadProxyConfig() {},
-    async fetch(url: string) {
-      urls.push(url);
-      return new Response(JSON.stringify({ error: { code: 'insufficient_quota', message: 'private-key-should-not-be-printed' } }), { status: 429, headers: { 'Content-Type': 'application/json', 'x-request-id': 'req_qa_quota' } });
-    },
-  });
-  const server = createAppServer({ env: {}, fetch: desktopFetch, onRequestLog: (record: unknown) => records.push(record) });
+  const mockFetch = async (url: string) => {
+    urls.push(url);
+    return new Response(JSON.stringify({ error: { code: 'insufficient_quota', message: 'private-key-should-not-be-printed' } }), { status: 429, headers: { 'Content-Type': 'application/json', 'x-request-id': 'req_qa_quota' } });
+  };
+  const server = createAppServer({ env: {}, fetch: mockFetch, onRequestLog: (record: unknown) => records.push(record) });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
@@ -113,21 +100,9 @@ test('Responses and Claude requests both pass through the desktop session with t
   } finally { server.closeAllConnections(); server.close(); await once(server, 'close'); }
 });
 
-test('request logs rotate, strip unknown data and logging failure cannot break chat', () => {
-  const root = fileURLToPath(new URL('../../../work/request-log-tests/', import.meta.url)); mkdirSync(root, { recursive: true });
-  const directory = mkdtempSync(join(root, 'run-'));
-  try {
-    const log = createRequestLog(directory);
-    const record = safeRequestRecord({ requestId: 'a'.repeat(36), time: '2026-11-04T00:00:00.000Z', kind: 'main', outcome: 'error', transport: 'system-proxy', apiFormat: 'openai-responses', host: 'api.openai.com', model: 'qa', code: 'UND_ERR_CONNECT_TIMEOUT', elapsedMs: 10, apiKey: 'must-not-save', prompt: 'must-not-save', headers: { authorization: 'must-not-save' } });
-    log.write(record);
-    assert.doesNotMatch(readFileSync(log.path, 'utf8'), /must-not-save|authorization|apiKey|prompt/);
-    writeFileSync(log.path, ' '.repeat(1024 * 1024 + 1));
-    log.write(record);
-    assert.ok(readFileSync(join(directory, 'logs/requests-previous.jsonl')).length > 1024 * 1024);
-    assert.equal(JSON.parse(readFileSync(log.path, 'utf8')).code, 'UND_ERR_CONNECT_TIMEOUT');
-    const invalidRoot = join(directory, 'file-not-directory'); writeFileSync(invalidRoot, 'test');
-    assert.doesNotThrow(() => createRequestLog(invalidRoot).write(record));
-  } finally { assert.equal(dirname(resolve(directory)), resolve(root)); rmSync(directory, { recursive: true, force: true }); }
+test('diagnostics strip private fields before logging', () => {
+  const record = safeRequestRecord({ requestId: 'a'.repeat(36), time: '2026-11-04T00:00:00.000Z', kind: 'main', outcome: 'error', transport: 'system-proxy', apiFormat: 'openai-responses', host: 'api.openai.com', model: 'qa', code: 'UND_ERR_CONNECT_TIMEOUT', elapsedMs: 10, apiKey: 'must-not-save', prompt: 'must-not-save', headers: { authorization: 'must-not-save' } });
+  assert.doesNotMatch(JSON.stringify(record), /must-not-save|authorization|apiKey|prompt/);
 });
 
 test('Wiki distinguishes a broken response body from other failures after HTTP success', async()=>{

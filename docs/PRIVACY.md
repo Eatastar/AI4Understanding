@@ -7,7 +7,7 @@ AI4Understanding 在本机保存阅读资料、聊天、批注、暂存资料、
 - 文件关联或附件副本、提取文字、聊天、批注、追问、星标、阅读位置、暂存资料和 Wiki 条目及历史。
 - 各模型连接的名称、接口地址、模型名与回答偏好。
 - 手动导出的完整备份和桌面自动备份。完整备份可包含原文件和知识库内容，请按个人资料保管。单独导出的 Wiki 或暂存资料不一定包含对应原文件。
-- Electron 版通过系统凭证服务保存模型密钥。系统加密不可用时，连接配置仍可保存，密钥只在本次运行的内存中保留。Linux 的 `basic_text` 回退也按加密不可用处理。
+- 浏览器开发版只保存模型连接的基本信息，密钥只在本次运行中有效。
 - Windows 上的 Rust 版通过当前系统账户的 DPAPI 加密模型密钥和本地文件关联。macOS 和 Linux 上的 Rust 版使用系统钥匙串保管本机加密密钥，用它加密模型凭证和文件关联。钥匙串不可用时无法保存新密钥。新文献无法安全建立关联时会保留内置副本。
 
 模型配置和凭证独立于聊天数据库，聊天备份不包含模型凭证字段。桌面数据保存在当前系统账户的应用数据目录，与程序目录分开。删除或移动源码和程序文件，不会自动删除个人数据。
@@ -66,11 +66,9 @@ Unsent quotations stay only in UI memory and do not survive app closure. Sent qu
 
 ## 代理与 IP
 
-Windows 上的 Electron 版通过 Chromium 读取系统代理设置，每次模型请求前刷新配置。Rust 版通过独立的 HTTP 客户端发送模型请求，代理行为可能与 Electron 版不同。程序不内置代理订阅、代理账号、固定节点或固定公网 IP。
+Rust 桌面版通过本机的 HTTP 客户端发送模型请求，代理行为可能与浏览器不同。程序不内置代理订阅、代理账号、固定节点或固定公网 IP。
 
 系统代理接收到请求后，可能按其自身规则转发到代理节点，也可能直连。走代理时，服务端通常看到代理出口 IP；直连时则看到当前网络出口 IP。`localhost` / 回环地址的本地模型通常直接在本机连接。网页版的 Node 服务与桌面网络实现不同，不应假定它自动沿用 Windows 系统代理。
-
-参考：[Electron 的代理解析、配置刷新和会话请求说明](https://www.electronjs.org/docs/latest/api/session)。
 
 ## 日志和仓库
 
@@ -82,7 +80,7 @@ Windows 上的 Electron 版通过 Chromium 读取系统代理设置，每次模�
 
 ## English
 
-The app stores original document bytes, extracted text, conversations, annotations, follow-ups, starred items, collected materials, Wiki entries and their history, reading position and API connection settings locally. You supply the endpoints and keys; the app does not upload them to a project-operated server. The project runs no credential hosting, cloud document library, account service or usage collection endpoint. Model connections and credentials are separate from the conversation database. The Electron app encrypts saved keys through the operating system's credential service. Without encryption, including Linux's `basic_text` fallback, the app saves connection metadata and keeps keys only in session memory. On Windows, the Rust app uses DPAPI under your current Windows account to encrypt API keys and local file links. On macOS and Linux, the Rust app uses Keychain or Secret Service to protect the key that encrypts model credentials and local file links. Without access to that service, it cannot save a new API key. New documents that cannot be linked securely are stored as copies. Full backups can include original attachments, notes and Wiki data. Standalone Wiki and material exports may omit the original files. Backups exclude model credential fields. Interface language is an independent local preference and is not included in these backups.
+The app stores original document bytes, extracted text, conversations, annotations, follow-ups, starred items, collected materials, Wiki entries and their history, reading position and API connection settings locally. You supply the endpoints and keys; the app does not upload them to a project-operated server. The project runs no credential hosting, cloud document library, account service or usage collection endpoint. Model connections and credentials are separate from the conversation database. The browser development server saves connection metadata and keeps API keys in memory for the current session. On Windows, the Rust app uses DPAPI under your current Windows account to encrypt API keys and local file links. On macOS and Linux, the Rust app uses Keychain or Secret Service to protect the key that encrypts model credentials and local file links. Without access to that service, it cannot save a new API key. New documents that cannot be linked securely are stored as copies. Full backups can include original attachments, notes and Wiki data. Standalone Wiki and material exports may omit the original files. Backups exclude model credential fields. Interface language is an independent local preference and is not included in these backups.
 
 Reading, turning pages, recoloring, local search and writing personal notes make no AI requests. Chat uses the active conversation and selected documents. You can include an individual annotation or an entire branch. Searching, starring or viewing candidates does not add them to a request.
 
@@ -96,7 +94,7 @@ An explicit annotation reference stores a visible copy at sending time. Later ed
 
 Model discovery sends only a model-list request and authentication, without papers or chat, and does not save or activate a connection. Local storage does not mean authentication or extracted text never leaves the computer. Your chosen provider determines its own data-processing rules.
 
-On Windows, the Electron edition uses Chromium to refresh and read system proxy settings before model requests. The Rust edition uses a separate HTTP client for model requests, so proxy behavior may differ. The app contains no proxy subscriptions, proxy credentials, fixed nodes or fixed public IP. Proxy rules may route a request through a node or directly. A provider normally sees the proxy exit IP for proxied requests and the network exit IP for direct requests. Local loopback model services usually connect directly. The browser version uses a different Node networking path and should not be assumed to inherit Windows system proxy settings.
+The Rust desktop app uses its own HTTP client. Its proxy behavior can differ from your browser’s. The app contains no proxy subscriptions, proxy credentials, fixed nodes or fixed public IP. Proxy rules may route a request through a node or directly. A provider normally sees the proxy exit IP for proxied requests and the network exit IP for direct requests. Local loopback model services usually connect directly. The browser version uses a different Node networking path and should not be assumed to inherit Windows system proxy settings.
 
 Diagnostic logs retain only allowed metadata such as time, request ID, type, format, destination host, model name, result, status and duration. They exclude request bodies, authorization headers and keys, but user-defined model names and API hosts may still be sensitive. Review them before sharing. The source repository and release packages contain no personal runtime databases, actual model settings, environment secrets, backups, papers or reading screenshots. Remove keys, private content, personal paths and proxy subscription URLs before reporting a problem; do not submit the whole user-data directory.
 

@@ -12,7 +12,7 @@ type Store = {
   remove(id: string): Promise<KnowledgeLibrary>;
   importCards(raw: string): Promise<KnowledgeImport>;
 };
-const { createKnowledgeStore } = createRequire(import.meta.url)('../desktop/knowledge-store.cjs') as {
+const { createKnowledgeStore } = createRequire(import.meta.url)('../server/storage/knowledge-store.cjs') as {
   createKnowledgeStore(options: { directory: string; io?: typeof fs; now?: () => number }): Store;
 };
 const draft: KnowledgeDraft = {

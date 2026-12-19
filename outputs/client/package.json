@@ -1,9 +1,9 @@
 {
-  "name": "ai-embedded-paper-pdf-reader-client",
+  "name": "ai4understanding-client",
   "productName": "AI4Understanding",
   "shortName": "AI4U",
-  "version": "0.1.46-preview.103",
-  "buildId": "20261213.3",
+  "version": "0.2.21",
+  "buildId": "20261219.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -12,10 +12,7 @@
     "build": "node scripts/copy-pdfjs-assets.mjs && tsc -b && vite build",
     "start": "node server/index.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
-    "test:popups": "electron scripts/check-annotation-windows.mjs",
     "benchmark:storage": "node --import tsx scripts/benchmark-storage.ts",
-    "benchmark:memory": "node scripts/benchmark-memory.mjs",
-    "build:desktop": "pnpm run build && node scripts/build-desktop.mjs",
     "benchmark:annotations": "node --expose-gc --import tsx scripts/benchmark-annotations.ts",
     "benchmark:backups": "node --expose-gc --import tsx scripts/benchmark-backups.ts"
   },
@@ -49,13 +46,11 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
-    "electron": "44.9.0",
-    "electron-builder": "26.15.3",
     "esbuild": "0.28.2",
     "fake-indexeddb": "6.2.6",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.3.4"
   },
-  "buildTime": "2026-12-13T10:49:00Z"
+  "buildTime": "2026-12-19T05:00:00Z"
 }

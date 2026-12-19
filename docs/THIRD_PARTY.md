@@ -24,7 +24,7 @@ The Rust reader on Ubuntu uses the system [SDL2](https://www.libsdl.org/) librar
 | react-dom | 19.3.1 | MIT |
 | streamdown | 2.7.0 | Apache-2.0 |
 
-Windows 包另含 Electron 44.9.0、Chromium 及其他运行组件。发行目录保留 `LICENSE.electron.txt`、`LICENSES.chromium.html` 和 `THIRD-PARTY-NOTICES.txt`；应用归档内也保留第三方声明。PDF.js 的离线资源与其许可证一同分发。
+Windows 包使用系统 WebView2，随包提供 `WebView2Loader.dll` 和 `runtime/licenses/` 中的许可文件。macOS 使用 WKWebView，Ubuntu 使用系统 WebKitGTK。PDF.js 离线资源随附许可证。
 
 v0.1.33 移除没有被运行代码使用的 `@annotorious/react` 和 `@recogito/react-text-annotator` 封装，继续使用底层文字批注库。历史发行包中的第三方版权与许可声明继续适用。
 
@@ -32,7 +32,7 @@ v0.1.33 removes the unused `@annotorious/react` and `@recogito/react-text-annota
 
 `pnpm-lock.yaml` 固定了直接及间接依赖。构建脚本从已安装的包复制许可证、NOTICE 和 COPYING 文本到第三方声明中；修改依赖后，应重新生成并核对声明。
 
-Original project code uses the root MIT license. Third-party code, fonts, icons and runtimes retain their own copyrights and licenses; the project license does not replace them. The table above lists pinned direct runtime dependencies and their package license identifiers. Windows packages retain Electron/Chromium license files and generated THIRD-PARTY-NOTICES.txt. The builder copies installed LICENSE, NOTICE and COPYING texts; review and regenerate notices when dependencies change. The GPT implementation credit applies only to original application code.
+Original project code uses the root MIT license. Third-party code, fonts, icons and runtimes retain their own copyrights and licenses; the project license does not replace them. The table above lists pinned direct runtime dependencies and their package license identifiers. Windows uses WebView2 and ships its loader with license files under `runtime/licenses/`. macOS uses WKWebView and Ubuntu uses WebKitGTK. PDF.js assets include their license. The builder copies installed LICENSE, NOTICE and COPYING texts; review and regenerate notices when dependencies change. The GPT implementation credit applies only to original application code.
 
 ## 电子书解析 / Ebook parsers
 

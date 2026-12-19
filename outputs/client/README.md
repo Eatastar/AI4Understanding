@@ -1,6 +1,6 @@
 # AI4Understanding (AI4U)
 
-**AI 嵌入式论文 PDF 阅读器** · 0.1.45 · 20261111.5
+**Rust 桌面版的共享前端 / Shared UI for the Rust desktop app**
 
 [更新与数据保留 / Updates and your data](../../docs/UPDATING.md) · [性能与架构 / Performance and architecture](../../docs/PERFORMANCE.md)
 
@@ -14,9 +14,9 @@ Connect your own API or self-hosted model and ask AI directly in PDF annotations
 
 ## 桌面版 / Desktop
 
-完整解压 Windows ZIP，运行 `AI4Understanding.exe`，保留同目录所有文件。更新前正常退出旧版。
+完整解压 Windows ZIP，运行 `AI4U-Native.exe`，保留同目录所有文件。更新前正常退出旧版。
 
-Fully extract the Windows ZIP and run `AI4Understanding.exe` with all accompanying files. Exit the old version before updating.
+Fully extract the Windows ZIP and run `AI4U-Native.exe` with all accompanying files. Exit the old version before updating.
 
 首页打开本地 PDF，或继续最近阅读。相同内容只显示一次，同名但不同内容分别保留。阅读工具栏左侧打开文件和文档导航，右侧是阅读设置、聊天和关闭。阅读设置支持连续/单页、纸张与文字配色、原色对照及语言选择。
 
@@ -28,9 +28,9 @@ Open a local PDF or continue a recent document. Identical content appears once; 
 
 Select text to ask AI or write a note. Click a highlight to open it; × or Esc closes the panel, while clicking chat or source text keeps it open. Drag its title bar to move it. Highlight color offers eight presets, a system color picker and `#RRGGBB` / `#RRGGBBAA` input. Colors are saved and backed up with annotations.
 
-每处高亮保留一组当前问答。可编辑或重新提问，新回答成功后才替换旧问答；失败或停止保留旧结果。批注内没有嵌套批注。重新生成主回答创建独立版本，旧批注留在原回答上。
+可以在批注中连续追问，也可以划选回答中的文字新建子批注。可编辑或重新提问，新回答成功后才替换旧问答；失败或停止保留旧结果。重新生成主回答创建独立版本，旧批注留在原回答上。
 
-Each highlight has one current Q&A. Edit it or ask again; replacement happens only after a successful new answer. Failure or stopping keeps the old result. Annotations have no nested annotations. Regenerating the main answer creates a separate version, with old annotations staying on the original.
+Ask follow-up questions in the same annotation, or select text in an answer to create a nested note. Edit it or ask again; replacement happens only after a successful new answer. Failure or stopping keeps the old result. Regenerating the main answer creates a separate version, with old annotations staying on the original.
 
 ## 重新展开 PDF 与引用文字 / Reopen PDFs and quote text
 
@@ -72,23 +72,23 @@ Choose from eight interface languages on the home screen or in reading/chat sett
 
 Save your API address, model name and key in Models & settings. Templates include GPT, Claude, DeepSeek, relays and Other, with Kimi, Qwen, Gemini's compatible endpoint, Grok, Ollama, LM Studio and custom addresses. API formats are protocols: Chat Completions, Responses or Anthropic Messages.
 
-保存或切换连接不发送问题。远程服务用 HTTPS，本机未启用鉴权时可留空密钥。桌面版沿用系统代理；API 地址仍填服务商地址。聊天发送尚未删除的有效主对话及所选文档资料，默认不读取批注；点击输入框下方工具栏“引用批注”后，只把手动选择的问答或笔记加入该次问题。PDF 批注只引用所属文档、选段和本次问题，不带聊天及其他批注；在 AI 回答上提问时，仅引用批注绑定的那一版原回答。
+保存或切换连接不发送问题。远程服务用 HTTPS，本机未启用鉴权时可留空密钥。API 地址仍填服务商地址。聊天发送尚未删除的有效主对话及所选文档资料，默认不读取批注；点击输入框下方工具栏“引用批注”后，只把手动选择的问答或笔记加入该次问题。PDF 批注只引用所属文档、选段和本次问题，不带聊天及其他批注；在 AI 回答上提问时，仅引用批注绑定的那一版原回答。
 
 文档范围继续支持自动、全文或按需引用：自动模式下，小文件发送全文提取文字，超过 25 MiB、300 页或 12 万提取字符时在本机检索，每份文档最多引用 2.4 万片段字符，选段和问题另计。原 PDF 和页面图片不作为文件上传。资料不足时明确提示，全文仍受请求和模型容量限制。批注失败重试保留本次问题、回答偏好和文档范围，从同一份不可变来源重新组装请求，不保存整段聊天快照。详见[隐私说明](../../docs/PRIVACY.md)。
 
-Saving or switching sends no question. Use HTTPS for remote services; unauthenticated local services may leave the key empty. The desktop app follows the system proxy. Chat sends the remaining valid main conversation and document material, without automatically reading annotations. Reference annotations in the composer toolbar adds only the Q&A or notes you select to that question. A PDF annotation uses only its own document, selection and current question, without chat or other annotations. An annotation on an AI answer uses only its bound original answer version.
+Saving or switching sends no question. Use HTTPS for remote services; unauthenticated local services may leave the key empty. Chat sends the remaining valid main conversation and document material, without automatically reading annotations. Reference annotations in the composer toolbar adds only the Q&A or notes you select to that question. A PDF annotation uses only its own document, selection and current question, without chat or other annotations. An annotation on an AI answer uses only its bound original answer version.
 
 Document scope still supports Auto, Full text and Relevant excerpts. Auto sends full extracted text for small files; above 25 MiB, 300 pages or 120,000 extracted characters, local retrieval sends at most 24,000 excerpt characters per document, with the selection and question additional. Original PDFs and page images are not uploaded as files. Missing evidence is disclosed, and full text remains subject to request/model limits. Failed annotation retries retain the question, answer preference and document scope and rebuild from the same immutable source, without storing a full-chat snapshot. See [Privacy](../../docs/PRIVACY.md).
 
 ## 数据与备份 / Data and backups
 
-更名不迁移原数据。桌面版沿用 `%APPDATA%\MarginChat`、原数据库名称和应用标识。界面语言、阅读颜色和位置是单独的本机偏好，不进入聊天备份。普通删除进入回收站，可恢复或确认永久删除；以前的自动备份和导出文件可能仍包含旧内容。
+Rust 版使用独立资料库。旧版迁移步骤见[升级说明](../../docs/UPDATING.md)。界面语言、阅读颜色和位置是单独的本机偏好，不进入聊天备份。普通删除进入回收站，可恢复或确认永久删除；以前的自动备份和导出文件可能仍包含旧内容。
 
-Renaming does not move existing data. The desktop app keeps `%APPDATA%\MarginChat`, its database name and app identity. Interface language, reading colors and position are separate local preferences, outside conversation backups. Ordinary deletion moves records to trash for restoration or confirmed permanent deletion. Earlier backups and exports may still contain old content.
+Rust uses its own library. See the [migration guide](../../docs/UPDATING.md) to bring over older data. Interface language, reading colors and position are separate local preferences, outside conversation backups. Ordinary deletion moves records to trash for restoration or confirmed permanent deletion. Earlier backups and exports may still contain old content.
 
-“备份与恢复”支持完整/当前对话导出、兼容旧版导出、自动备份和恢复为新对话。备份含批注、回答版本和附件原文件，不含模型配置或密钥。正常关闭会等待保存；保存失败可重试或取消退出。启动无反应时可运行同目录“启动诊断.cmd”，不要向别人发送整个数据目录或模型配置。
+“备份与恢复”支持完整/当前对话导出、兼容旧版导出、自动备份和恢复为新对话。备份含批注、回答版本和附件原文件，不含模型配置或密钥。正常关闭会等待保存；保存失败可重试或取消退出。不要向别人发送整个数据目录或模型配置。
 
-Backup & restore supports full/current-conversation export, legacy export, automatic backups and restoration as new conversations. Backups include annotations, answer versions and original attachments, but no model settings or keys. Normal exit waits for saving; retry or cancel exit if saving fails. If startup fails, run the bundled 启动诊断.cmd. Do not share your whole data directory or model configuration.
+Backup & restore supports full/current-conversation export, legacy export, automatic backups and restoration as new conversations. Backups include annotations, answer versions and original attachments, but no model settings or keys. Normal exit waits for saving; retry or cancel exit if saving fails. Do not share your whole data directory or model configuration.
 
 ## 限制 / Limits
 
@@ -98,48 +98,19 @@ PDFs support up to 150 MiB, 5,000 pages and 10 million extracted characters; TXT
 
 ## 开发 / Development
 
-需要 Node.js 22.12+ 和 pnpm，在本目录运行：
+桌面应用的入口、服务和系统集成位于 [native](../../native/README.md)。构建前端时使用 Node.js 24 和 pnpm 11.25.0，在本目录运行以下命令。
 
-Requires Node.js 22.12+ and pnpm. Run in this directory:
+The [native directory](../../native/README.md) contains the desktop hosts, Rust service and platform integrations. Build the shared UI in this directory with Node.js 24 and pnpm 11.25.0.
 
 ```sh
-pnpm install --frozen-lockfile
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm test
-pnpm build
-pnpm dev
-pnpm build:desktop
+pnpm run build
 ```
 
-### Linux 和 macOS 试用包 / Linux and macOS preview builds
+打包前请按[原生构建说明](../../native/README.md)设置目标平台的环境变量。使用 `pnpm dev` 可单独调试浏览器界面。`server/storage` 供本地浏览器版和备份兼容测试使用。Rust 桌面版直接使用原生服务。
 
-公开试用版的下载和启动方法见[仓库主页](../../README.md)。准备新版本时，手动运行 [Build and test native previews](../../.github/workflows/native-previews.yml)。Windows 任务只构建一次 ZIP，验证校验文件，再从最终 ZIP 提取 `resources/app.asar`。两个 macOS 和两个 Ubuntu 打包任务都按同一次运行中的产物 ID 领取这个文件，核对 Windows 任务记录的 SHA-256，再配上各自架构的官方 Electron。Ubuntu 会安装并启动测试，macOS 只打包并校验签名。核对后从同一次运行的附件发布各平台版本。
-
-See the [project homepage](../../README.md) to download and open the preview. To prepare a release, run [Build and test native previews](../../.github/workflows/native-previews.yml). The Windows job builds one ZIP, checks its SHA-256 and extracts `resources/app.asar` from the final archive. Both macOS targets and both Ubuntu targets retrieve that file by its artifact ID from the same run, verify its SHA-256 against the Windows job’s output and package it with their native Electron runtime. Ubuntu packages are installed and launched for testing. macOS bundles are packaged and their signatures verified without launching the app. Review and publish the platform packages from that same run.
-
-构建和复查无需下载本项目的公开 Release 附件。内部产物保留 7 天。文件缺失或校验失败时，流程会停止。若只有后续任务失败，可在产物有效期内重跑失败任务。过期后请使用留存的同版 Windows ZIP 和校验文件，或重新运行完整构建。
-
-Builds and verification never download this project’s public release assets. Workflow artifacts are retained for seven days. A missing file or a checksum mismatch stops the build. You can retry failed jobs while the artifact is available. After it expires, use the retained Windows ZIP and checksum for that build or rerun the full workflow.
-
-已有本地 Windows ZIP 时，在与它对应的源码版本根目录运行第一条命令（ZIP 旁须有同名的 `.zip.sha256` 文件）。把生成的 `app.asar` 和输出的 SHA-256 交给原生打包机器。第二条命令以 Ubuntu x64 为例，macOS 可在对应机器上使用 `macOS-arm64` 或 `macOS-x64`。无需先把 Windows ZIP 发布到 GitHub。
-
-If you already have the Windows ZIP, run the first command from the matching source checkout with the `.zip.sha256` file beside the ZIP. Transfer the resulting `app.asar` and the printed SHA-256 to the native build host. The second command shows Ubuntu x64. On a Mac, use `macOS-arm64` or `macOS-x64` as appropriate. You can do this before publishing the Windows ZIP.
-
-```sh
-python tools/native-preview.py stage "<path-to-Windows-ZIP>" app.asar
-python3 tools/native-preview.py build Linux-x64 delivery --payload app.asar --payload-sha256 "<SHA-256-from-stage>"
-```
-
-开发者也可以用 Python 3.9 或更新版本在本地制作便携测试包。下列命令支持 Windows 打包机。解压后，Linux 运行 `./ai4understanding`，Mac 打开 `Start AI4Understanding.command`。
-
-Developers can also build portable test archives locally with Python 3.9 or later. The command below works on Windows build hosts. After extraction, run `./ai4understanding` on Linux or open `Start AI4Understanding.command` on macOS.
-
-```sh
-pnpm run build:desktop --target linux-x64 --target macos-arm64 --target macos-x64
-```
-
-包和 SHA-256 校验文件写入项目的 `outputs/linux` 与 `outputs/macos`。已有官方 Electron ZIP 时，可加 `--runtime-cache <目录>` 从该目录读取。打包脚本会用锁定版本自带的 SHA-256 校验每个运行组件。
-
-Packages and SHA-256 files go to `outputs/linux` and `outputs/macos`. Use `--runtime-cache <directory>` to reuse official Electron ZIPs from a local folder. The build checks each runtime against the pinned Electron version's SHA-256. Use `--output-root <directory>` to stage a release outside the usual delivery folders.
+Set the platform variables in the [native build instructions](../../native/README.md) before packaging. Run `pnpm dev` to work on the browser UI. The standalone browser reader and backup compatibility tests use `server/storage`. The desktop app uses the Rust service.
 
 模块职责见 [PROJECT](../../docs/PROJECT.md)，后续计划见 [ROADMAP](../../docs/ROADMAP.md)。公开提交前在仓库根运行 `node tools/source-audit.mjs`。不要提交运行数据、依赖、密钥或论文。
 

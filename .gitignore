@@ -9,7 +9,6 @@
 /.github/*
 !/.github/workflows/
 /.github/workflows/*
-!/.github/workflows/native-previews.yml
 !/docs/
 !/tools/
 !/outputs/
@@ -41,13 +40,8 @@
 !/docs/images/wiki-from-notes-en.gif
 /tools/*
 !/tools/source-audit.mjs
-!/tools/native-preview.py
-!/tools/test_native_preview.py
 /outputs/*
 !/outputs/client/
-!/outputs/windows/
-/outputs/windows/*
-!/outputs/windows/开始使用.txt
 /outputs/client/*
 !/outputs/client/.gitignore
 !/outputs/client/.gitattributes
@@ -64,7 +58,6 @@
 !/outputs/client/src/
 !/outputs/client/server/
 !/outputs/client/shared/
-!/outputs/client/desktop/
 !/outputs/client/scripts/
 !/outputs/client/tests/
 !/outputs/client/public/
@@ -121,6 +114,10 @@
 !/native/build.rs
 !/native/bridge.js
 !/native/lab.rc
+!/native/assets/
+/native/assets/*
+!/native/assets/icon.png
+!/native/assets/icon.ico
 !/native/README.md
 !/native/src/
 !/native/voice/

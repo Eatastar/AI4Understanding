@@ -23,7 +23,7 @@ import { clampReferenceFrame, referenceFraction, referenceFrame, referencePanelS
 import type { WikiDraft, WikiRepository } from '../src/knowledge/wiki-types';
 import type { Annotation, Conversation, Workspace } from '../src/domain/types';
 
-const { createWikiStore } = createRequire(import.meta.url)('../desktop/wiki-store.cjs') as {
+const { createWikiStore } = createRequire(import.meta.url)('../server/storage/wiki-store.cjs') as {
   createWikiStore(options: { directory: string; io?: typeof fs; now?: () => number }): WikiRepository;
 };
 const paragraph = (value: string, id = 'first'): JSONContent => ({ type: 'paragraph', attrs: { blockId: id }, content: [{ type: 'text', text: value }] });

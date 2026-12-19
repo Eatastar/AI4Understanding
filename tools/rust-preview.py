@@ -135,7 +135,7 @@ def mac(src, out, tmp, arch):
         for scale in (1,2):
             n = str(size*scale)
             name = f"icon_{size}x{size}" + ("@2x" if scale==2 else "") + ".png"
-            run("sips","-z",n,n,CLIENT/"desktop/icon.png","--out",iconset/name,stdout=subprocess.DEVNULL)
+            run("sips","-z",n,n,NATIVE/"assets/icon.png","--out",iconset/name,stdout=subprocess.DEVNULL)
     run("iconutil","-c","icns",iconset,"-o",resources/"AI4U.icns")
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(CFBundleExecutable=NAME,
         CFBundleIdentifier="io.github.Eatastar.AI4Understanding.rust", CFBundleName=NAME,
@@ -197,7 +197,7 @@ def linux(src, out, tmp, arch):
                     "Categories=Education;Viewer;\nTerminal=false\n")
     icon=deb/"usr/share/pixmaps/ai4understanding-rust.png"
     icon.parent.mkdir(parents=True)
-    shutil.copyfile(CLIENT/"desktop/icon.png",icon)
+    shutil.copyfile(NATIVE/"assets/icon.png",icon)
     control=deb/"DEBIAN/control"
     control.parent.mkdir()
     cpu = "arm64" if arch=="arm64" else "amd64"
