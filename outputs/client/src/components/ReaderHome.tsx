@@ -1,7 +1,7 @@
 import { VoiceInputButton } from './VoiceInputButton';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
-import { ArrowRight, ArrowUp, BookOpenText, ChevronDown, FolderClosed, FolderOpen, MessageSquare, Plus, Search, Settings2 } from 'lucide-react';
+import { ClipboardPaste, ArrowRight, ArrowUp, BookOpenText, ChevronDown, FolderClosed, FolderOpen, MessageSquare, Plus, Search, Settings2 } from 'lucide-react';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import type { Conversation, ModelSettings } from '../domain/types';
@@ -48,6 +48,8 @@ export function WorkbenchModelMenu({ settings, busy, onChooseModel, onSettings }
 
 interface Props extends ToolbarProps {
   menu: ReactNode;
+  homeDraft?: { current: string };
+  onPasteReading?: () => void;
   setupHint?: ReactNode;
   onWiki?: () => void;
   recent: { visible: LocalDocumentGroup[]; hidden: LocalDocumentGroup[] };
@@ -58,9 +60,10 @@ interface Props extends ToolbarProps {
   onExplore: (action: HomeQuestionAction) => boolean; onProject: (id: string) => void; onNewProject: () => void; onOrganizeProjects: () => void; onChat: () => void;
 }
 
-export function ReaderHome({ menu, setupHint, recent, conversations, busy, loading, exploreBusy, onOpenFile, onDropFile, onOpenDocument, onSetRecentHidden, onExplore, onProject, onNewProject, onOrganizeProjects, onChat, onSettings, onAppearance, settings, onChooseModel, onWiki }: Props) {
+export function ReaderHome({ homeDraft, onPasteReading, menu, setupHint, recent, conversations, busy, loading, exploreBusy, onOpenFile, onDropFile, onOpenDocument, onSetRecentHidden, onExplore, onProject, onNewProject, onOrganizeProjects, onChat, onSettings, onAppearance, settings, onChooseModel, onWiki }: Props) {
   useLocale();
-  const [question, setQuestion] = useState('');
+  const [question, changeQuestion] = useState(homeDraft?.current || '');
+  const setQuestion = (value: string) => { changeQuestion(value); if (homeDraft) homeDraft.current = value; };
   const [dictating, setDictating] = useState(false);
   const [syncSearch, setSyncSearch] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -121,6 +124,9 @@ export function ReaderHome({ menu, setupHint, recent, conversations, busy, loadi
         </form>
         <div className="home-reading-action">
           <button type="button" className="home-open-local" disabled={busy} onClick={onOpenFile}><FolderOpen size={17} />{t('打开本地 PDF / 电子书')}</button>
+          {onPasteReading && <button type="button" className="home-open-local home-paste-reading" disabled={busy} onClick={onPasteReading}>
+            <ClipboardPaste size={17} />{t('粘贴精读')}
+          </button>}
           <span>{t('或将文件拖到工作台阅读')}</span>
         </div>
         {setupHint}

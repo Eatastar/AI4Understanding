@@ -38,20 +38,20 @@ export function useReaderFile(source: DocumentAttachment) {
   return { read, retry, notice };
 }
 
-export function FileNotice({ source, changed, backup, startup }: { source: DocumentAttachment; changed?: boolean; backup?: boolean; startup?: boolean }) {
+export function FileNotice({ source, changed, backup, onStartupRelink }: { source: DocumentAttachment; changed?: boolean; backup?: boolean; onStartupRelink?: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   async function select(file: File) {
     setBusy(true); setFailed(false);
     try {
       if (await reconnectDocument(source.id, file) !== 'linked') setFailed(true);
-      else if (startup) location.reload();
+      else onStartupRelink?.();
     }
     catch { setFailed(true); }
     finally { setBusy(false); }
   }
   return <div className="reader-file-link" role="status">
-    <span>{startup ? <bdi>{source.name}</bdi> : changed ? t('原文件已更改。') : t('未找到原文件。')}{' '}
+    <span>{onStartupRelink ? <bdi>{source.name}</bdi> : changed ? t('原文件已更改。') : t('未找到原文件。')}{' '}
       {backup ? t('正在阅读原版备份。') : t('批注和引用已保留。')}
       {failed && <strong> {t('无法核对，请选择内容完全相同的原件。')}</strong>}
     </span>

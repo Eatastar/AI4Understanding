@@ -104,6 +104,17 @@
   position: absolute; color: var(--ls-muted); pointer-events: none; content: attr(data-placeholder);
 }
 .wiki-prose:focus, .wiki-prose:focus-visible { outline: none; }
+/* Keep the editing DOM and MathML intact while reducing the work Chromium
+   does to find IME text offsets in deeply nested, offscreen KaTeX output. */
+@supports (contain-intrinsic-block-size: auto 3.6em) and (content-visibility: auto) {
+  .wiki-article[data-editing] .wiki-prose[contenteditable="true"] > :is(p:has(.tiptap-mathematics-render), [data-type="block-math"]) {
+    contain-intrinsic-block-size: auto 3.6em;
+  }
+  .wiki-article[data-math-layout-ready] .wiki-prose[contenteditable="true"] > :is(p:has(.tiptap-mathematics-render), [data-type="block-math"]) {
+    content-visibility: auto;
+    overflow-clip-margin: 0.5em;
+  }
+}
 .wiki-prose :is(h1, h2, h3, h4, h5, h6) { line-height: 1.3; margin-block: 1.35em .55em; }
 .wiki-prose :is(p, ul, ol, pre, blockquote) { margin-block: 0 1em; }
 .wiki-prose li > p { margin-block: 0 .35em; }
@@ -157,8 +168,8 @@
   transition: opacity .16s ease; overflow: hidden; container-type: inline-size;
 }
 .wiki-reference-panel[data-mode="solid"], .wiki-reference-panel[data-peek] { opacity: 1; }
-.wiki-reference-panel[data-dimmed]:not([data-peek]) { opacity: .25; }
-.wiki-reference-panel[data-dimmed] { pointer-events: none; backdrop-filter: none; }
+.wiki-reference-panel[data-dimmed]:not([data-peek], :hover, :focus-within) { opacity: .25; }
+.wiki-reference-panel[data-dimmed] { backdrop-filter: none; }
 .wiki-reference-panel[data-moving] { user-select: none; }
 .wiki-reference-header {
   display: flex; flex: 0 0 34px; align-items: center; gap: 6px; padding-inline: 8px 6px;
@@ -171,7 +182,6 @@
 .wiki-shell .wiki-reference-mode { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--ls-muted); font-size: 10px; }
 .wiki-shell .wiki-reference-mode:hover { background: var(--wiki-subtle); color: var(--ls-ink); }
 .wiki-reference-content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
-.wiki-reference-panel[data-dimmed] :is(.wiki-reference-content, .wiki-reference-resize) { pointer-events: none; }
 .wiki-shell .wiki-reference-add {
   display: inline-flex; align-items: center; gap: 3px; padding: 4px 7px;
   border: 0; border-radius: 5px; background: var(--wiki-subtle); font-size: 12px; white-space: nowrap;
@@ -233,7 +243,6 @@
 .wiki-entry-menu[open] > button { position: absolute; z-index: 4; inset-inline-end: 0; white-space: nowrap; background: var(--ls-panel); border: 1px solid var(--wiki-line); }
 .wiki-entry-link:disabled small { font-size: .8em; color: var(--ls-muted); }
 
-.wiki-reference-panel[data-dimmed] .wiki-reference-header { pointer-events:auto; }
 .wiki-reference-close { display:grid; place-items:center; border:0; background:transparent; padding:4px; }
 
 .wiki-ai-edit {

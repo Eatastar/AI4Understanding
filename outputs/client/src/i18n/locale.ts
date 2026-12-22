@@ -1,3 +1,4 @@
+import { pasteMessages } from './paste-messages';
 import { english } from './messages';
 import { additional } from './additional';
 import { traditional } from './traditional';
@@ -25,7 +26,7 @@ type PreferenceStorage = Pick<Storage, 'getItem' | 'setItem'>;
 export function isLocale(value: unknown): value is Locale { return LANGUAGES.some(item => item.code === value); }
 export const catalogs: Partial<Record<Locale, Record<string, string>>> = { en: english, 'zh-TW': traditional, ...additional };
 Object.assign(english, ebookDiagnostics, projectFeatureDiagnostics);
-for (const row of [...ebookMessages, ...projectFeatureMessages, ...knowledgeMessages, ...modelMessages, ...confirmationMessages, ...gamepadMessages]) LANGUAGES.slice(1).forEach((language, index) => { catalogs[language.code]![row[0]] = row[index + 1]; });
+for (const row of [...ebookMessages, ...projectFeatureMessages, ...knowledgeMessages, ...modelMessages, ...confirmationMessages, ...gamepadMessages, ...pasteMessages]) LANGUAGES.slice(1).forEach((language, index) => { catalogs[language.code]![row[0]] = row[index + 1]; });
 for (const [key, en, tw] of inquiryMessages) { english[key] = en; traditional[key] = tw; }
 for (const [key, en, tw] of [...wikiMessages, ...experimentMessages,...readerEngineMessages]) { english[key] ??= en; traditional[key] ??= tw; }
 

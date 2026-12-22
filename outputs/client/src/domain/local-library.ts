@@ -120,13 +120,18 @@ export const fileAnnotationCount = (refs: LocalDocumentReference[], conversation
 /** Project duplicate-page identities only for display. Editing and deletion use
  * the original annotation ID; stored sources, frozen context and backups remain. */
 export function projectFileAnnotations(source: DocumentAttachment, equivalents: DocumentAttachment[], annotations: Annotation[]): Annotation[] {
-  const pages = new Map<string, DocumentAttachment['pages'][number]>();
-  for (const document of equivalents) for (const page of document.pages) {
-    const canonical = source.pages.find(p => p.pageNumber === page.pageNumber);
-    if (canonical) pages.set(JSON.stringify([page.messageId, page.versionId]), canonical);
+  const copies = equivalents.filter(document => document.pages !== source.pages);
+  if (!annotations.length || !copies.length) return annotations;
+
+  const byNumber = new Map(source.pages.map(page => [page.pageNumber, page]));
+  const originals = new Map<string, DocumentAttachment['pages'][number]>();
+  for (const document of copies) for (const page of document.pages) {
+    originals.set(page.messageId, page);
   }
   return annotations.map(annotation => {
-    const page = pages.get(JSON.stringify([annotation.messageId, annotation.versionId]));
+    const original = originals.get(annotation.messageId);
+    if (original?.versionId !== annotation.versionId) return annotation;
+    const page = byNumber.get(original.pageNumber);
     return page && (page.messageId !== annotation.messageId || page.versionId !== annotation.versionId) ? { ...annotation, messageId: page.messageId, versionId: page.versionId } : annotation;
   });
 }

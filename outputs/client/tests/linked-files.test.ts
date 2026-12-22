@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorkspace, makeId } from '../src/domain/workspace';
 import { fileContentHash, LocalDocumentIndex, localDocumentReferences } from '../src/domain/local-library';
-import { exportWorkspaceWithFiles, getDocumentBytes, importWorkspaceWithFiles, loadWorkspace, prepareDocument,
+import { checkLocalCapacity, exportWorkspaceWithFiles, getDocumentBytes, importWorkspaceWithFiles, loadWorkspace, prepareDocument, restoreWorkspaceWithFiles,
   reconnectDocument, savedDocument, savedFingerprint, saveWorkspaceAndPruneFiles } from '../src/adapters/storage';
 import { includeLinkedOriginals, setIncludeLinkedOriginals } from '../src/adapters/backup-reading';
 import { saveReaderPosition, loadReaderPosition } from '../src/adapters/reader';
@@ -88,6 +88,91 @@ test('linked-original preference protects previous full points and never reads o
     await saveWorkspaceAndPruneFiles(createWorkspace(), merged);
   } finally { Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'localStorage'); }
 }));
+
+test('large reference-only files, mixed streams and upgrades respect the actual checkpoint budget', () => fixture(async root => {
+  const values = new Map<string,string>(), store = createBackupStore({ directory: root, version: 'test-release' });
+  const bridge = {
+    localFiles: { read: async () => { throw Error('must not read'); } }, backups: store,
+    wiki: { exportHistory: async () => [], importHistory: async () => {} }, knowledge: { list: async () => ({ cards: [] }) },
+  };
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (k:string) => values.get(k) ?? null, setItem: (k:string,v:string) => values.set(k,v),
+  } });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), { learnSomething: bridge }) });
+  try {
+    const initial = await loadWorkspace(), workspace = createWorkspace();
+    const docs = [1,2].map(i => ({ id: makeId(), name: 'Paper'+i+'.pdf', size: 126*1024*1024, mimeType: 'application/pdf',
+      kind:'pdf' as const, createdAt:1, pages:[{ pageNumber:1, text:'Test', messageId:makeId(), versionId:makeId() }] }));
+    workspace.conversations[0].documents = docs;
+    const links = docs.map(d => ({ id:d.id, link:{ token:'local-grant', hash, size:d.size } }));
+    setIncludeLinkedOriginals(true);
+    await assert.rejects(saveWorkspaceAndPruneFiles(workspace, initial, links), /350 MB/);
+    setIncludeLinkedOriginals(false);
+    await assert.rejects(saveWorkspaceAndPruneFiles(workspace, initial), /350 MB/);
+    await saveWorkspaceAndPruneFiles(workspace, initial, links);
+    checkLocalCapacity(workspace);
+    const point = await writeLocalCheckpoint(workspace), text = await store.read(point.id);
+    assert(point.linkedOriginals);
+    assert.equal(JSON.parse(text).linkedOriginals.length, 2);
+    assert(!text.includes('local-grant') && !text.includes('documentFiles'));
+    await assert.rejects(exportWorkspaceWithFiles(workspace,{compact:true}), /350 MB/);
+    setIncludeLinkedOriginals(true);
+    await assert.rejects(writeLocalCheckpoint(workspace), /350 MB/);
+    assert.equal(await store.read(point.id), text);
+    setIncludeLinkedOriginals(false);
+
+    const embedded = { ...docs[0], id:makeId(), size:bytes.length,
+      pages:[{...docs[0].pages[0],messageId:makeId(),versionId:makeId()}] };
+    const mixed=structuredClone(workspace);
+    mixed.conversations[0].documents!.push(embedded);
+    await saveWorkspaceAndPruneFiles(mixed, workspace, [{id:embedded.id,bytes}]);
+    const checkpoint = await writeLocalCheckpoint(mixed, { upgrade:true });
+    assert(checkpoint.baseline && checkpoint.linkedOriginals);
+    assert.equal(await store.upgradeNeeded(), false);
+    const raw = await store.read(checkpoint.id), data = JSON.parse(raw);
+    assert.equal(data.linkedOriginals.length, 2);
+    assert.equal(data.documentFiles.length, 1);
+    assert.equal(data.documentFiles[0].documentId, embedded.id);
+    const {documentFiles, ...metadata} = data;
+    const files = [{documentId:embedded.id,size:embedded.size}];
+    await assert.rejects(store.begin({metadata:JSON.stringify(metadata),files:[...files,{documentId:docs[0].id,size:docs[0].size}]}), /附件/);
+    await assert.rejects(store.begin({metadata:JSON.stringify(metadata),files:[]}), /附件/);
+    const bad = structuredClone(metadata); bad.linkedOriginals[0].token = 'not portable';
+    await assert.rejects(store.begin({metadata:JSON.stringify(bad),files}), /附件/);
+    const empty = createWorkspace();
+    await saveWorkspaceAndPruneFiles(empty, mixed);
+    values.clear();
+    const restored = await restoreWorkspaceWithFiles(raw);
+    checkLocalCapacity(restored);
+    checkLocalCapacity(await loadWorkspace());
+    assert.equal((await savedDocument(docs[0].id))?.link?.token, '');
+    assert.deepEqual(await getDocumentBytes(embedded.id), bytes);
+    const merged = await importWorkspaceWithFiles(text, restored);
+    assert.equal(merged.conversations.flatMap(c=>c.documents??[]).length, 5);
+    checkLocalCapacity(merged);
+    const again = await store.read((await writeLocalCheckpoint(merged)).id);
+    assert.equal(JSON.parse(again).linkedOriginals.length, 4);
+    await saveWorkspaceAndPruneFiles(createWorkspace(), merged);
+  } finally { Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'localStorage'); }
+}));
+
+test('growing notes can cross the hypothetical full-file budget without losing link exemptions after restart', async () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{ getItem:()=> 'false' } });
+  try {
+    const initial=await loadWorkspace(), workspace=createWorkspace();
+    const docs=[1,2].map(i=>({id:makeId(),name:'File'+i+'.pdf',size:125*1024*1024,kind:'pdf' as const,
+      mimeType:'application/pdf',createdAt:1,pages:[{pageNumber:1,messageId:makeId(),versionId:makeId(),text:'Selected'}]}));
+    workspace.conversations[0].documents=docs;
+    await saveWorkspaceAndPruneFiles(workspace,initial,docs.map(d=>({id:d.id,link:{size:d.size,hash,token:'local'}})));
+    for(const w of [workspace,await loadWorkspace()]) {
+      const c=w.conversations[0];
+      checkLocalCapacity({...w,conversations:[{...c,annotations:[{id:makeId(),messageId:docs[0].pages[0].messageId,
+        versionId:docs[0].pages[0].versionId,conversationId:c.id,quote:'Selected',anchor:{},color:'#ff0',status:'noted',
+        question:'',answer:'',edited:false,createdAt:1,updatedAt:1,note:'N'.repeat(500_000)}]}]});
+    }
+    await saveWorkspaceAndPruneFiles(createWorkspace(),workspace);
+  } finally { Reflect.deleteProperty(globalThis,'localStorage'); }
+});
 
 test('a new unlinked recovery preserves the ebook chapter and fingerprint without any backup binary or file grant', () => fixture(async root => {
   const id = makeId(), values = new Map<string, string>(), store = createBackupStore({ directory: root });

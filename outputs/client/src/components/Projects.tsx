@@ -51,20 +51,21 @@ export function ProjectConversationList({ records, pane, expanded, disabled, bus
       },
     };
   }
+  const renameForm = (c: Conversation, locked: boolean) => editing && <form className="project-chat-rename" onSubmit={event => {
+        event.preventDefault();
+        if (!locked && editing.title.trim()) { onRename(c.id, editing.title.trim()); setEditing(null); }
+      }}>
+        <input autoFocus aria-label={t(c.isProject ? '项目名称' : '对话名称')} maxLength={80} value={editing.title} onChange={event => setEditing({ id: c.id, title: event.currentTarget.value })} />
+        <button type="submit" className="icon-button" {...confirmShortcut} aria-label={t('保存')} disabled={locked || !editing.title.trim()}><Check size={14} /></button>
+        <button type="button" className="icon-button" aria-label={t('取消')} onClick={() => setEditing(null)}><X size={14} /></button>
+      </form>;
   const row = (c: Conversation) => {
     const notes = c.annotations.filter(annotation => annotation.deletedAt === undefined).length;
     const locked = disabled || hasRunningAnswer(c);
     const chosen = c.id === active?.id;
     const expanded = menu === c.id;
     return <div key={c.id} className={'project-chat-row' + (chosen ? ' active' : '')} {...menuEvents(c.id, locked)}>
-      {editing?.id === c.id ? <form className="project-chat-rename" onSubmit={event => {
-        event.preventDefault();
-        if (!locked && editing.title.trim()) { onRename(c.id, editing.title.trim()); setEditing(null); }
-      }}>
-        <input autoFocus aria-label={t('对话名称')} maxLength={80} value={editing.title} onChange={event => setEditing({ id: c.id, title: event.currentTarget.value })} />
-        <button type="submit" className="icon-button" {...confirmShortcut} aria-label={t('保存')} disabled={locked || !editing.title.trim()}><Check size={14} /></button>
-        <button type="button" className="icon-button" aria-label={t('取消')} onClick={() => setEditing(null)}><X size={14} /></button>
-      </form> : <>
+      {editing?.id === c.id ? renameForm(c, locked) : <>
         <button type="button" className="conversation-item" title={c.title} disabled={disabled} onClick={() => { setMenu(null); onOpen(c.id); }} aria-current={chosen ? 'page' : undefined}>
           <MessageSquare size={15} /><span>{c.title}</span>{notes > 0 && <small>{notes}</small>}
         </button>
@@ -88,13 +89,16 @@ export function ProjectConversationList({ records, pane, expanded, disabled, bus
       const actionsLabel = t('管理项目「{0}」', [project.title]);
       return <section className="project-list-group" key={project.id}>
         <div className="project-chat-row project-heading-row" {...menuEvents(project.id, locked)}>
+          {editing?.id === project.id ? renameForm(project, locked) : <>
           <button type="button" className="conversation-item project-list-heading" data-current-project={selectedProjectId === project.id || undefined}
             title={project.title} aria-expanded={open} disabled={disabled} onClick={() => { setMenu(null); onToggle(project.id); }}>
             <ChevronDown size={13} className="project-chevron" /><Folder size={16} /><span>{project.title}</span>
           </button>
           <button type="button" className="icon-button project-chat-menu-trigger" aria-label={actionsLabel} title={actionsLabel}
             aria-expanded={menuOpen} disabled={locked} onClick={() => setMenu(menuOpen ? null : project.id)}><MoreHorizontal size={17} /></button>
+          </>}
           {menuOpen && <div className="project-chat-actions" role="group" aria-label={actionsLabel}>
+            <button type="button" disabled={locked} onClick={() => { setMenu(null); setEditing({ id:project.id, title:project.title }); }}><Pencil size={14}/>{t('重命名项目')}</button>
             <button type="button" disabled={locked} onClick={() => { setMenu(null); onDeleteProject(project.id); }}><Trash2 size={14} />{t('移到回收站')}</button>
           </div>}
         </div>

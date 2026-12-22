@@ -83,8 +83,7 @@
 .parent-annotation-answer .katex[data-sub-annotation-formula] { background-color: var(--sub-annotation-highlight); border-radius: 3px; }
 .parent-annotation-answer .katex[data-sub-annotation-formula="1"] { background-color: var(--sub-annotation-highlight-open); }
 .parent-annotation-answer .katex[data-sub-annotation-formula="2"] { background-color: var(--sub-annotation-highlight-focused); }
-.parent-annotation-answer[data-sub-annotation-hit] [data-parent-answer-block],
-.parent-annotation-answer[data-sub-annotation-hit] [data-parent-answer-block] * { cursor: pointer; }
+.parent-annotation-answer [data-sub-annotation-hit] { cursor: pointer; }
 .sub-annotation-markers { display: flex; flex-wrap: wrap; gap: 4px; margin-block: 2px 8px; }
 .sub-annotation-markers:not(:has(> button:not([data-inline-marker]))) { display: contents; }
 .parent-answer-block:has(+ .sub-annotation-markers > button:not([data-inline-marker])) > p:last-child { margin-block-end: 3px; }

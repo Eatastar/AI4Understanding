@@ -172,7 +172,7 @@ export function visiblePanTarget(area: Element) {
   const middle = (frame.top + frame.bottom) / 2;
   let best: Element | undefined, distance = Infinity;
   for (const item of area.querySelectorAll(
-    '.katex-display, [data-inline-math-overflow], [data-type="block-math"], pre, [data-streamdown="table-wrapper"] > div, .source-pdf-scroll, .source-formula, .wiki-formula-preview'
+    '.paste-math, .paste-table, .katex-display, [data-inline-math-overflow], [data-type="block-math"], pre, [data-streamdown="table-wrapper"] > div, .source-pdf-scroll, .source-formula, .wiki-formula-preview'
   )) {
     if (!scrollable(item, 'x')) continue;
     const rect = item.getBoundingClientRect();

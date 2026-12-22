@@ -43,7 +43,7 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
   frameRef.current = frame;
   useEffect(() => {
     const resize = () => setViewport(viewportSize());
-    const hit = (event: PointerEvent) => {
+    const hit = (event: PointerEvent | FocusEvent) => {
       if (event.target instanceof Node) setFocused(Boolean(root.current?.contains(event.target)));
     };
     const move = (event: PointerEvent) => {
@@ -73,6 +73,7 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
     };
     window.addEventListener('resize', resize);
     document.addEventListener('pointerdown', hit, true);
+    document.addEventListener('focusin', hit, true);
     window.addEventListener('pointermove', move, true);
     window.addEventListener('pointerup', finish, true);
     window.addEventListener('pointercancel', finish, true);
@@ -80,6 +81,7 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
     return () => {
       window.removeEventListener('resize', resize);
       document.removeEventListener('pointerdown', hit, true);
+      document.removeEventListener('focusin', hit, true);
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', finish, true);
       window.removeEventListener('pointercancel', finish, true);
@@ -147,7 +149,7 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
     drag.current = { kind, id: event.pointerId, x: event.clientX, y: event.clientY, frame: { ...frame, height } };
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Window listeners handle gestures within the viewport. */ }
   };
-  return <aside ref={root} className="wiki-reference-panel" aria-label={t('参考资料')} style={style} onFocusCapture={() => setFocused(true)} {...confirmationScope}
+  return <aside ref={root} className="wiki-reference-panel" aria-label={t('参考资料')} style={style} {...confirmationScope}
     data-mode={preferences.mode} data-dimmed={dim || undefined} data-peek={dim && peek || undefined} data-moving={dragFrame ? true : undefined}>
     <header className="wiki-reference-header" onPointerDown={event => start('move', event)}>
       <GripHorizontal size={14} aria-hidden="true" /><strong>{t('参考资料')}</strong>
@@ -162,16 +164,16 @@ export function FloatingReferencePanel({ items, starred, aiSources, onAdd, onClo
       </button>
       <button type="button" className="wiki-reference-close" aria-label={t('关闭参考框')} title={t('关闭参考框')} onClick={onClose}><X size={15}/></button>
     </header>
-    <div className="wiki-reference-content" inert={dim}>
+    <div className="wiki-reference-content">
       <div className="wiki-reference-list">
         {items.length ? items.map(renderItem) : <p className="wiki-muted">{t('还没有添加参考资料。')}</p>}
       </div>
     </div>
-    {aiSources.size > 0 && <footer className="wiki-reference-copy" inert={dim}>
+    {aiSources.size > 0 && <footer className="wiki-reference-copy">
       <span>{t('已选 {0} 项资料', [aiSources.size])}</span>
       <CopyMaterialsButton className="wiki-action" markdown={() => selectedReferenceMarkdown(items, aiSources)}/>
     </footer>}
     <button type="button" aria-label={t('调整参考框尺寸')} title={t('调整参考框尺寸')} className="wiki-reference-resize" tabIndex={-1}
-      disabled={dim} onPointerDown={event => start('resize', event)} />
+      onPointerDown={event => start('resize', event)} />
   </aside>;
 }

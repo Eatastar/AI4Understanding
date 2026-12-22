@@ -45,6 +45,10 @@ import { recycleBin } from './domain/trash';
 import type { TrashedWiki } from './knowledge/wiki-types';
 import { TrashDialog, type BinTarget } from './components/TrashDialog';
 import { BrandLogo } from './components/BrandLogo';
+import { parseReading, prepareReading } from './domain/reading-markdown';
+import { PasteFallback, usePasteReading } from './components/PasteReading';
+import { findPastedProject, isPastedText, pastedProject } from './domain/pasted-text';
+import { MAX_TEXT_CHARACTERS } from './domain/document-limits';
 import { ReaderHome } from './components/ReaderHome';
 import { AppGamepad } from './components/ReaderGamepad';
 import { ReaderHomeMenu } from './components/ReaderHomeMenu';
@@ -127,8 +131,10 @@ export default function App() {
   const [confirmAction, confirmation] = useConfirmation();
   const locale = useLocale();
   useEffect(() => { document.documentElement.lang = locale; document.documentElement.dir = localeDirection(locale); document.title = __APP_NAME__; desktop()?.setLocale?.(locale); }, [locale]);
-  const { workspace, current, update, saveStatus, loadError, blockedFile, flush, checkpoint, invalidateCheckpoint, recover, mergeBackup, holdPendingRestore, pendingRestore, purge, removeChatTurns, commitFileChanges, backupWarning, lastBackup } = useWorkspace();
+  const { workspace, current, update, saveStatus, loadError, blockedFile, retryOpen, attempt, flush, checkpoint, invalidateCheckpoint, recover, mergeBackup, holdPendingRestore, pendingRestore, purge, removeChatTurns, commitFileChanges, backupWarning, lastBackup } = useWorkspace();
   const knowledge = useKnowledgeBase();
+  const reopened = attempt > 0 && workspace !== null;
+  useEffect(() => { if (reopened) void knowledge.reload(); }, [reopened, knowledge.reload]);
   useEffect(() => { invalidateCheckpoint(); }, [knowledge.cards, invalidateCheckpoint]);
   const wikiRepository = desktop()?.wiki;
   const [wikiOpen, setWikiOpen] = useState(false);
@@ -244,6 +250,10 @@ export default function App() {
   const [mainBusyId, setMainBusyId] = useState<string | null>(null);
   const [chatResearchRun, setChatResearchRun] = useState<ChatResearchRun | null>(null);
   const [modelSwitchBusy, setModelSwitchBusy] = useState(false);
+  const [pasteFallback, setPasteFallback] = useState(false);
+  const pastePending = useRef(false);
+  const chatDrafts = useRef(new Map<string, string>());
+  const homeDraft = useRef('');
   const [fileBusy, setFileBusy] = useState(false);
   const [fileProgress, setFileProgress] = useState<{ page: number; total: number; downloading?: boolean } | null>(null);
   const fileController = useRef<AbortController | null>(null);
@@ -369,7 +379,7 @@ export default function App() {
     const equivalents = library.groups.find(group => group.references.some(ref => ref.document.id === openDocument.id))
       ?.references.filter(ref => ref.conversationId === readerOwner.id).map(ref => ref.document) || [openDocument];
     return projectFileAnnotations(openDocument, equivalents, readerOwner.annotations.filter(a => a.deletedAt === undefined));
-  }, [readerOwner, openDocument, library.groups]);
+  }, [readerOwner?.id, readerOwner?.annotations, openDocument, library.groups]);
   useEffect(() => {
     if (!workspace || startupReaderRestored.current) return;
     startupReaderRestored.current = true;
@@ -405,7 +415,8 @@ export default function App() {
     if (!owner?.documents?.some(d => d.id === ref.document.id)) return;
     document.dispatchEvent(new Event('learn:save-edits'));
     const project = projectFor(snapshot, owner);
-    const target: WorkspacePane = returnPane || (project ? { kind: 'overview', projectId: project.id } : { kind: 'chat', conversationId: owner.id });
+    const target: WorkspacePane = returnPane || (project && isPastedText(ref.document)
+      ? { kind: 'chat', conversationId: chatForDocumentOwner(snapshot, owner).id } : undefined) || (project ? { kind: 'overview', projectId: project.id } : { kind: 'chat', conversationId: owner.id });
     const scope = panePreviewScope(snapshot, target);
     if (mode === 'split' && (!scope || scope !== conversationPreviewScope(snapshot, owner))) return;
     if (target.kind === 'chat' && snapshot.activeConversationId !== target.conversationId) {
@@ -873,7 +884,10 @@ export default function App() {
     } catch (error) { notify(errorText(error)); }
   }
   function renameRecord(id: string, title: string) {
-    try { mutateConversation(id, item => ({ ...item, title, customTitle: true, updatedAt: Date.now() })); }
+    try { mutateConversation(id, item => ({ ...item, title, customTitle: true, updatedAt: Date.now(),
+      ...(item.isProject && isPastedText(item.documents?.[0])
+        ? { documents: item.documents!.map((doc, index) => index === 0 ? { ...doc, name: title } : doc) } : {}),
+    })); }
     catch (error) { notify(errorText(error)); }
   }
   function saveSourceNote(projectId: string, id: string, note: string, online: boolean) {
@@ -1638,6 +1652,41 @@ export default function App() {
     if (!inquiry.sources?.some(source => source.id === sourceId)) throw new Error('资料已变化，请重新选择。');
     return { ...inquiry, sources: inquiry.sources.map(source => source.id === sourceId ? { ...source, documentId } : source) };
   }
+  async function importPaste(text: string) {
+    if (!text.trim()) { notify(t('剪贴板中没有可阅读的文本。')); return; }
+    if (text.length > MAX_TEXT_CHARACTERS) { notify(t('文字超过 100 万字符，请分段粘贴。')); return; }
+    if (fileOperation.current || closingRef.current || mainRequest.current || annotationRequests.current.size || turnBusy) {
+      notify(t('请等当前文件或回答完成后再打开。')); return;
+    }
+    if (!current.current) return;
+    fileOperation.current = true; setFileBusy(true);
+    try {
+      document.dispatchEvent(new Event('learn:save-edits'));
+      const existing = findPastedProject(current.current, text);
+      if (existing) {
+        openReaderReference({ conversationId: existing.project.id, document: existing.document });
+        return;
+      }
+      const parsed = parseReading(text);
+      const entry = pastedProject(text, parsed.title || t('粘贴文本'), t('新对话'));
+      prepareReading(entry.document.pages[0],parsed);
+      if (closingRef.current) return;
+      await commitFileChanges(entry.apply, entry.file);
+      library.index.remember(entry.document, entry.file.bytes);
+      openReaderReference({ conversationId: entry.project.id, document: entry.document }, 'focused',
+        { kind: 'chat', conversationId: entry.chat.id });
+    } catch (e) { notify(errorText(e)); }
+    finally { fileOperation.current = false; setFileBusy(false); }
+  }
+  async function readPaste() {
+    if (pastePending.current || closingRef.current) return;
+    pastePending.current = true;
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!closingRef.current) await importPaste(text);
+    } catch { if (!closingRef.current) setPasteFallback(true); }
+    finally { pastePending.current = false; }
+  }
   async function uploadDocument(input: File | ((signal: AbortSignal) => Promise<File>), intent: 'open' | 'attach', target?: ProjectFileTarget,
     paper?: { conversationId: string; source: InquirySource }) {
     if (closingRef.current || fileOperation.current || mainRequest.current || annotationRequests.current.size) { notify('请等当前文件或回答完成后再打开。'); return; }
@@ -1786,11 +1835,13 @@ export default function App() {
     if (action === 'wiki' && wikiRepository && !turnBusy) openWiki();
     if (action === 'cards' && knowledge.available) openKnowledge();
   }} />;
+  usePasteReading(view.kind === 'home', Boolean(workspace && active && !loadError && !wikiOpen && !closing && !pasteFallback),
+    readPaste, importPaste);
   if (loadError || !workspace || !active) return <div className="loading-screen">
     {(loadError || blockedFile) && gamepad}
     <BrandLogo size={78} /><h1>{__APP_NAME__}</h1><p>{t(loadError || t("正在打开你的阅读空间…"))}</p>
-    {blockedFile && <FileNotice source={blockedFile} startup />}
-    {loadError && <div className="recovery-toolbar">{!pendingRestore && <button onClick={() => setRecoveryOpen(true)} className="primary-button">{t("从备份恢复")}</button>}<button onClick={() => location.reload()} className="secondary-button">{t("重新打开")}</button></div>}
+    {blockedFile && <FileNotice source={blockedFile} onStartupRelink={retryOpen} />}
+    {loadError && <div className="recovery-toolbar">{!pendingRestore && <button onClick={() => setRecoveryOpen(true)} className="primary-button">{t("从备份恢复")}</button>}<button onClick={retryOpen} disabled={fileBusy || closing || recoveryOpen} className="secondary-button">{t("重新打开")}</button></div>}
     {!pendingRestore && recoveryDialog}
   </div>;
   const trashDialog = trashOpen && <TrashDialog wiki={wikiBin} wikiError={wikiBinError} workspace={workspace} busy={fileBusy || mainBusyId !== null || annotationRequests.current.size > 0} onClose={() => setTrashOpen(false)} onPurge={purgeTrash} onRestore={restoreTrash} />;
@@ -1839,7 +1890,7 @@ export default function App() {
         onNotify={notify} disabled={mainBusyId !== null || fileBusy || turnBusy} onClose={readerFocused ? showHome : closeReader} />
     </div>
   </div> : null;
-  return <>{wikiSurface}{gamepad}<AnnotationActions.Provider value={{
+  return <>{wikiSurface}{gamepad}{pasteFallback && <PasteFallback close={() => setPasteFallback(false)} receive={importPaste}/>}<AnnotationActions.Provider value={{
     toggleStar:(note,childId,turnId)=>mutateConversation(note.conversationId,c=>({...c,annotations:c.annotations.map(a=>
       a.id===note.id?toggleExchangeStar(a,childId,turnId):a)})),
     setStars:(note,childId,descendants,starred)=>mutateConversation(note.conversationId,c=>({...c,annotations:c.annotations.map(a=>
@@ -1929,7 +1980,7 @@ export default function App() {
           <button type="button" className="connection-button" aria-label={t("模型与设置")} title={modelLabel} onClick={openModels}><span className="status-dot" /><span className="connection-label">{modelLabel}</span><Settings2 size={14} /></button>
         </div>
       </header>}
-      {view.kind === 'home' && <ReaderHome menu={homeMenu} onAppearance={() => setAppearanceOpen(true)} settings={settings} onChooseModel={changeModel} onWiki={wikiRepository ? openWiki : undefined}
+      {view.kind === 'home' && <ReaderHome homeDraft={homeDraft} onPasteReading={readPaste} menu={homeMenu} onAppearance={() => setAppearanceOpen(true)} settings={settings} onChooseModel={changeModel} onWiki={wikiRepository ? openWiki : undefined}
         setupHint={showSetupHint && <ApiSetupPrompt busy={workspaceBusy || modelSwitchBusy} onClose={() => setSetupHintEnabled(false)} onConfigure={openModels} />}
         recent={library.recent} onSetRecentHidden={(selection, hide) => { if (!library.setRecentHidden(selection, hide)) notify(t('阅读列表整理仅在本次有效。')); }}
         conversations={workspace.conversations} busy={workspaceBusy || modelSwitchBusy} exploreBusy={searchBusy} loading={library.loading}
@@ -1958,7 +2009,7 @@ export default function App() {
         onEditCard={card => setKnowledgeDraft({ ...card, projectId: overviewProject.id })}
       /></div>}
       <div className="conversation-pane" hidden={!chatVisible}>
-      <ChatView key={active.id}
+      <ChatView key={active.id} chatDrafts={chatDrafts.current}
         onReferenceDraft={references=>mutateConversation(active.id,c=>{
           if (references.length) return {...c,pendingAnnotationReferences:references};
           const next={...c};delete next.pendingAnnotationReferences;return next;
@@ -2043,6 +2094,7 @@ export default function App() {
 }
 
 type ChatViewProps = {
+  chatDrafts?: Map<string, string>;
   conversation: Conversation; isRunning: boolean; globallyBusy: boolean; settings: ModelSettings; visible: boolean;
   previewDocumentId?: string;
   preparingIntro?: boolean; onReadingSources?: () => void; onSectionChange?: (value: string | undefined) => void;
@@ -2126,7 +2178,9 @@ export function ChatView(props: ChatViewProps) {
   });
   const localById = useMemo(() => new Map((conversation.documents ?? []).map(file => [file.id, file])), [conversation.documents]);
   const previewId = props.previewDocumentId;
-  const selectedDocuments = documentSelection ?? (previewId && localById.has(previewId) ? [previewId] : []);
+  const attached = previewId && localById.has(previewId) ? previewId
+    : projectChat ? conversation.documents?.find(isPastedText)?.id : undefined;
+  const selectedDocuments = documentSelection ?? (attached ? [attached] : []);
   const referenceCount = selectedAnnotations.length + selectedDocuments.length + selectedResearch.length;
   const pickedFiles = selectedDocuments.map(id => localById.get(id)).filter(file => file !== undefined);
   const pickedResearchNames = (props.researchSources ?? []).filter(source => selectedResearch.includes(source.id)).map(source => source.title);
@@ -2183,6 +2237,19 @@ export function ChatView(props: ChatViewProps) {
     onNew: message => sendQuestion(message.content.filter(p => p.type === 'text').map(p => p.type === 'text' ? p.text : '').join('\n')),
     onCancel: async () => props.onStop(),
   });
+  // ChatView is keyed by conversation. Keep unsent drafts in this window only.
+  useLayoutEffect(() => {
+    const drafts = props.chatDrafts;
+    if (!drafts) return;
+    const composer = runtime.thread.composer;
+    const draft = drafts.get(conversation.id);
+    if (draft) composer.setText(draft);
+    return composer.subscribe(() => {
+      const value = composer.getState().text;
+      if (value) drafts.set(conversation.id, value);
+      else drafts.delete(conversation.id);
+    });
+  }, [runtime, conversation.id, props.chatDrafts]);
   function focusComposer() {
     chatPosition.viewportRef.current?.closest('.chat-root')?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus({ preventScroll: true });
   }

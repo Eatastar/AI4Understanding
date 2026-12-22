@@ -54,6 +54,7 @@ export function validTranslationShortcut(value: unknown): value is TranslationSh
   if (!/^(Digit[0-9]|Key[A-Z]|Numpad[0-9]|F[1-9]|F1[0-2])$/.test(key.code) || !(key.alt || key.ctrl || key.meta)) return false;
   // Preserve common editing, navigation, app-close and existing send shortcuts.
   if (key.code.startsWith('F')) return false;
+  if (key.code === 'KeyV' && key.alt && !key.shift && key.ctrl !== key.meta) return false;
   if ((key.ctrl || key.meta) && !key.alt && /^(Key[ABCDFHJKLNOPRSTUVWXYZ]|Digit[0-9])$/.test(key.code)) return false;
   return true;
 }

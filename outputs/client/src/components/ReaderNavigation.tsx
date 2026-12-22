@@ -1,3 +1,4 @@
+import { isPastedText } from '../domain/document-limits';
 import { AnnotationStar } from './AnnotationStar';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { t } from '../i18n/locale';
@@ -33,8 +34,9 @@ export function ReaderNavigation({ open, pdf, source, annotations, pageIndex, ou
   const [picked,setPicked] = useState<Map<string,ExchangeSelection>>(new Map());
   const togglePicking = () => { setPicking(!picking); setPicked(new Map()); };
   useEffect(()=>{setPicking(false);setPicked(new Map());setExporting(false);},[source.id]);
+  const pasted = isPastedText(source);
   const ebook = ['epub', 'mobi', 'azw3'].includes(source.kind);
-  const [tab, setTab] = useState<Tab>(source.kind !== 'text' ? 'outline' : 'search');
+  const [tab, setTab] = useState<Tab>((source.kind !== 'text' || outline.length > 0) ? 'outline' : 'search');
   const [query, setQuery] = useState(''), [settledQuery, setSettledQuery] = useState('');
   const [selectedHit, setSelectedHit] = useState<string | null>(null);
   const [noteKind, setNoteKind] = useState<'all' | 'ask' | 'note'>('all');
@@ -72,7 +74,7 @@ export function ReaderNavigation({ open, pdf, source, annotations, pageIndex, ou
     const next = current < 0 ? direction < 0 ? result.hits.length - 1 : 0 : (current + direction + result.hits.length) % result.hits.length;
     chooseHit(result.hits[next]);
   };
-  const tabs: { key: Tab; label: string }[] = [...(source.kind !== 'text' ? [{ key: 'outline' as const, label: t("目录") }] : []), { key: 'search', label: t("搜索") }, { key: 'notes', label: t("批注 {0}", [notes.length]) }];
+  const tabs: { key: Tab; label: string }[] = [...((source.kind !== 'text' || outline.length > 0) ? [{ key: 'outline' as const, label: t("目录") }] : []), { key: 'search', label: t("搜索") }, { key: 'notes', label: t("批注 {0}", [notes.length]) }];
   const canExport = source.kind === 'pdf' && tab === 'notes' && onNotify && !!desktop()?.exportAnnotations;
   return <><aside className="reader-navigation" aria-label={t("文档导航")} data-testid="reader-navigation" hidden={!open} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
     <header><strong>{t("文档导航")}</strong>
@@ -90,15 +92,15 @@ export function ReaderNavigation({ open, pdf, source, annotations, pageIndex, ou
         {outlineLoading && <p role="status">{t("正在读取目录…")}</p>}
         {!outlineLoading && !outline.length && <p className="reader-navigation-empty">{outlineError ? t("这份目录暂时无法读取，可通过搜索或页码定位。") : t("这份文件没有内嵌目录，可通过搜索或位置编号定位。")}</p>}
         <nav aria-label={t("文档目录")}><ol className="reader-outline">{outline.map(item => <li key={item.key} style={{ paddingInlineStart: item.depth * 12 }}>
-          {item.pageIndex === null ? <span className="reader-outline-heading">{item.title}</span> : <button type="button" aria-current={item.pageIndex === pageIndex ? 'location' : undefined} onClick={() => onOutline ? onOutline(item) : onPage(item.pageIndex!)} title={item.title}><span>{item.title}</span><small>{item.pageIndex + 1}</small></button>}
+          {item.pageIndex === null ? <span className="reader-outline-heading">{item.title}</span> : <button type="button" aria-current={source.kind !== 'text' && item.pageIndex === pageIndex ? 'location' : undefined} onClick={() => onOutline ? onOutline(item) : onPage(item.pageIndex!)} title={item.title}><span>{item.title}</span>{source.kind !== 'text' && <small>{item.pageIndex + 1}</small>}</button>}
         </li>)}</ol></nav>
         {outlineTruncated && <p className="reader-navigation-help">{t("目录较长，已列出前 1000 项。")}</p>}
       </>}
       {tab === 'search' && <>
         <label className="reader-navigation-search"><Search size={15} aria-hidden="true" /><input aria-label={t("搜索本文件全文")} placeholder={t("搜索本文件全文…")} maxLength={200} value={query} onChange={event => { setQuery(event.target.value); setSelectedHit(null); onClearSearch(); }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); stepHit(event.shiftKey ? -1 : 1); } }} /></label>
-        <p className="reader-navigation-help">{t("在本机搜索全部提取文字，忽略大小写、空白和断词连字符。扫描页需先有可提取文字。")}</p>
+        {!pasted && <p className="reader-navigation-help">{t("在本机搜索全部提取文字，忽略大小写、空白和断词连字符。扫描页需先有可提取文字。")}</p>}
         <div className="reader-search-count" aria-live="polite"><span>{searching ? t("正在搜索…") : query.trim() ? t("找到 {0} 处{1}", [result.count, current >= 0 ? ` · 当前 ${current + 1}` : '']) : t("输入关键词定位原文")}</span><div><button type="button" className="document-icon-button" aria-label={t("上一个搜索结果")} disabled={!result.hits.length || searching} onClick={() => stepHit(-1)}><ChevronUp size={16} /></button><button type="button" className="document-icon-button" aria-label={t("下一个搜索结果")} disabled={!result.hits.length || searching} onClick={() => stepHit(1)}><ChevronDown size={16} /></button></div></div>
-        {!searching && <ol className="reader-search-results">{result.hits.map(hit => <li key={hit.key}><button type="button" aria-current={hit.key === selectedHit ? 'location' : undefined} onClick={() => chooseHit(hit)}><small>{t(ebook ? "第 {0} 章" : "第 {0} 页", [hit.pageNumber])}</small><span>{hit.before}<mark>{hit.quote}</mark>{hit.after}</span></button></li>)}</ol>}
+        {!searching && <ol className="reader-search-results">{result.hits.map(hit => <li key={hit.key}><button type="button" aria-current={hit.key === selectedHit ? 'location' : undefined} onClick={() => chooseHit(hit)}>{!pasted && <small>{t(ebook ? "第 {0} 章" : "第 {0} 页", [hit.pageNumber])}</small>}<span>{hit.before}<mark>{hit.quote}</mark>{hit.after}</span></button></li>)}</ol>}
         {!searching && result.count > result.hits.length && <p className="reader-navigation-help">{t("结果较多，列出前")}{result.hits.length}{t("处；可缩小关键词继续查找。")}</p>}
         {!searching && query.trim() && result.count === 0 && <p className="reader-navigation-empty">{t("没有找到匹配文字，试试较短的关键词。")}</p>}
       </>}
@@ -116,18 +118,18 @@ export function ReaderNavigation({ open, pdf, source, annotations, pageIndex, ou
               <option value="all">{t('全部批注')}</option><option value="ask">{t('询问 AI')}</option><option value="note">{t('普通批注')}</option>
             </NativeSelect>
           </label>
-          <label>{t(ebook ? '章节' : '页码')}
+          {!pasted && <label>{t(ebook ? '章节' : '页码')}
             <NativeSelect wrapperClassName="reader-note-select" aria-label={t('批注页码筛选')} value={notePage} onChange={event => setNotePage(event.target.value)}>
               <option value="">{t(ebook ? '全部章节' : '全部页')}</option>
               {source.pages.map((page, i) => <option value={i} key={page.versionId}>{t(ebook ? '第 {0} 章' : '第 {0} 页', [page.pageNumber])}</option>)}
             </NativeSelect>
-          </label>
+          </label>}
         </div>
         <input className="reader-note-query" aria-label={t("搜索批注内容")} placeholder={t("搜索问题、回答或笔记…")} maxLength={200} value={noteQuery} onChange={event => setNoteQuery(event.target.value)} />
         {!picking && <p className="reader-navigation-help" aria-live="polite">{t("共 {0} 条，点击回到原文并打开批注。", [filteredNotes.length])}</p>}
         <ol className="reader-note-results">{filteredNotes.slice(0, noteLimit).map(({ annotation: a, pageIndex: page, pageNumber, choices }) => {
           const openNote = () => onAnnotation(a.id, page);
-          const description = t(ebook ? '第 {0} 章 · {1}' : '第 {0} 页 · {1}', [pageNumber, a.figure
+          const description = pasted ? t(a.mode === 'note' ? '普通批注' : '询问 AI') : t(ebook ? '第 {0} 章 · {1}' : '第 {0} 页 · {1}', [pageNumber, a.figure
             ? t(a.mode === 'note' ? '截图批注' : '图片问答')
             : t(a.mode === 'note' ? '普通批注' : '询问 AI')]);
           const status = a.status === 'generating' || a.reask?.status === 'generating' ? t(' · 回答中') : a.status === 'draft' ? t(' · 草稿') : '';

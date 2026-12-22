@@ -49,6 +49,8 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
     });
   },[incoming]);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [unavailable, setUnavailable] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
   const serial = useRef(0);
   const scroll = useRef<HTMLElement>(null);
@@ -59,8 +61,12 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
 
   useEffect(() => {
     let active = true;
-    repository.list().then(list => { if (active) setRecords(list); })
-      .catch(failure => { if (active) setError(wikiError(failure)); });
+    repository.list({ allowPartial: true }).then(list => {
+      if (!active) return;
+      setRecords(Array.isArray(list) ? list : list.records);
+      setUnavailable(Array.isArray(list) ? [] : list.unavailable.map(item => item.id));
+      setLoadError('');
+    }).catch(failure => { if (active) setLoadError(wikiError(failure)); });
     return () => { active = false; };
   }, [repository, attempt, trashVersion]);
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [screen.kind, screen.kind === 'page' ? screen.key : undefined]);
@@ -120,7 +126,11 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
     }, false);
   };
   const entry = screen.kind === 'page' && screen.id ? records?.find(record => record.page.id === screen.id) : undefined;
-  const article = screen.kind === 'page' && (!screen.id || entry);
+  // Keep an already open editor mounted if a refresh cannot read its head.
+  // A cold open must never create a blank replacement for a missing entry.
+  const article = screen.kind === 'page' && (!screen.id || entry || (editing.current && unavailable.includes(screen.id)));
+  const warning = loadError || (unavailable.length ? t('有 {0} 个条目暂时无法读取。引用关系可能不完整，已暂停删除条目。', [unavailable.length]) : '');
+  const onDelete = warning ? undefined : deleteEntry;
   return <section className="wiki-shell" data-testid="wiki-workspace" aria-label={t('个人知识库')}>
     {confirmation}
     <header className="wiki-topbar">
@@ -133,19 +143,20 @@ export default function WikiWorkspace({ workspace, cards, repository, resumeId, 
       <button type="button" className="wiki-action" aria-label={t('回收站')} onClick={onTrash}><Trash2 size={16}/>{t('回收站')}</button>
     </header>
     <main className="wiki-scroll" ref={scroll}>
-      {error && <div className="wiki-column wiki-load-error" role="alert"><p>{error}</p>
-        {!records && <button type="button" className="wiki-action" onClick={() => { setError(''); setAttempt(value => value + 1); }}>{t('重新加载')}</button>}
+      {warning && <div className="wiki-column wiki-load-error" role="alert"><p>{warning}</p>
+        <button type="button" className="wiki-action" onClick={() => setAttempt(value => value + 1)}>{t('重新加载')}</button>
       </div>}
+      {error && <div className="wiki-column wiki-load-error" role="alert"><p>{error}</p></div>}
       {records && (article ? <WikiPageView key={screen.key} importing={screen.importing} entry={entry} blockId={screen.blockId} incoming={screen.material} addition={screen.addition} active={active} onEditing={reportEditing}
-        onDelete={deleteEntry} onDiscard={discardNew} initialReferences={screen.references} initialInstruction={screen.instruction}
+        onDelete={onDelete} onDiscard={discardNew} initialReferences={screen.references} initialInstruction={screen.instruction}
         pendingAI={pendingAI} onPendingAI={setPendingAI}
         onTarget={(id,references,instruction) => openEntry(id,undefined,screen.material && {...screen.material,aiEnabled:references.aiEnabled},references,instruction)}
         records={records} workspace={workspace} cards={cards} repository={repository} flushRef={flushRef} onSaveCard={onSaveCard}
         onStore={update} onOpenEntry={openEntry} onOpenCitation={citation => void transition(async () => {
           if (!await onOpenSource(citation)) throw new Error('来源暂不可用。请导入包含原始资料的完整备份。');
-        }, false)} /> : <WikiHome onDelete={deleteEntry} records={records} onOpen={id=>openEntry(id)}
+        }, false)} /> : <WikiHome onDelete={onDelete} records={records} onOpen={id=>openEntry(id)}
         onCreate={importing => setScreen({kind:'page', importing, key:++serial.current})} />)}
-      {!records && !error && <p className="wiki-column wiki-muted wiki-loading" role="status">{t('正在打开个人知识库…')}</p>}
+      {!records && !warning && <p className="wiki-column wiki-muted wiki-loading" role="status">{t('正在打开个人知识库…')}</p>}
     </main>
   </section>;
 }

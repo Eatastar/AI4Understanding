@@ -1,5 +1,8 @@
 import { ebookPosition, ebookTypography, type EbookPosition, type EbookTypography } from '../domain/ebook';
 const positionKey = (id: string) => 'learn-something.ebook.position.v1.' + encodeURIComponent(id);
+const pasteKey = 'learn-something.paste.typography.v1';
+export const loadPasteTypography = () => ebookTypography(read(pasteKey));
+export const savePasteTypography = (value:EbookTypography) => save(pasteKey, ebookTypography(value));
 const typeKey = 'learn-something.ebook.typography.v1';
 const layoutKey = (id: string) => 'learn-something.ebook.layout.v1.' + encodeURIComponent(id);
 const read = (key: string): unknown => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };

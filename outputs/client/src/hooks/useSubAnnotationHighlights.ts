@@ -178,7 +178,7 @@ export function useSubAnnotationHighlights(root: RefObject<HTMLDivElement | null
       cancelAnimationFrame(frame); observer.disconnect(); clearOverlap(); clearPaint();
       recolor.current = () => {};
       passagesByAnswer.delete(answer);
-      answer.removeAttribute('data-sub-annotation-hit');
+      answer.querySelector('[data-sub-annotation-hit]')?.removeAttribute('data-sub-annotation-hit');
     };
   }, [root, anchors, answerHash]);
   return inline;

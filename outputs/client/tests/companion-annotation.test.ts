@@ -388,6 +388,21 @@ test('child windows open along free edges and avoid covering a sibling header', 
   assert.ok(inside.left >= 12 && inside.left + childSize.width <= 498 && inside.top >= 54);
 });
 
+test('returning to a citation can switch sides after the PDF anchor resolves and use the freer edge on narrow screens', () => {
+  const view = { width: 1220, height: 814, top: 56 };
+  const parent = { left: 610, top: 168, width: 440, height: 634 };
+  const child = { width: 440, height: 375 };
+  const open = (root: typeof parent, width: number) => {
+    const viewport = { ...view, width };
+    const side = findCompanionOpening(root, child, { left: root.left + 449, top: root.top + 125 }, viewport, [root]);
+    return placeCompanion(root, child, side, viewport);
+  };
+  assert.equal(open(parent, view.width).left, 161);
+  assert.equal(open({ ...parent, left: 100 }, view.width).left, 549);
+  assert.equal(open({ ...parent, left: 300 }, 768).left, 12);
+  assert.equal(open({ ...parent, left: 95 }, 768).left, 316);
+});
+
 test('releasing near a seam snaps and a root drag carries both snapped and free descendants at every depth', () => {
   const view = { width: 1800, height: 1000 };
   const released = { left: 599, top: 232, ...childSize };

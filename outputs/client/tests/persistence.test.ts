@@ -74,6 +74,40 @@ test('保存失败可被退出屏障观察到，修改仍保留，重试会再�
   session.dispose();
 });
 
+test('failed exclusive operations leave preceding edits durable without replaying the operation', async () => {
+  for (const reason of ['limit', 'write', 'restore']) {
+    const saved: Workspace[] = [];
+    const { session } = harness(async w => { saved.push(w); });
+    const edit = session.update(w => ({ ...w, conversations: w.conversations.map(c => ({ ...c, title: 'Pending' })) }));
+    let attempts = 0;
+    const fail = async () => { attempts++; throw Error('exclusive failure'); };
+    if (reason === 'restore') await assert.rejects(session.commitPrepared(fail, 'Restore'), /exclusive failure/);
+    else await assert.rejects(session.commit(w => reason === 'limit'
+      ? { ...w, conversations: Array(1001).fill(w.conversations[0]) } : createWorkspace(), fail), reason === 'limit' ? /最多/ : /exclusive failure/);
+    assert.deepEqual(saved, [edit]);
+    assert.equal(session.value, edit);
+    assert.equal(session.savedRevision, session.revision);
+    await session.flush();
+    assert.equal(attempts, reason === 'limit' ? 0 : 1);
+    assert.equal(saved.length, 1);
+    session.dispose();
+  }
+});
+
+test('a failed ordinary save blocks the dependent operation and leaves the pending edit recoverable', async () => {
+  let writes = 0, attempts = 0;
+  const { session } = harness(async () => { if (++writes === 1) throw Error('write conflict'); });
+  const edit = session.update(() => createWorkspace());
+  await assert.rejects(session.commit(() => createWorkspace(), async () => { attempts++; }), /write conflict/);
+  assert.equal(attempts, 0);
+  assert.equal(session.value, edit);
+  assert.notEqual(session.revision, session.savedRevision);
+  await session.flush();
+  assert.equal(writes, 2);
+  assert.equal(session.revision, session.savedRevision);
+  session.dispose();
+});
+
 test('实时流保持 generating/streaming，保存副本按旧格式转为 interrupted', async () => {
   let saved: Workspace | undefined;
   const { session } = harness(async value => { saved = validateImport(value); });

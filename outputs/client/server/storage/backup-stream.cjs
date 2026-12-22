@@ -4,11 +4,11 @@ const SHARED_FORMAT = 'shared-attachments-v1';
 const SHARED_NAME = /^(\d{13})-([a-f0-9]{64})(?:\.linked)?\.snapshot\.json$/;
 const HASH = /^[a-f0-9]{64}$/;
 
-function metadataFrom(text, committed = false) {
+function metadataFrom(text, allowReferences = false) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_BYTES) throw new Error('备份格式无效。');
   let data; try { data = JSON.parse(text); } catch { throw new Error('备份格式无效。'); }
   const common = ['schemaVersion', 'activeConversationId', 'knowledge', 'readingPositions'];
-  if (committed) common.push('linkedOriginals');
+  if (allowReferences) common.push('linkedOriginals');
   const legacy = data?.schemaVersion === 1 && Array.isArray(data.conversations) && data.conversations.length && Object.keys(data).every(key => common.includes(key) || key === 'conversations');
   const compact = data?.schemaVersion === 2 && Array.isArray(data.conversationIds) && data.conversationIds.length && Array.isArray(data.records) && Object.keys(data).every(key => common.includes(key) || key === 'conversationIds' || key === 'records');
   if (!legacy && !compact) throw new Error('备份格式无效。');
@@ -82,7 +82,7 @@ function createBackupStream({ serial, assets, prepare, commit, collect }) {
   const get = id => { if (!stream || stream.id !== id) throw new Error('备份任务已经关闭，请重试。'); touch(stream); return stream; };
   const begin = input => serial(async () => {
     if (stream) throw new Error('另一份备份正在写入，请稍后重试。');
-    const metadata = metadataFrom(input?.metadata), files = filesFrom(metadata, input.files);
+    const metadata = metadataFrom(input?.metadata, true), files = filesFrom(metadata, input.files);
     await prepare();
     stream = { id: randomUUID(), metadata: metadata.data, files, references: [], index: 0, received: 0, baseline: input.baseline === true || input.upgrade === true, upgrade: input.upgrade === true };
     try { touch(stream); await emptyFiles(stream); return stream.id; }

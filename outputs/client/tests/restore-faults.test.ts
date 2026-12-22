@@ -9,6 +9,7 @@ import Dexie from 'dexie';
 import { createWorkspace, makeId } from '../src/domain/workspace';
 import { getDocumentBytes, importWorkspaceWithFiles, loadWorkspace, restoreKnowledge, saveWorkspace } from '../src/adapters/storage';
 import { snapshotKnowledge } from '../src/adapters/knowledge-backup';
+import { KnowledgeCheckpointError, writeLocalCheckpoint } from '../src/adapters/checkpoint';
 import { pendingKnowledgeId, PendingKnowledgeRestore } from '../src/adapters/record-store';
 import type { DesktopBridge } from '../src/adapters/desktop';
 const require = createRequire(import.meta.url);
@@ -102,6 +103,19 @@ test('restore failures across IndexedDB, Wiki histories and saved cards', async 
       assert.equal((await cards.list()).cards.find((c: any) => c.id === card.id).origin.locator.documentId, restored.id);
     }
   });
+});
+
+test('an unreadable Wiki blocks a protected open before any backup write and preserves the original error', async () => {
+  const fault = new Error('synthetic unreadable history');
+  let writes = 0;
+  const bridge = {
+    wiki: { snapshotWithCards: async () => { throw fault; } }, knowledge: {},
+    backups: { write: async () => { writes++; } },
+  } as unknown as DesktopBridge;
+  await assert.rejects(writeLocalCheckpoint(createWorkspace(), { upgrade: true }, bridge),
+    error => error instanceof KnowledgeCheckpointError && error.cause === fault);
+  await assert.rejects(writeLocalCheckpoint(createWorkspace(), {}, bridge), error => error === fault);
+  assert.equal(writes, 0);
 });
 
 test('a full export rejects an unavailable store or a silently recovered card copy', async () => {

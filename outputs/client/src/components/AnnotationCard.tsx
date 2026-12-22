@@ -1,4 +1,5 @@
 import { AnnotationStar, AnnotationStarScope } from './AnnotationStar';
+import { AnnotationInput } from './AnnotationInput';
 import { VoiceInputButton } from './VoiceInputButton';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
@@ -18,7 +19,7 @@ import { AnnotationWindowTitle } from './MovableAnnotationPopup';
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationAnswerBody } from './AnnotationAnswerBody';
 import { useAnnotationTranslation } from './Translation';
-import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, useAnnotationStream, useFollowUpDraft } from './AnnotationFollowUps';
+import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, useAnnotationStream } from './AnnotationFollowUps';
 import { followUpsForAnswer } from '../domain/answer-revisions';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
 import { boundParentTurn, canAddSubAnnotation } from '../domain/sub-annotations';
@@ -57,7 +58,6 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
   const [answer, setAnswer] = useState(annotation.answer);
   const [note, setNote] = useState(annotation.note || '');
   const canFollowUp = canAddSubAnnotation(annotation);
-  const [followUpDraft, setFollowUpDraft] = useFollowUpDraft(annotation, canFollowUp ? annotation : undefined);
   const followUpStream = useAnnotationStream(annotation.id);
   const turns = useMemo(() => followUpsForAnswer(annotation), [annotation.followUps, annotation.question, annotation.answer, annotation.note]);
   const turnIndexes = useMemo(() => new Map(annotation.followUps?.map((turn, i) => [turn.id, i + 1])), [annotation.followUps]);
@@ -129,11 +129,8 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
     setNote(annotation.note || '');
   }, [annotation.id]);
 
-  const askFollowUp = (text: string, retryId?: string) => {
-    if (annotationActions?.askInAnnotation(annotation, { question: text, followUp: true, retryId })) {
-      if (!retryId) setFollowUpDraft('');
-    }
-  };
+  const askFollowUp = (text: string, retryId?: string) =>
+    annotationActions?.askInAnnotation(annotation, { question: text, followUp: true, retryId }) ?? false;
 
   useEffect(() => {
     if (isDraft || reask?.status === 'draft') questionRef.current?.focus({ preventScroll: true });
@@ -244,14 +241,14 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
         {isDraft && isNote ? (
           <div className="annotation-draft">
             <label htmlFor={`annotation-note-${annotation.id}`}>{t(annotation.figure ? "记录你对这张图的想法" : "记录你对这段内容的想法")}</label>
-            <textarea
+            <AnnotationInput
               ref={questionRef}
               id={`annotation-note-${annotation.id}`}
               className="annotation-textarea annotation-note-editor"
               placeholder={t("写下你的批注…")}
               rows={5}
               value={annotation.note || ''}
-              onChange={(event) => onUpdate({ note: event.target.value })}
+              onText={note => onUpdate({ note })}
             />
             <div className="annotation-draft-footer">
               <span>{t("保存在本地，不会请求 AI")}</span>
@@ -262,7 +259,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
         ) : isDraft ? (
           <div className="annotation-draft">
             <label htmlFor={`annotation-question-${annotation.id}`}>{t(annotation.figure ? '关于这张图，你想了解什么？' : "关于这段话，你想了解什么？")}</label>
-            <textarea
+            <AnnotationInput
               ref={questionRef}
               id={`annotation-question-${annotation.id}`}
               data-voice-input
@@ -271,7 +268,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
               rows={3}
               value={annotation.question}
               disabled={disabled}
-              onChange={(event) => onUpdate({ question: event.target.value })}
+              onText={question => onUpdate({ question })}
             />
             <div className="annotation-draft-footer">
               <span>{t(annotation.figure ? '提问会附上截图、圈画和相关原文' : annotation.anchorGroupId ? '仅引用所属文档或原回答，不带聊天和其他批注。' : '仅引用所属原文，资料按阅读设置引用')}</span>
@@ -285,7 +282,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
             {!annotation.qaRemoved && <p className="annotation-footnote">{t("新回答成功后替换当前问答，原高亮继续保留。")}</p>}
             {reask.status === 'draft' ? <div className="annotation-draft">
               <label htmlFor={`annotation-reask-${annotation.id}`}>{t(annotation.figure ? '关于这张图，你想了解什么？' : "关于这段原文，你想重新问什么？")}</label>
-              <textarea data-voice-input ref={questionRef} id={`annotation-reask-${annotation.id}`} className="annotation-textarea" rows={4} value={reask.question} disabled={disabled} onChange={event => onUpdate({ reask: { ...reask, question: event.target.value } })} />
+              <AnnotationInput data-voice-input ref={questionRef} id={`annotation-reask-${annotation.id}`} className="annotation-textarea" rows={4} value={reask.question} disabled={disabled} onText={question => onUpdate({ reask: { ...reask, question } })} />
               <div className="annotation-edit-actions">
                 <button className="annotation-text-button" onClick={() => onReask('cancel')}>{t("取消重新提问")}</button>
                 <VoiceInputButton disabled={disabled} onActive={setDictating} />
@@ -304,12 +301,12 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
           <div className="annotation-edit-fields">
             {isNote ? <>
               <label htmlFor={`annotation-edit-note-${annotation.id}`}>{t("批注内容")}</label>
-              <textarea autoFocus id={`annotation-edit-note-${annotation.id}`} className="annotation-textarea annotation-note-editor" rows={7} value={note} onChange={(event) => setNote(event.target.value)} />
+              <AnnotationInput autoFocus id={`annotation-edit-note-${annotation.id}`} className="annotation-textarea annotation-note-editor" rows={7} value={note} onText={setNote} />
             </> : <>
               <label htmlFor={`annotation-edit-question-${annotation.id}`}>{t("问题")}</label>
-              <textarea autoFocus id={`annotation-edit-question-${annotation.id}`} className="annotation-textarea" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} />
+              <AnnotationInput autoFocus id={`annotation-edit-question-${annotation.id}`} className="annotation-textarea" rows={2} value={question} onText={setQuestion} />
               <label htmlFor={`annotation-edit-answer-${annotation.id}`}>{t("回答")}</label>
-              <textarea id={`annotation-edit-answer-${annotation.id}`} className="annotation-textarea annotation-answer-editor" rows={7} value={answer} onChange={(event) => setAnswer(event.target.value)} />
+              <AnnotationInput id={`annotation-edit-answer-${annotation.id}`} className="annotation-textarea annotation-answer-editor" rows={7} value={answer} onText={setAnswer} />
             </>}
             {isNote && !note.trim() && <p className="annotation-footnote" role="status">{t("批注内容不能为空。直接关闭会保留上次内容；要移除这条批注，请点击右上角删除。")}</p>}
             <div className="annotation-edit-actions"><button type="button" className="annotation-text-button" onClick={() => { pendingEdit.current = null; setEditing(false); }}>{t("取消")}</button><button type="button" className="annotation-primary-button" {...confirmShortcut} disabled={isNote && !note.trim()} onClick={saveEdit}><Check size={14} />{t("保存修改")}</button></div>
@@ -340,7 +337,7 @@ export function AnnotationCard({ annotation, onClose, onUpdate, onAsk, onStop, o
         {!!annotation.summaries?.length && <AnnotationSummaries annotation={annotation} openTurn={chatActions?.openTurn} />}
       </div>
       {annotationActions && canFollowUp && !reask && !editing && <div className="annotation-follow-up">
-        <FollowUpComposer value={followUpDraft} onChange={setFollowUpDraft} onSend={() => askFollowUp(followUpDraft)} disabled={disabled}
+        <FollowUpComposer annotation={annotation} onSend={askFollowUp} disabled={disabled}
           onStop={followUpStream ? () => annotationActions.streams.stop(annotation.id) : undefined} />
       </div>}
       {(showStarScope || canReferenceAnnotation(annotation) && (onReferenceToChat || chatActions?.collect || canSaveKnowledge || annotationActions?.toWiki)) && <footer className="annotation-chat-action">

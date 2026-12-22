@@ -15,7 +15,7 @@ import { CitedAnswer, BranchSource, AnswerHistory, AnnotationSelectionSource } f
 import { AnnotationActions } from './AnnotationActions';
 import { AnnotationAnswerBody } from './AnnotationAnswerBody';
 import { useAnnotationTranslation } from './Translation';
-import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, StreamingAnswer, useAnnotationStream, useFollowUpDraft } from './AnnotationFollowUps';
+import { ExchangeControls, PreviousBranchLinks, FollowUpComposer, FollowUpTurns, StreamingAnswer, useAnnotationStream } from './AnnotationFollowUps';
 import type { SubAnnotationMarker } from '../hooks/useSubAnnotationHighlights';
 import { bindFollowUps, followUpsForAnswer, unknownRevision } from '../domain/answer-revisions';
 import { KnowledgeCardActions } from './KnowledgeBase';
@@ -23,6 +23,7 @@ import { MathMarkdown } from './MathMarkdown';
 import { AnnotationWindowTitle, MovableAnnotationPopup } from './MovableAnnotationPopup';
 import type { PopupRect } from './popup-position';
 import './sub-annotation-card.css';
+import { AnnotationInput } from './AnnotationInput';
 import { VoiceInputButton } from './VoiceInputButton';
 
 interface CompanionProps {
@@ -128,7 +129,6 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   const request = child?.request;
   const isNote = child?.note !== undefined;
   const saved = !!child && canReferenceSubAnnotation(child);
-  const [followUp, setFollowUp] = useFollowUpDraft(annotation, saved ? child : undefined);
   const singleStar = child && actions.toggleStar && <AnnotationStar active={child.starred} onToggle={()=>actions.toggleStar?.(annotation,child.id)}/>;
   const showStarScope = child && actions.setStars && (saved || child.request || child.followUps?.length || annotation.subAnnotations?.some(node=>node.parentSubId===child.id));
   const answered = saved && !isNote;
@@ -136,7 +136,7 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
   useStreamingScroll(scroll, pending, selection.id);
   const firstError = !stream && request && request.status !== 'generating' ? request : undefined;
   const writingNote = editor?.kind === 'note' || !!selection.draft && draftMode === 'note';
-  const value = editor?.kind === 'note' ? editor.note : editor?.question ?? (saved ? followUp : draftText);
+  const value = editor?.kind === 'note' ? editor.note : editor?.question ?? draftText;
   const scope = annotation.subAnnotations;
   const childWindows = actions.childWindows.get(selection.id);
   const openMarkers = useMemo(() => new Set(childWindows?.map(window => window.id)), [childWindows]);
@@ -178,12 +178,9 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       if (editor.answer.trim() && actions.editChild(annotation, selection.id, { question: value, answer: editor.answer })) setEditor(null);
       return;
     }
-    const accepted = saved && !editor
-      ? actions.askInAnnotation(annotation, { childId: selection.id, question: value, followUp: true })
-      : actions.askInAnnotation(annotation, { childId: selection.id, question: value, draft: selection.draft });
+    const accepted = actions.askInAnnotation(annotation, { childId: selection.id, question: value, draft: selection.draft });
     if (accepted) {
-      if (saved && !editor) setFollowUp('');
-      else setDraftText('');
+      setDraftText('');
       setEditor(null);
     }
   };
@@ -250,10 +247,11 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
       </div>}
     </div>
     <footer className="sub-annotation-card-footer">
-      {saved && !editor ? <FollowUpComposer value={followUp} onChange={setFollowUp} onSend={submit} disabled={disabled}
+      {saved && !editor ? <FollowUpComposer annotation={annotation} owner={child} disabled={disabled || pending}
+        onSend={question => actions.askInAnnotation(annotation, { childId: selection.id, question, followUp: true })}
         onStop={pending && child ? () => actions.streams.stop(child.id) : undefined} /> : showComposer && <form className="sub-annotation-composer" data-writing-note={writingNote || undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
-        <textarea data-voice-input={writingNote ? undefined : true} ref={input} rows={writingNote ? 3 : 1} value={value} aria-label={t(inputLabel)}
-          placeholder={t(prompt)} onChange={event => changeText(event.target.value)}
+        <AnnotationInput data-voice-input={writingNote ? undefined : true} ref={input} rows={writingNote ? 3 : 1} value={value} aria-label={t(inputLabel)}
+          placeholder={t(prompt)} onText={changeText}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={event => {
@@ -261,8 +259,8 @@ function SubAnnotationConversation({ annotation, selection, child, quote, disabl
               || event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return;
             event.preventDefault(); submit();
           }} />
-        {editor?.kind === 'edit' && <textarea rows={3} value={editor.answer} aria-label={t('回答')}
-          onChange={event => setEditor({ ...editor, answer: event.target.value })} />}
+        {editor?.kind === 'edit' && <AnnotationInput rows={3} value={editor.answer} aria-label={t('回答')}
+          onText={answer => setEditor({ ...editor, answer })} />}
         <div className="sub-annotation-composer-actions">
           {!writingNote && <VoiceInputButton disabled={disabled || pending} onActive={setDictating} />}
           {(selection.draft || editor) && <button type="button" className="annotation-text-button"

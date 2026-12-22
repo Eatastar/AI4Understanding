@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { useConfirmation } from '../components/ConfirmDialog';
-import type { JSONContent } from '@tiptap/core';
+import type { EditorEvents, JSONContent } from '@tiptap/core';
 import { Selection } from '@tiptap/pm/state';
 import { ArrowUpRight, Clock3, MoreHorizontal, PenLine } from 'lucide-react';
 import { NativeSelect } from '../components/NativeSelect';
@@ -16,9 +16,9 @@ import { WikiAiEdit } from './WikiAiEdit';
 import { FloatingReferencePanel } from './FloatingReferencePanel';
 import { WikiMarkdownImport } from './WikiMarkdownImport';
 import { WikiMaterialPicker } from './WikiMaterialPicker';
-import { cardReference, starredExchangeIds, hasWikiSource, selectWikiReference } from './legacy-reader-adapter';
+import { cardReference, citationDisplayNames, starredExchangeIds, hasWikiSource, selectWikiReference } from './legacy-reader-adapter';
 import { wikiReferenceKey } from './wiki-related';
-import { entryCitations, sourceCitation } from './wiki-document';
+import { changesCitations, entryCitations, sourceCitation } from './wiki-document';
 import { WIKI_REFERENCE_DRAG, wikiEditorExtensions, WikiCitationSection, WikiNavigation, type FormulaEdit } from './wiki-editor';
 import { wikiCitationFooter } from './wiki-citation-footer';
 import { pasteWikiMarkdown, restoreClipboardMath } from './wiki-markdown';
@@ -49,7 +49,7 @@ function addTaskReferences(previous:TaskReference[], items:readonly ReferenceIte
 
 interface Props {
   entry?: WikiRecord;
-  onDelete:(id:string,editedRevision?:()=>number|undefined)=>void;
+  onDelete?:(id:string,editedRevision?:()=>number|undefined)=>void;
   onDiscard:()=>void;
   pendingAI: boolean;
   onPendingAI: (pending: boolean) => void;
@@ -137,6 +137,7 @@ export function WikiPageView({ entry, importing, incoming: handoff, addition, ac
   const referencesRef = useRef<readonly ReferenceItem[]>([]);
   const indexed = useMemo(() => new Map(records.map(record => [record.page.id, record])), [records]);
   const markChanged = () => { edits.current++; setDirty(true); };
+  const [, refreshCitations] = useReducer(n => n + 1, 0);
   const [extensions] = useState(() => wikiEditorExtensions(formula => {
     if (editingRef.current) setTool({ type: 'formula', formula });
   }));
@@ -167,10 +168,47 @@ export function WikiPageView({ entry, importing, incoming: handoff, addition, ac
         return true;
       },
     },
-    onUpdate: markChanged,
+    onUpdate: ({ transaction }) => {
+      markChanged();
+      if (changesCitations(transaction)) refreshCitations();
+    },
   }, []);
   referencesRef.current = references;
   useLayoutEffect(() => { if (editor?.isEditable !== editing) editor?.setEditable(editing, false); }, [editor, editing]);
+  useLayoutEffect(() => {
+    const article = articleRef.current;
+    if (!editor || !article || !editing || !active || !CSS.supports('content-visibility: auto')) return;
+    // Let the browser remember the real heights before it skips offscreen math.
+    // ProseMirror scrolls to the caret during dispatch, before mutation observers run.
+    let frame = 0;
+    const measureBlocks = () => {
+      article.removeAttribute('data-math-layout-ready');
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => article.setAttribute('data-math-layout-ready', ''));
+      });
+    };
+    const beforeChange = ({ transaction, nextState }: EditorEvents['beforeTransaction']) => {
+      if (transaction.docChanged && (transaction.getMeta('paste') ||
+          nextState.doc.childCount !== editor.state.doc.childCount)) measureBlocks();
+    };
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (width === entry.contentRect.width) return;
+      width = entry.contentRect.width;
+      measureBlocks();
+    });
+    observer.observe(article);
+    editor.on('beforeTransaction', beforeChange);
+    document.fonts.addEventListener('loadingdone', measureBlocks);
+    return () => {
+      observer.disconnect();
+      editor.off('beforeTransaction', beforeChange);
+      document.fonts.removeEventListener('loadingdone', measureBlocks);
+      cancelAnimationFrame(frame);
+      article.removeAttribute('data-math-layout-ready');
+    };
+  }, [editor, editing, active]);
   useEffect(() => {
     if (!editor || !blockId) return;
     const frame = requestAnimationFrame(() => {
@@ -315,6 +353,8 @@ export function WikiPageView({ entry, importing, incoming: handoff, addition, ac
   };
   const shown = preview ?? page;
   const footer = !editing && editor ? wikiCitationFooter(editor.state.doc) : undefined;
+  const citationDoc = editor?.state.doc;
+  const citationNames = useMemo(() => citationDoc && citationDisplayNames(workspace, entryCitations(citationDoc)), [workspace, citationDoc]);
   const outgoing = page ? indexed.get(page.id)?.links ?? [] : [];
   const incoming = useMemo(() => page ? records.flatMap(record => record.links.filter(link => link.toPageId === page.id && link.status === 'accepted')) : [], [page, records]);
   const links = (items: readonly WikiLink[], backlinks: boolean) => items.map(link => {
@@ -348,7 +388,7 @@ export function WikiPageView({ entry, importing, incoming: handoff, addition, ac
         {preview ? <button type="button" className="wiki-action wiki-action-primary" {...confirmShortcut} disabled={historyBusy} onClick={() => void restore()}>{t('恢复此版本')}</button>
           : <button type="button" className="wiki-action wiki-action-primary" disabled={!editor} onClick={() => { setEditing(true); setHistory(null); }}><PenLine size={15} />{t('编辑模式')}</button>}
       </>}
-      {page && <details className="wiki-entry-menu"><summary className="wiki-action" aria-label={t('条目菜单')}><MoreHorizontal size={18}/></summary>
+      {page && onDelete && <details className="wiki-entry-menu"><summary className="wiki-action" aria-label={t('条目菜单')}><MoreHorizontal size={18}/></summary>
         <button type="button" className="wiki-action" disabled={saving} onClick={event=>{
           event.currentTarget.closest('details')?.removeAttribute('open');
           onDelete(page.id,()=>pageRef.current?.revision);
@@ -390,7 +430,7 @@ export function WikiPageView({ entry, importing, incoming: handoff, addition, ac
     {editing && tool?.type === 'formula' && <WikiFormulaForm key={tool.formula.kind + ':' + tool.formula.pos} formula={tool.formula} onCancel={() => setTool(null)} onApply={insertFormula} />}
     {editing && tool?.type === 'link' && <WikiLinkForm records={records} currentId={page?.id} onCancel={() => setTool(null)} onApply={insertLink} />}
     <WikiNavigation.Provider value={{
-      records: indexed, openEntry: onOpenEntry, openCitation: onOpenCitation,
+      records: indexed, openEntry: onOpenEntry, openCitation: onOpenCitation, citationNames,
       hasSource: citation => hasWikiSource(workspace, cards, citation),
     }}>
       <EditorContent editor={editor} className="wiki-editor-content" />

@@ -10,21 +10,23 @@ import { history, undo, redo } from '@tiptap/pm/history';
 import type { EditorView } from '@tiptap/pm/view';
 import { wikiCitationFooter } from '../src/knowledge/wiki-citation-footer';
 import { wikiEditorExtensions } from '../src/knowledge/wiki-editor';
-import { cardReference, legacyReaderReferences, referencesForEntry } from '../src/knowledge/legacy-reader-adapter';
-import { citedReferences, sourceCitation, wikiHeadings, wikiText } from '../src/knowledge/wiki-document';
+import { cardReference, citationDisplayNames, legacyReaderReferences, referencesForEntry } from '../src/knowledge/legacy-reader-adapter';
+import { changesCitations, citedReferences, sourceCitation, wikiHeadings, wikiText } from '../src/knowledge/wiki-document';
 import { previewWikiFormula } from '../src/knowledge/wiki-formula';
 import { relatedWikiMaterials } from '../src/knowledge/wiki-related';
 import { selectedWikiMaterial, selectWikiReference } from '../src/knowledge/legacy-reader-adapter';
 import { answerRevisionId } from '../src/domain/answer-revisions';
 import { contentHash } from '../src/domain/context-pool';
-import { selectedReferenceMarkdown, wikiInstructionSources, wikiRequestReferences, type WikiSourceDocument } from '../src/knowledge/annotation-materials';
+import { exchangeMaterial, selectedReferenceMarkdown, wikiInstructionSources, wikiRequestReferences, type WikiSourceDocument } from '../src/knowledge/annotation-materials';
 import { insertWikiMarkdown, wikiMarkdownContent } from '../src/knowledge/wiki-markdown';
 import { clampReferenceFrame, referenceFraction, referenceFrame, referencePanelStyle } from '../src/knowledge/reference-preferences';
 import type { WikiDraft, WikiRepository } from '../src/knowledge/wiki-types';
 import type { Annotation, Conversation, Workspace } from '../src/domain/types';
 
 const { createWikiStore } = createRequire(import.meta.url)('../server/storage/wiki-store.cjs') as {
-  createWikiStore(options: { directory: string; io?: typeof fs; now?: () => number }): WikiRepository;
+  createWikiStore(options: { directory: string; io?: typeof fs; now?: () => number }): WikiRepository & {
+    snapshotWithCards(readCards: () => Promise<{ cards: never[]; recovered: false }>): ReturnType<NonNullable<WikiRepository['snapshotWithCards']>>;
+  };
 };
 const paragraph = (value: string, id = 'first'): JSONContent => ({ type: 'paragraph', attrs: { blockId: id }, content: [{ type: 'text', text: value }] });
 const document = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content });
@@ -63,6 +65,18 @@ test('import inserts separate editable blocks after selected text, without overw
   state=EditorState.create({schema});
   assert.deepEqual(insertWikiMarkdown(view, 'Plain text', true, 'other.markdown'),{title:'other'});
 });
+test('citation name updates follow insert, multi-step replacement and deletion, not adjacent typing', () => {
+  const schema = getSchema(wikiEditorExtensions(() => {}));
+  const state = EditorState.create({ schema });
+  const citation = schema.nodes.sourceCite.create({ refId:'id', label:'paper' });
+  const insert = state.tr.insertText('word',1).insert(5,citation);
+  assert.equal(changesCitations(insert),true);
+  const next = state.apply(insert);
+  assert.equal(changesCitations(next.tr.insertText('a',5)),false);
+  assert.equal(changesCitations(next.tr.delete(5,6)),true);
+  assert.equal(changesCitations(next.tr.insertText('x',1).insertText('y',6,7)),true);
+});
+
 test('reading groups only trailing citation nodes and keeps legacy source order, snapshots and document positions', () => {
   const schema = getSchema(wikiEditorExtensions(() => {}));
   const text = (value: string) => ({ type: 'text', text: value });
@@ -146,6 +160,40 @@ test('pasting math keeps literal code and unfinished formulas and defers ordinar
   assert.deepEqual(wikiMarkdownContent('>')?.content?.[0].content, [{ type: 'paragraph', content: [] }]);
   for (const input of ['一般的文本。', '价格 $5 或 $10。', '\\\\(escaped\\\\)', 'unfinished $x']) {
     assert.equal(wikiMarkdownContent(input), undefined, input);
+  }
+});
+
+test('only the browsing list can isolate an unreadable Wiki head, without promoting old content', async t => {
+  const directory = await fs.mkdtemp(join(tmpdir(), 'ai4u-wiki-read-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const repo = createWikiStore({ directory });
+  const create = (title: string) => draft(title, document(paragraph(title)));
+  const a = await repo.save({ expectedRevision: 0, draft: create('Previous') });
+  const b = await repo.save({ expectedRevision: 0, draft: create('Unaffected') });
+  const id = a.page.id;
+  await repo.save({ id, expectedRevision: 1, draft: create('Latest') });
+  const before = await repo.list(), history = await repo.exportHistory();
+  const snapshot = () => repo.snapshotWithCards(async () => ({ cards: [], recovered: false }));
+  assert.deepEqual((await snapshot()).wiki, history);
+  const folder = join(directory, 'pages', id);
+  const versions = (await fs.readdir(folder)).sort();
+  assert.equal(versions.length, 2);
+  for (const [index, file] of versions.entries()) {
+    const path = join(folder, file), bytes = await fs.readFile(path);
+    await fs.writeFile(path, 'damaged');
+    await assert.rejects(repo.exportHistory());
+    await assert.rejects(snapshot());
+    const available = await repo.list({ allowPartial: true });
+    if (index === 0) {
+      assert.deepEqual(available, before);
+    } else {
+      await assert.rejects(repo.list());
+      assert.deepEqual(available, { records: [b], unavailable: [{ id, revision: 2 }] });
+      assert.deepEqual(await repo.revision({ id, revision: 1 }), a.page);
+    }
+    await fs.writeFile(path, bytes);
+    assert.deepEqual(await repo.list({ allowPartial: true }), before);
+    assert.deepEqual(await repo.exportHistory(), history);
   }
 });
 
@@ -374,6 +422,62 @@ test('related material uses exact paper anchors, adjacent text, and the answer v
   assert(relatedWikiMaterials(workspace,[material],2,2).groups.some(g=>g.items.some(i=>i.content==='Further paragraph.')));
   const simple=legacyReaderReferences(workspace,[],[]).find(i=>i.locator?.subAnnotationId==='child')!;
   assert.equal(selectWikiReference(workspace,simple).id,material.id);
+});
+
+test('same-page source names use the bound question, even after a child follow-up is rewritten', () => {
+  const old = {kind:'answer' as const,question:'Original turn?',answer:'Original',hash:contentHash('Original')};
+  const child = {id:'child',quotedText:'word',question:'Child?',answer:'Reply',createdAt:1,updatedAt:1,
+    followUps:[{id:'turn',question:'Changed?',answer:'Changed',answerRevisions:[old],createdAt:1,updatedAt:2}]};
+  const root:Annotation={id:'root',conversationId:'owner',messageId:'page',versionId:'v',quote:'Passage.',
+    anchor:{sourceStart:0},question:'Root?',answer:'Answer',edited:false,createdAt:1,updatedAt:2,color:'#ff0',status:'answered',subAnnotations:[child]};
+  const owner:Conversation={id:'owner',title:'Paper',messages:[],createdAt:1,updatedAt:2,annotations:[root]};
+  const ws:Workspace={schemaVersion:1,activeConversationId:owner.id,conversations:[owner]};
+  const label='Paper.pdf · p. 1';
+  const base={sourceId:'file',label,locator:{annotationId:'root',conversationId:'owner',page:1}};
+  const a={...base,refId:JSON.stringify(['annotation','root'])};
+  const b={...base,refId:JSON.stringify(['follow-up','child','turn','hash']),snapshot:'Root?\nAnswer\n\nOriginal turn?\nOriginal',
+    locator:{...base.locator,subAnnotationId:'child',answerRevisionId:answerRevisionId('answer',old.question,old.answer)}};
+  const before=JSON.stringify([ws,a,b]);
+  assert.equal(citationDisplayNames(ws,[a]).size,0);
+  const names=citationDisplayNames(ws,[a,b]);
+  assert.equal(names.get(a.refId)?.short,label+' · Root?');
+  assert.equal(names.get(b.refId)?.full,label+' · Original turn?');
+  const missing={...b,locator:{...b.locator,answerRevisionId:'unknown'}};
+  assert.equal(citationDisplayNames(ws,[a,missing]).get(b.refId)?.short,label+' · #2');
+  assert.equal(JSON.stringify([ws,a,b]),before);
+});
+
+test('Wiki expands each selected answer revision independently and keeps superseded turn text pinned', () => {
+  const old = { kind:'answer' as const, question:'Root?', answer:'First root', hash:contentHash('First root') };
+  const previous = { kind:'answer' as const, question:'First?', answer:'Unedited turn', hash:contentHash('Unedited turn') };
+  const original = answerRevisionId('answer',old.question,old.answer), latest=answerRevisionId('answer','Root?','Revised root');
+  const turn = (id:string, parentRevisionId:string) => ({id, parentRevisionId, priorTurn:0, question:id+'?', answer:id+' reply', createdAt:2,updatedAt:3});
+  const root:Annotation={id:'note',conversationId:'owner',messageId:'page',versionId:'v',quote:'Passage.',
+    anchor:{sourceStart:0},question:'Root?',answer:'Revised root',edited:true,createdAt:1,updatedAt:2,color:'#ff0',status:'answered',
+    answerRevisions:[old],followUps:[
+      {...turn('first',original),question:'First?',answer:'Edited turn',answerRevisions:[previous]},
+      {...turn('second',original),priorTurn:1,priorRevision:answerRevisionId('answer',previous.question,previous.answer)},
+      turn('other-old',original),turn('latest',latest),turn('other-new',latest),
+      {...turn('removed',original),removed:true},
+    ]};
+  const file={id:'file',name:'Paper.pdf',createdAt:1,size:1,mimeType:'application/pdf',kind:'pdf' as const,
+    pages:[{text:root.quote,pageNumber:1,messageId:root.messageId,versionId:root.versionId}]};
+  const owner:Conversation={id:'owner',title:'Paper',messages:[],createdAt:1,updatedAt:2,annotations:[root],documents:[file]};
+  const ws:Workspace={schemaVersion:1,activeConversationId:owner.id,conversations:[owner]};
+  const item=(turnId:string)=>exchangeMaterial(root,file,{annotationId:root.id,turnId});
+  const a=item('second'), b=item('latest');
+  assert.match(a.content,/Unedited turn/);
+  assert.doesNotMatch(a.content,/Edited turn|Revised root/);
+  const single=relatedWikiMaterials(ws,[a,a]);
+  assert(!JSON.stringify(single.groups).includes('Revised root'));
+  for(const selected of [[a,b],[b,a]]) {
+    const mixed=relatedWikiMaterials(ws,[...selected,...selected]);
+    const group=(name:string)=>mixed.groups.find(g=>g.group===name)!.items;
+    assert.deepEqual(group('origins'),selected);
+    assert.deepEqual(new Set(group('family').map(i=>i.locator?.answerRevisionId)),new Set([original,latest]));
+    assert.deepEqual(new Set(group('turns').map(i=>i.id)),new Set(['first','other-old','other-new'].map(id=>item(id).id)));
+    assert.doesNotMatch(JSON.stringify(wikiRequestReferences(selected)),/other-old reply|other-new reply|removed reply|Edited turn/);
+  }
 });
 
 test('a Wiki trash round-trip preserves revision files, link IDs, backup state and unrelated entries', async t => {

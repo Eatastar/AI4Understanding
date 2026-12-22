@@ -5,6 +5,7 @@ type SessionOptions = {
   save: (workspace: Workspace) => Promise<void>;
   onChange: (workspace: Workspace) => void;
   onStatus: (status: string) => void;
+  checkCapacity?: (workspace: Workspace) => void;
 };
 
 /** Serializes writes and exposes a real, awaitable save barrier to desktop exit. */
@@ -28,7 +29,7 @@ export class WorkspaceSession {
     if (this.committing) throw new Error('正在清理回收站，请稍候。');
     if (!this.value) throw new Error('正在读取本地记录。');
     const next = change(this.value);
-    assertWorkspaceCapacity(next);
+    (this.options.checkCapacity ?? assertWorkspaceCapacity)(next);
     this.value = next;
     this.revision += 1;
     this.options.onChange(next);
@@ -41,7 +42,7 @@ export class WorkspaceSession {
   commit(change: (previous: Workspace) => Workspace, write: (next: Workspace, previous: Workspace) => Promise<void>, pendingStatus = '正在清理回收站…'): Promise<Workspace> {
     return this.commitPrepared(async previous => {
       const next = change(previous);
-      assertWorkspaceCapacity(next);
+      (this.options.checkCapacity ?? assertWorkspaceCapacity)(next);
       await write(next, previous);
       return next;
     }, pendingStatus);
@@ -49,9 +50,12 @@ export class WorkspaceSession {
   async commitPrepared(write: (previous: Workspace) => Promise<Workspace>, pendingStatus: string): Promise<Workspace> {
     if (!this.value || this.committing) throw new Error('本机记录尚未就绪，请稍候。');
     this.committing = true;
+    // Preserve earlier edits independently of this operation. Reuse an in-flight
+    // save, and never replay a destructive commit or write across a failed restore.
+    const ready = this.savedRevision === this.revision ? this.queue.catch(() => {}) : this.flush();
     this.flushing = undefined; // A later flush must also wait for this commit.
     if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
-    const operation = this.queue.catch(() => {}).then(async () => {
+    const operation = ready.then(async () => {
       this.options.onStatus(pendingStatus);
       const next = await write(this.value!);
       this.value = next; this.revision += 1; this.savedRevision = this.revision;

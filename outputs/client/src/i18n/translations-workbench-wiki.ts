@@ -1,4 +1,5 @@
 export const workbenchWiki = String.raw`
+有 {0} 个条目暂时无法读取。引用关系可能不完整，已暂停删除条目。|Entradas no disponibles temporalmente: {0}. Se ha desactivado la eliminación porque podrían faltar referencias.|一時的に読み込めない項目が {0} 件あります。参照が不完全な可能性があるため、削除を無効にしています。|Vorübergehend nicht lesbare Einträge: {0}. Da Verweise fehlen könnten, ist das Löschen deaktiviert.|عدد المداخل التي تعذّر تحميلها مؤقتًا: {0}. عُطّل الحذف لاحتمال وجود مراجع ناقصة.|Entrées temporairement indisponibles : {0}. La suppression est désactivée car des références peuvent manquer.
 工作台|Espacio de trabajo|ワークスペース|Arbeitsbereich|مساحة العمل|Espace de travail
 个人知识库|Base de conocimiento personal|個人ナレッジベース|Persönliche Wissensdatenbank|قاعدة المعرفة الشخصية|Base de connaissances personnelle
 从一个问题开始|Empieza con una pregunta|問いから始める|Mit einer Frage beginnen|ابدأ بسؤال|Commencez par une question

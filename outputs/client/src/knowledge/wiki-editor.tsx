@@ -18,6 +18,7 @@ interface WikiNavigation {
   records: ReadonlyMap<string, WikiRecord>;
   openEntry: (id: string, blockId?: string) => void;
   openCitation: (citation: SourceCitation) => void;
+  citationNames?: ReadonlyMap<string, { short: string; full: string }>;
   hasSource: (citation: SourceCitation) => boolean;
 }
 export const WikiNavigation = createContext<WikiNavigation | null>(null);
@@ -38,9 +39,11 @@ function WikiLinkView({ node }: ReactNodeViewProps<HTMLElement>) {
 function CitationButton({ citation }: { citation: SourceCitation }) {
   const navigation = useContext(WikiNavigation);
   const available = navigation?.hasSource(citation) ?? true;
-  return <button type="button" className="wiki-source-cite" title={citation.label}
-    aria-label={t('打开引用出处 {0}', [citation.label])} onClick={() => navigation?.openCitation(citation)}>
-    <FileText size={12} aria-hidden="true" /><span>{citation.label}</span>{!available && <small>{t('来源暂不可用')}</small>}
+  const name = navigation?.citationNames?.get(citation.refId);
+  const title = name?.full ?? citation.label;
+  return <button type="button" className="wiki-source-cite" title={title}
+    aria-label={t('打开引用出处 {0}', [title])} onClick={() => navigation?.openCitation(citation)}>
+    <FileText size={12} aria-hidden="true" /><span>{name?.short ?? title}</span>{!available && <small>{t('来源暂不可用')}</small>}
   </button>;
 }
 

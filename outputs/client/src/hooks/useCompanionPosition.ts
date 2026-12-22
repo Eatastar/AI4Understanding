@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { readPopupViewport } from '../components/MovableAnnotationPopup';
 import { SUB_ANNOTATION_ANCHORS_CHANGED, subAnnotationSourceRects } from './useSubAnnotationHighlights';
 import {
@@ -18,6 +18,8 @@ interface MarkerGeometry {
 
 export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HTMLElement | null>, popup: RefObject<HTMLDivElement | null>, id: string, reading = false) {
   const [attachment, setAttachment] = useState<CompanionAttachment>();
+  const automatic = useRef(true);
+  const initialOffset = useRef(24);
   const [dragPosition, setDragPosition] = useState<PopupPosition>();
   const [viewport, setViewport] = useState(readPopupViewport);
   const [measuredWidth, setMeasuredWidth] = useState(0);
@@ -55,14 +57,7 @@ export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HT
       const next = readMarker();
       setMarker(previous => previous?.center === next?.center && previous?.visibleTop === next?.visibleTop && previous?.visibleBottom === next?.visibleBottom ? previous : next);
     };
-    if (!attachment) {
-      const start = { ...parent, height: card.offsetHeight };
-      const anchor = readMarker();
-      const existing = Array.from(element.closest('.annotation-windows-layer')?.querySelectorAll<HTMLElement>('.annotation-popup') ?? [])
-        .filter(window => window !== element).map(window => window.getBoundingClientRect());
-      const preferred = { left: start.left + start.width + COMPANION_GAP, top: start.top + (anchor?.center ?? 48) - 23 };
-      setAttachment(findCompanionOpening(start, { width: element.offsetWidth, height: element.offsetHeight }, preferred, readPopupViewport(), existing));
-    }
+    initialOffset.current = (readMarker()?.center ?? 48) - 23;
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
     const resize = new ResizeObserver(schedule);
     resize.observe(card);
@@ -83,10 +78,29 @@ export function useCompanionPosition(parent: PopupRect, parentCard: RefObject<HT
     // measure its size and the marker's position inside that card.
   }, [parentCard, popup, id]);
 
+  // The document anchor may resolve after both windows mount. Recheck the
+  // available space on geometry changes, never on scroll or after a manual move.
+  useLayoutEffect(() => {
+    const card = parentCard.current, element = popup.current;
+    if (!automatic.current || !card || !element) return;
+    const start = { ...parent, height: card.offsetHeight };
+    const child = { width: element.offsetWidth, height: element.offsetHeight };
+    if (attachment) {
+      const placed = placeCompanion(start, child, attachment, viewport);
+      if (placed.left + child.width <= start.left || start.left + start.width <= placed.left ||
+          placed.top + child.height <= start.top || start.top + start.height <= placed.top) return;
+    }
+    const others = Array.from(element.closest('.annotation-windows-layer')?.querySelectorAll<HTMLElement>('.annotation-popup') ?? [])
+      .filter(other => other !== element && !other.contains(card)).map(other => other.getBoundingClientRect());
+    const preferred = { left: start.left + start.width + COMPANION_GAP, top: start.top + initialOffset.current };
+    setAttachment(findCompanionOpening(start, child, preferred, viewport, [start, ...others]));
+  }, [parentCard, popup, id, parent.left, parent.top, parent.width, parent.height, measuredWidth, measuredHeight, viewport]);
+
   const side = dragPosition ? 'free' : attachment?.side ?? 'right';
   const position = dragPosition ?? placeCompanion(parent, size, attachment ?? { side: 'right', offset: 24 }, viewport);
   const arrowTop = companionArrowTop(parent, { ...position, ...size }, side, marker);
   const move = (next: PopupPosition, stage: 'drag' | 'release' | 'keyboard', resizedTo?: PopupSize) => {
+    automatic.current = false;
     if (stage === 'drag') { setDragPosition(next); return; }
     // Store manual coordinates relative to the direct parent too. The entire
     // branch can therefore move together even after a card was repositioned.

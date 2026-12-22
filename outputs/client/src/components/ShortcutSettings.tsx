@@ -1,3 +1,4 @@
+import { PasteShortcuts } from './PasteReading';
 import { useEffect, useId, useRef, useState } from 'react';
 import { confirmShortcut } from '../hooks/confirmation-shortcut';
 import { X } from 'lucide-react';
@@ -35,6 +36,7 @@ export function ShortcutSettings({ value, onSave, onClose }: { value: Translatio
       onSave(draft);
       onClose();
     }}>
+      <PasteShortcuts />
       <ShortcutField label={t('翻译快捷键')} value={draft.shortcut} onChange={shortcut => setDraft(previous => ({ ...previous, shortcut }))} onError={setError} />
       <p className="field-help">{t('选中文字后按快捷键翻译。')}</p>
       <ShortcutField label={t('截图批注快捷键')} value={draft.figureShortcut} onChange={figureShortcut => setDraft(previous => ({ ...previous, figureShortcut }))} onError={setError} />

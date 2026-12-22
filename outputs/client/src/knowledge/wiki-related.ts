@@ -85,13 +85,29 @@ export function relatedWikiMaterials(workspace:Workspace, origins:readonly Refer
         groups[group].set(item.id,item);
       } catch { /* Missing historical bindings cannot supply a verified candidate. */ }
     };
+    // One source can bring many turns from the same answer. Preserve the
+    // existing exact parent match and never share a branch across versions.
+    const branches=new Map<Annotation|SubAnnotation, {turns:ReturnType<typeof bindFollowUps>; expanded:Set<string>}>();
+    const branchOf=(node:Annotation|SubAnnotation)=>{
+      let branch=branches.get(node);
+      if (!branch) {
+        branch={turns:bindFollowUps(node),expanded:new Set()};
+        branches.set(node,branch);
+      }
+      return branch;
+    };
     const addTurns=(root:Annotation,node:Annotation|SubAnnotation,bound?:Bound)=>{
-      const boundTurns=bindFollowUps(node);
+      const {turns:boundTurns,expanded}=branchOf(node);
+      if (!boundTurns.length) return;
+      const question=bound?.question ?? node.question, answer=bound?.answer ?? node.answer;
+      const key=JSON.stringify([question,answer]);
+      if (expanded.has(key)) return;
+      expanded.add(key);
       for (const turn of boundTurns) {
         if (!turn.answer || turn.removed) continue;
         let initial;
         try { initial=followUpContext(node,turn,boundTurns).initial; } catch { continue; }
-        if (initial.question===(bound?.question ?? node.question) && initial.answer===(bound?.answer ?? node.answer)) addNode('turns',root,node,turn.id);
+        if (initial.question===question && initial.answer===answer) addNode('turns',root,node,turn.id);
       }
     };
     for (const origin of source.origins) {
@@ -116,7 +132,7 @@ export function relatedWikiMaterials(workspace:Workspace, origins:readonly Refer
       const children=root.subAnnotations ?? [];
       const child=children.find(n=>n.id===loc.subAnnotationId);
       const node=child ?? root, turnId=turnOf(origin);
-      const turns=bindFollowUps(node), turn=turns.find(t=>t.id===turnId);
+      const {turns}=branchOf(node), turn=turns.find(t=>t.id===turnId);
       let base:Bound|undefined;
       if (turn) {
         try {
@@ -132,7 +148,8 @@ export function relatedWikiMaterials(workspace:Workspace, origins:readonly Refer
         addNode('family',root,parent,boundTurn?.id,bound);
         if (boundTurn) {
           try {
-            const {initial}=followUpContext(parent,bindFollowUps(parent).find(t=>t.id===boundTurn.id)!);
+            const {turns:parentTurns}=branchOf(parent);
+            const {initial}=followUpContext(parent,parentTurns.find(t=>t.id===boundTurn.id)!,parentTurns);
             if (initial.answer) {
               const initialVersion={...initial,kind:'answer'};
               addNode('family',root,parent,undefined,initialVersion);

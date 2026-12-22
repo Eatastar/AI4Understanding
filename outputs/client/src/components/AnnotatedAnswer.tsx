@@ -1,3 +1,4 @@
+import { bindPastePage, pasteSelector, watchPasteSelection } from '../adapters/paste-ranges';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -132,6 +133,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   useLayoutEffect(() => {
     const element = proseRef.current;
     if (!element || !isComplete) return;
+    const unbind = element.classList.contains('paste-rendered') ? bindPastePage(element,version.content) : undefined;
     const color = (id: string) => surfaceState.current.groups.get(id)?.[0].color || COLORS[0];
     const colors = (id: string) => surfaceState.current.groups.get(id)?.map(slot => slot.color || COLORS[0]) ?? [];
     const count = (id: string) => surfaceState.current.groups.get(id)?.length ?? 0;
@@ -152,7 +154,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
       anchors?.changed(sourceKey);
     });
     observer.observe(element);
-    return () => { observer.disconnect(); annotator.destroy(); annotatorRef.current = null; };
+    return () => { observer.disconnect(); unbind?.(); annotator.destroy(); annotatorRef.current = null; };
   }, [version.id, isComplete, version.content, contentReadyKey, anchors, sourceKey]);
 
   useLayoutEffect(() => {
@@ -292,11 +294,30 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
   const selectionFromRange = (range: Range): SelectionDraft | null => {
     const element = proseRef.current;
     if (!element || !isComplete || !element.contains(range.startContainer) || !element.contains(range.endContainer) || !range.toString().trim()) return null;
-    const revived = element.ownerDocument === document ? rangeToSelector(range, element) : ebookRangeSelector(range, element);
+    const revived = element.classList.contains('paste-rendered') ? pasteSelector(element,range)
+      : element.ownerDocument === document ? rangeToSelector(range, element) : ebookRangeSelector(range, element);
+    if (!revived) return null;
     const quote = !plainText && content == null ? chatRangeQuote(range, revived.quote) : revived.quote;
     return { quote, selector: { start: revived.start, end: revived.end, quote: revived.quote },
       rect: annotationViewportRect(range.getBoundingClientRect(), element.ownerDocument), range: range.cloneRange() };
   };
+
+  const showSelection = (range: Range) => {
+    const previous = selectionDraft?.range;
+    if (previous && !range.compareBoundaryPoints(Range.START_TO_START, previous)
+      && !range.compareBoundaryPoints(Range.END_TO_END, previous)) return;
+    const draft = selectionFromRange(range);
+    if (draft) {
+      setAnnotationChoice(null);
+      setSelectionDraft(draft);
+    }
+  };
+  const finishPasteSelection = useEffectEvent(showSelection);
+  useLayoutEffect(() => {
+    const element = proseRef.current;
+    if (!isComplete || !element?.closest('.paste-page')) return;
+    return watchPasteSelection(element, range => finishPasteSelection(range));
+  }, [version.id, contentReadyKey, isComplete]);
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!isComplete || event.button !== 0) return;
@@ -304,10 +325,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     const selection = proseRef.current?.ownerDocument.getSelection();
     if (!element || !selection) return;
     if (!selection.isCollapsed && selection.rangeCount) {
-      const draft = selectionFromRange(selection.getRangeAt(0));
-      if (!draft) return;
-      setAnnotationChoice(null);
-      setSelectionDraft(draft);
+      showSelection(selection.getRangeAt(0));
       return;
     }
     setSelectionDraft(null);
@@ -340,7 +358,7 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
 
   function selectionOffset(draft: SelectionDraft) {
     const root = proseRef.current;
-    if (!root || !plainText && content == null) return draft.selector.start;
+    if (!root || root.closest('.paste-page') || !plainText && content == null) return draft.selector.start;
     const walker=root.ownerDocument.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement?.closest('.not-annotatable')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
     const parts:string[]=[];let n:Node|null;
     while ((n=walker.nextNode())) parts.push(n.textContent??'');
@@ -493,11 +511,20 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
     buttons[index]?.focus({ preventScroll: true });
   };
 
+  // A pasted document can show its source without rebuilding all the KaTeX
+  // nodes on return. Only the visible sibling owns the annotator and ranges.
+  const showSource = plainText && content != null;
+  const surface = {
+    ref: proseRef, 'data-testid': 'annotated-answer', 'data-version-id': version.id,
+    className: `annotation-answer${isComplete ? ' annotation-answer-ready' : ''}${contentClassName ? ` ${contentClassName}` : ''}`,
+    onPointerUp: handlePointerUp, onContextMenu: handleContextMenu,
+  };
   return (
     <>
-      <div ref={proseRef} className={`annotation-answer${isComplete ? ' annotation-answer-ready' : ''}${contentClassName ? ` ${contentClassName}` : ''}`} onPointerUp={handlePointerUp} onContextMenu={handleContextMenu} data-testid="annotated-answer" data-version-id={version.id}>
+      <div {...(showSource ? { className: 'paste-suspended', inert: true, 'aria-hidden': true } : surface)}>
         {content ?? (plainText ? <div className="annotation-plain-text">{version.content}</div> : <MathMarkdown streaming={version.status === 'streaming'}>{version.content}</MathMarkdown>)}
       </div>
+      {showSource && <div {...surface}><div className="annotation-plain-text">{version.content}</div></div>}
       {unlocatedAnnotations.length > 0 && <details className="annotation-footnote" data-testid="unlocated-annotations">
         <summary>{t("有")}{unlocatedAnnotations.length}{t("条批注暂未定位原文")}</summary>
         <p>{t("排版更新后，部分原文位置可能变化。批注已保留，可在这里打开。")}</p>
@@ -593,8 +620,8 @@ export function AnnotatedAnswer({ conversationId, messageId, version, annotation
               title={t(isAnnotationGenerating(menuAnnotation) ? '请等回答完成后再删除' : '删除这条批注，可撤销')}
               onClick={() => { closeMenu(); onDelete(menuAnnotation.id); }}><Trash2 size={15} /><span>{t('删除批注')}</span></button>
           </> : menuAnnotations.length === 0 && !answerMenu.selection ? <button type="button" role="menuitem"
-            onClick={() => void copyText(plainText || content != null ? proseRef.current?.innerText || version.content : version.content)}
-          ><Copy size={15} /><span>{t("复制回答")}</span></button> : null}
+            onClick={() => void copyText(contentClassName === 'paste-rendered' || plainText || content == null ? version.content : proseRef.current?.innerText || version.content)}
+          ><Copy size={15} /><span>{t(contentClassName === 'paste-rendered' || plainText ? "复制原文" : "复制回答")}</span></button> : null}
           <div className="annotation-menu-footnote">{t("粘贴请在输入框内右键操作")}</div>
         </div>, document.body,
       )}

@@ -56,6 +56,53 @@ test('each app version gets a protected checkpoint only after complete, verified
   assert.equal(await createBackupStore({ directory, version: '0.1.34' }).upgradeNeeded(), true);
 }));
 
+test('embedded reuse checks the bytes and the stored asset, and falls back to bounded chunks', () => fixture(async directory => {
+  const input = data(), store = createBackupStore({ directory });
+  const file = input.files.at(-1)!, bytes = input.bytes.at(-1)!;
+  input.workspace.conversations[0].documents = input.workspace.conversations[0].documents!.slice(-1);
+  await saveDocumentBytes(file.documentId, bytes);
+  let chunks = 0, hits = 0, lastHash = '';
+  const bridge = {
+    wiki: { exportHistory: async () => [] }, knowledge: { list: async () => ({ cards: [] }) },
+    backups: { ...store,
+      async append(part: { bytes: Uint8Array }) {
+        assert.ok(part.bytes.length <= BACKUP_CHUNK_BYTES);
+        chunks++;
+        return store.append(part);
+      },
+      async reuse(part: { hash: string }) {
+        lastHash = part.hash;
+        const ok = await store.reuse(part);
+        if (ok) hits++;
+        return ok;
+      },
+    },
+  } as unknown as DesktopBridge;
+  async function checkpoint(expectedChunks: number, expectedHits: number) {
+    chunks = hits = 0;
+    const point = await writeLocalCheckpoint(input.workspace, {}, bridge);
+    assert.deepEqual([chunks, hits], [expectedChunks, expectedHits]);
+    const raw = await store.read(point.id);
+    assert.deepEqual(new Uint8Array(Buffer.from(JSON.parse(raw).documentFiles[0].data, 'base64')), bytes);
+    return { id: point.id, raw };
+  }
+  const first = await checkpoint(2, 0);
+  await checkpoint(0, 1);
+  await fs.writeFile(join(directory, 'Attachments', lastHash + '.bin'), new Uint8Array(bytes.length));
+  await checkpoint(2, 0);
+  bytes[bytes.length - 1] ^= 1;
+  await saveDocumentBytes(file.documentId, bytes);
+  await checkpoint(2, 0);
+  await checkpoint(0, 1);
+  assert.equal(await store.read(first.id), first.raw);
+  const before = await store.list();
+  bridge.backups.reuse = async () => { throw Error('bridge disconnected'); };
+  await assert.rejects(writeLocalCheckpoint(input.workspace, {}, bridge), /bridge disconnected/);
+  assert.deepEqual(await store.list(), before);
+  delete bridge.backups.reuse;
+  await checkpoint(2, 0);
+}));
+
 test('renderer checkpoints use bounded raw IPC and Blob exports preserve the exact legacy JSON', () => fixture(async directory => {
   const input = data(), store = createBackupStore({ directory });
   for (let i = 0; i < input.files.length; i++) await saveDocumentBytes(input.files[i].documentId, input.bytes[i]);

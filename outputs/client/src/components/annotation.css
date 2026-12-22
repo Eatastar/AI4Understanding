@@ -66,10 +66,6 @@
 .annotation-resize-handle.resize-se { bottom: 1px; right: 1px; cursor: nwse-resize; border-right: 2px solid var(--ls-border-strong); border-bottom: 2px solid var(--ls-border-strong); border-radius: 0 0 7px; }
 .annotation-resize-handle.resize-sw { bottom: -2px; left: -2px; cursor: nesw-resize; }
 .annotation-resize-handle:focus-visible { outline: 2px solid var(--ls-focus); outline-offset: 2px; }
-body:has(.annotation-popup-resizing.resize-e),body:has(.annotation-popup-resizing.resize-e) *,body:has(.annotation-popup-resizing.resize-w),body:has(.annotation-popup-resizing.resize-w) * { cursor: ew-resize !important; }
-body:has(.annotation-popup-resizing.resize-n),body:has(.annotation-popup-resizing.resize-n) *,body:has(.annotation-popup-resizing.resize-s),body:has(.annotation-popup-resizing.resize-s) * { cursor: ns-resize !important; }
-body:has(.annotation-popup-resizing.resize-nw),body:has(.annotation-popup-resizing.resize-nw) *,body:has(.annotation-popup-resizing.resize-se),body:has(.annotation-popup-resizing.resize-se) * { cursor: nwse-resize !important; }
-body:has(.annotation-popup-resizing.resize-ne),body:has(.annotation-popup-resizing.resize-ne) *,body:has(.annotation-popup-resizing.resize-sw),body:has(.annotation-popup-resizing.resize-sw) * { cursor: nesw-resize !important; }
 .annotation-choice-popup { position: fixed; z-index: 108; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--ls-border); border-radius: 12px; background: var(--ls-panel); color: var(--ls-ink); box-shadow: 0 9px 32px #62471626; font-family: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif; animation: annotation-rise .13s ease-out; }
 .annotation-choice-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; padding: 8px 9px 7px 14px; border-bottom: 1px solid var(--ls-border); }
 .annotation-choice-header strong { font-size: 11px; font-weight: 550; color: var(--ls-text); }
@@ -91,9 +87,8 @@ body:has(.annotation-popup-resizing.resize-ne),body:has(.annotation-popup-resizi
 .annotation-card button:focus-visible, .annotation-selection-button:focus-visible { outline: 2px solid var(--ls-focus); outline-offset: 3px; }
 .annotation-card-header { position: relative; min-height: 52px; padding-inline: 16px 13px; border-bottom: 1px solid var(--ui-line); background: var(--ui-soft); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; cursor: grab; touch-action: none; user-select: none; }
 .annotation-card-header:focus-visible { outline: 2px solid var(--ls-focus); outline-offset: -4px; }
+/* The popup or resize handle captures the pointer. Keep its cursor local. */
 .annotation-popup-dragging, .annotation-popup-dragging .annotation-card-header { cursor: grabbing; }
-/* Pointer capture can cross text and controls while moving a card. */
-body:has(.annotation-popup-dragging), body:has(.annotation-popup-dragging) * { cursor: grabbing !important; }
 .annotation-drag-icon { color: var(--ls-muted); flex-shrink: 0; }
 .annotation-card-heading { display: flex; flex: none; align-items: center; gap: 6px; }
 .annotation-card-header-actions { display: flex; align-items: center; gap: 3px; min-width: 0; }
@@ -232,7 +227,7 @@ body:has(.annotation-popup-dragging), body:has(.annotation-popup-dragging) * { c
 .highlight-color-picker { flex: none; }
 .highlight-color-trigger { display: grid; place-items: center; width: 25px; height: 25px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
 .highlight-color-trigger:is(:hover, [aria-expanded="true"]) { background: var(--ls-hover); }
-.highlight-color-popover { position: absolute; z-index: 1; inset-block-start: calc(100% - 3px); inset-inline-start: 12px; width: min(260px, calc(100% - 24px)); max-height: min(220px, max(50px, calc(100dvh - var(--annotation-top, 0px) - 65px))); overflow: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid var(--ls-border); border-radius: 10px; background: var(--ls-panel); box-shadow: 0 6px 24px rgb(35 28 15 / 18%); color: var(--ls-ink); font-size: 12px; user-select: text; cursor: auto; }
+.highlight-color-popover { position: absolute; z-index: 1; inset-block-start: calc(100% - 3px); inset-inline-start: 12px; width: min(260px, calc(100% - 24px)); overflow: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid var(--ls-border); border-radius: 10px; background: var(--ls-panel); box-shadow: 0 6px 24px rgb(35 28 15 / 18%); color: var(--ls-ink); font-size: 12px; user-select: text; cursor: auto; }
 .highlight-color-options { display: flex; flex-wrap: wrap; gap: 9px; }
 .highlight-color-options button { width: 24px; height: 24px; padding: 0; border: 1px solid color-mix(in srgb, var(--ls-ink) 25%, transparent); border-radius: 50%; }
 .highlight-color-options button[aria-pressed="true"] { border-color: var(--ls-accent); box-shadow: inset 0 0 0 2px var(--ls-panel); }

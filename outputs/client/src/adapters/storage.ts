@@ -1,13 +1,13 @@
 import { prepareKnowledge, type KnowledgeBackup } from './knowledge-backup';
-import { captureReadingPositions, decodeReadingPositions, restoreReadingPositions, type ReadingBookmark } from './backup-reading';
+import { captureReadingPositions, decodeReadingPositions, includeLinkedOriginals, restoreReadingPositions, type ReadingBookmark } from './backup-reading';
 import { desktop, type DesktopBridge, type DocumentRead } from './desktop';
 import { fileContentHash } from '../domain/local-library';
 import { isEbookKind } from '../domain/types';
 import { assertEbookSignature } from '../domain/ebook';
 import Dexie, { type EntityTable } from 'dexie';
-import type { Workspace } from '../domain/types';
+import type { DocumentAttachment, Workspace } from '../domain/types';
 import { compactRequestCaches, validateImport, mergeImportedWorkspace } from '../domain/workspace';
-import { assertWorkspaceCapacity } from '../domain/capacity';
+import { assertWorkspaceCapacity, BackupCapacityError, binaryBackupBytes, WORKSPACE_LIMITS } from '../domain/capacity';
 import { PendingKnowledgeRestore, pendingKnowledgeId, WorkspaceRecordStore } from './record-store';
 import type { SavedMetadata, SavedDocument } from './record-store';
 import { unpackWorkspace, WorkspaceCodec } from '../domain/workspace-codec';
@@ -20,6 +20,52 @@ database.version(1).stores({ workspaces: 'id' });
 database.version(2).stores({ workspaces: 'id', documents: 'id' });
 const records = new WorkspaceRecordStore(database);
 const backupCodec = new WorkspaceCodec();
+
+// Never put the link, its path or the device preference into a portable document.
+// A later preference change must not prevent editing an already admitted library.
+const localReferences = new WeakSet<DocumentAttachment>();
+export const checkLocalCapacity = (workspace: Workspace) => assertWorkspaceCapacity(workspace, localReferences);
+
+/** The synchronous editor must know about links before a later edit crosses
+ * the full-file limit. Only remember a validated storage row, never an ID from
+ * workspace JSON. No token or file bytes are retained. */
+function verifiedLink(doc: DocumentAttachment, file?: SavedDocument) {
+  if (file?.link && doc.size > 0 && file.link.size === doc.size && /^[a-f0-9]{64}$/.test(file.link.hash)) {
+    return file.link;
+  }
+}
+
+// This is an optional capacity hint, never a prerequisite for opening a book.
+// A failed lookup keeps the conservative binary estimate. Read one row at a
+// time, including for libraries that still contain embedded files.
+export async function rememberLocalReferences(workspace: Workspace) {
+  for (const conversation of workspace.conversations) for (const doc of conversation.documents ?? []) {
+    if (localReferences.has(doc)) continue;
+    const row = await savedDocument(doc.id).catch(() => undefined);
+    if (verifiedLink(doc, row)) localReferences.add(doc);
+  }
+}
+
+async function checkFileCapacity(workspace: Workspace, writes: SavedDocument[], restoring = false) {
+  const supplied = new Map(writes.map(file => [file.id, file]));
+  const docs = workspace.conversations.flatMap(c => c.documents ?? []);
+  const refs = new WeakSet<DocumentAttachment>();
+  const include = includeLinkedOriginals();
+  const confirmed: DocumentAttachment[] = [];
+  for (const doc of docs) {
+    const link = verifiedLink(doc, supplied.get(doc.id));
+    if (link && (restoring || !include || !link.token)) { refs.add(doc); confirmed.push(doc); }
+  }
+  try { assertWorkspaceCapacity(workspace, refs); return confirmed; }
+  catch (error) { if (!(error instanceof BackupCapacityError)) throw error; }
+  // A mixed import or a new large file may need earlier attachments too.
+  for (const doc of docs) if (!supplied.has(doc.id)) {
+    const link = verifiedLink(doc, await savedDocument(doc.id));
+    if (link && (!include || !link.token)) { refs.add(doc); confirmed.push(doc); }
+  }
+  assertWorkspaceCapacity(workspace, refs);
+  return confirmed;
+}
 
 export async function saveDocumentBytes(id: string, bytes: Uint8Array): Promise<void> {
   if (!id || bytes.byteLength > MAX_PDF_BYTES) throw new Error('附件大小不得超过 150 MB。');
@@ -73,7 +119,16 @@ export async function reconnectDocument(id: string, file: File) {
 
 export async function loadWorkspace(beforeMigration?: (workspace: Workspace) => Promise<void>, beforeOpen?: (workspace: Workspace) => Promise<void>): Promise<Workspace> {
   await finishPendingKnowledge();
-  return records.load(beforeMigration, beforeOpen);
+  const workspace = await records.load(beforeMigration, beforeOpen);
+  if (workspace.conversations.some(c => c.documents?.length)) {
+    let inspect = !includeLinkedOriginals();
+    if (!inspect) {
+      try { assertWorkspaceCapacity(workspace); }
+      catch (error) { inspect = error instanceof BackupCapacityError; }
+    }
+    if (inspect) await rememberLocalReferences(workspace);
+  }
+  return workspace;
 }
 
 export async function saveWorkspace(workspace: Workspace, options: { trusted?: boolean } = {}): Promise<void> {
@@ -85,9 +140,13 @@ export const getStorageWriteMetrics = () => records.metrics;
 
 /** Metadata removal and removal of its unreferenced binary files succeed together. */
 export async function saveWorkspaceAndPruneFiles(next: Workspace, previous: Workspace, documentWrites?: SavedDocument[]): Promise<void> {
+  let links: DocumentAttachment[] = [];
+  if (documentWrites?.length) links = await checkFileCapacity(next, documentWrites);
+  else checkLocalCapacity(next);
   const kept = new Set(next.conversations.flatMap(c => (c.documents || []).map(d => d.id)));
   const removed = previous.conversations.flatMap(c => (c.documents || []).map(d => d.id)).filter(id => !kept.has(id));
   await records.write(next, { checkRevision: true, documentDeletes: removed, documentWrites });
+  for (const doc of links) localReferences.add(doc);
 }
 
 export function exportWorkspace(workspace: Workspace, options: ExportOptions = {}): string {
@@ -132,8 +191,8 @@ async function* workspaceFileParts(workspace: Workspace, options: ExportOptions)
     ...(positions.length ? { readingPositions: positions } : {}) };
   const text = JSON.stringify(metadata);
   const metadataSize = new TextEncoder().encode(text).byteLength;
-  const binarySize = clean.conversations.flatMap(c => c.documents || []).reduce((sum, document) => sum + Math.ceil(document.size / 3) * 4 + new TextEncoder().encode(JSON.stringify(document.id)).byteLength + 64, 0);
-  if (metadataSize + binarySize + 64 > 350_000_000) throw new Error('完整备份超过 350 MB。请分别备份较小范围的对话，附件原文件仍保存在本机。');
+  const binarySize = clean.conversations.flatMap(c => c.documents || []).reduce((sum, document) => sum + binaryBackupBytes(document), 0);
+  if (metadataSize + binarySize + 64 > WORKSPACE_LIMITS.backupBytes) throw new Error('完整备份超过 350 MB。请分别备份较小范围的对话，附件原文件仍保存在本机。');
   const documents = clean.conversations.flatMap(item => item.documents || []);
   yield documents.length ? text.slice(0, -1) + ',"documentFiles":[' : text;
   let index = 0;
@@ -234,13 +293,15 @@ export async function importWorkspaceWithFiles(text: unknown, current: Workspace
   const { imported, decoded, knowledge, positions } = await decodeWorkspaceWithFiles(text);
   const remapped = new Map<string, string>();
   const merged = mergeImportedWorkspace(current, imported, (oldId, newId) => remapped.set(oldId, newId), knowledge !== undefined);
-  assertWorkspaceCapacity(merged);
+  const documentWrites = decoded.map(file => ({ ...file, id: remapped.get(file.id)! }));
+  const links = await checkFileCapacity(merged, documentWrites, true);
   const pending = pendingEntry(await prepareKnowledge(knowledge, remapped), positions.map(row => ({ ...row, documentId: remapped.get(row.documentId)! })));
   await records.write(merged, {
     checkRevision: true, pendingKnowledge: pending,
-    documentWrites: decoded.map(file => ({ ...file, id: remapped.get(file.id)! })),
+    documentWrites,
   });
   if (pending) await finishPendingKnowledge();
+  for (const doc of links) localReferences.add(doc);
   return merged;
 }
 
@@ -248,9 +309,10 @@ export async function importWorkspaceWithFiles(text: unknown, current: Workspace
  * The previous record is archived locally; unrelated attachments are never erased. */
 export async function restoreWorkspaceWithFiles(text: unknown): Promise<Workspace> {
   const { imported, decoded, knowledge, positions } = await decodeWorkspaceWithFiles(text);
-  assertWorkspaceCapacity(imported);
+  const links = await checkFileCapacity(imported, decoded, true);
   const pending = pendingEntry(await prepareKnowledge(knowledge), positions);
   await records.write(imported, { replace: true, archive: 'recovery', pendingKnowledge: pending, documentWrites: decoded });
   if (pending) await finishPendingKnowledge();
+  for (const doc of links) localReferences.add(doc);
   return imported;
 }

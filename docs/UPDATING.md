@@ -1,12 +1,12 @@
 # 升级并删除旧版：一步一步操作 / Update and remove the old app
 
-**升级 Rust 试用版至 0.2.21**　先备份并退出旧版。在原电脑、原系统账户下升级 0.2.x 时，无需重复导入资料或重新配置模型。Windows 用户请将 ZIP 全部解压到新文件夹，双击 `AI4U-Native.exe`。macOS 和 Ubuntu 用户请按下方对应平台的步骤更新。核对阅读资料和模型连接后再清理旧程序。
+**升级 Rust 试用版至 0.2.22**　先备份并退出旧版。在原电脑、原系统账户下升级 0.2.x 时，无需重复导入资料或重新配置模型。Windows 用户请将 ZIP 全部解压到新文件夹，双击 `AI4U-Native.exe`。macOS 和 Ubuntu 用户请按下方对应平台的步骤更新。核对阅读资料和模型连接后再清理旧程序。
 
-**Updating the Rust preview to 0.2.21**　Back up your work and quit the old app. If you’re updating from 0.2.x on the same computer and user account, your library and saved model connections carry over. On Windows, extract the entire ZIP into a new folder and double-click `AI4U-Native.exe`. For macOS and Ubuntu, follow the platform instructions below. Check your library and connections before removing the old app.
+**Updating the Rust preview to 0.2.22**　Back up your work and quit the old app. If you’re updating from 0.2.x on the same computer and user account, your library and saved model connections carry over. On Windows, extract the entire ZIP into a new folder and double-click `AI4U-Native.exe`. For macOS and Ubuntu, follow the platform instructions below. Check your library and connections before removing the old app.
 
-**Ubuntu 24.04 和 26.04 LTS**　两个版本按处理器架构共用安装包。用系统更新安装最新的 WebKitGTK，再通过「应用中心」或在下载目录运行 `sudo apt install ./AI4Understanding-0.2.21-Linux-x64.deb`。ARM64 设备请用文件名以 `-arm64.deb` 结尾的包。安装时会为阅读器配置专用的 AppArmor 规则，让 WebKit 能创建沙箱。请从应用菜单启动，保留系统安全设置。
+**Ubuntu 24.04 和 26.04 LTS**　两个版本按处理器架构共用安装包。用系统更新安装最新的 WebKitGTK，再通过「应用中心」或在下载目录运行 `sudo apt install ./AI4Understanding-0.2.22-Linux-x64.deb`。ARM64 设备请用文件名以 `-arm64.deb` 结尾的包。安装时会为阅读器配置专用的 AppArmor 规则，让 WebKit 能创建沙箱。请从应用菜单启动，保留系统安全设置。
 
-**Ubuntu 24.04 and 26.04 LTS**　Both releases use the same package for each processor architecture. Install system updates for WebKitGTK, then open the DEB in App Center or run `sudo apt install ./AI4Understanding-0.2.21-Linux-x64.deb` from your download folder. On ARM64, use the file ending in `-arm64.deb`. The installer sets up an app-specific AppArmor profile so WebKit can create its sandbox. Launch the reader from the applications menu and keep system protections enabled.
+**Ubuntu 24.04 and 26.04 LTS**　Both releases use the same package for each processor architecture. Install system updates for WebKitGTK, then open the DEB in App Center or run `sudo apt install ./AI4Understanding-0.2.22-Linux-x64.deb` from your download folder. On ARM64, use the file ending in `-arm64.deb`. The installer sets up an app-specific AppArmor profile so WebKit can create its sandbox. Launch the reader from the applications menu and keep system protections enabled.
 
 ## 从旧版迁移 / Migrating from earlier versions
 

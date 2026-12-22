@@ -72,7 +72,7 @@ export class WorkspaceRecordStore {
       const fingerprint = contentHash(JSON.stringify(saved.current.workspace));
       if (beforeMigration) {
         try { await beforeMigration(clean); }
-        catch { throw new Error('升级前备份未完成，原记录尚未更改。请先用旧版导出完整备份，再重新打开新版。'); }
+        catch (cause) { throw new Error('升级前备份未完成，原记录尚未更改。请先用旧版导出完整备份，再重新打开新版。', { cause }); }
       }
       const compact = compactRequestCaches(clean);
       await this.write(compact, { archive: 'migration', legacyFingerprint: fingerprint });
@@ -99,8 +99,9 @@ export class WorkspaceRecordStore {
       const forceRows = options.replace || options.archive === 'migration';
       const cached = !forceRows && actualRevision !== undefined && actualRevision === expectedRevision && expectedPlan;
       const oldRows = cached ? undefined : await this.database.workspaces.where('id').startsWith(RECORD_PREFIX).toArray();
-      const oldJson = cached ? new Map([...cached.groups].map(([id, group]) => [id, group.fingerprint]))
-        : new Map((oldRows || []).map(row => [row.id, forceRows ? '' : contentHash(JSON.stringify(row))]));
+      // The revision check makes the last committed plan safe to read directly.
+      const previous = cached ? cached.groups
+        : new Map((oldRows || []).map(row => [row.id, { fingerprint: forceRows ? '' : contentHash(JSON.stringify(row)) }]));
       if (options.archive && current) {
         const archiveRows = isHeader(current.workspace) ? oldRows || await this.database.workspaces.where('id').startsWith(RECORD_PREFIX).toArray() : undefined;
         await this.database.workspaces.put({ id: `${options.archive}-archive-${Date.now()}-${crypto.randomUUID()}`, workspace: current.workspace, ...(archiveRows ? { records: archiveRows } : {}) });
@@ -108,8 +109,11 @@ export class WorkspaceRecordStore {
         names.sort((a, b) => String(b).localeCompare(String(a)));
         await this.database.workspaces.bulkDelete(names.slice(options.archive === 'migration' ? 2 : 3));
       }
-      const changed = packed.rows.filter(row => forceRows || oldJson.get(row.id) !== packed.groups.get(row.id)!.fingerprint);
-      const removed = [...oldJson.keys()].filter(id => !packed.groups.has(id));
+      const changed: WorkspaceRecord[] = [], removed: string[] = [];
+      for (const [id, group] of packed.groups) {
+        if (forceRows || previous.get(id)?.fingerprint !== group.fingerprint) changed.push(group.row);
+      }
+      for (const id of previous.keys()) if (!packed.groups.has(id)) removed.push(id);
       if (changed.length) await this.database.workspaces.bulkPut(changed);
       if (removed.length) await this.database.workspaces.bulkDelete(removed);
       for (const file of options.documentWrites || []) await this.database.documents.put(file.link

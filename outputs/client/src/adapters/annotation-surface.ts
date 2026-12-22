@@ -1,6 +1,7 @@
 import type { TextAnnotation, TextSelector } from '@recogito/text-annotator';
 import { overlappingAnnotationRanges } from './annotation-overlap';
 import { reviveQuoteSelector } from './anchors';
+import { pasteLeafElements } from './paste-ranges';
 
 export interface AnnotationSurface {
   setAnnotations(annotations: TextAnnotation[], replace: boolean): void;
@@ -85,35 +86,101 @@ export function createNativeAnnotationSurface(root: HTMLElement, color: (id: str
   const badges = createAnnotationCountLayer(root);
   let selected: string | undefined;
   let emphasized = false;
-  const entries = new Map<string, { annotation: TextAnnotation; ranges: Range[]; inks: { name: string; color: string }[] }>();
+  // Define the three ink states only when anchors or colors change. Rewriting
+  // a ::highlight stylesheet on every focus/hover restyles the whole document.
+  type Ink = { states: { name: string; tint: string }[]; level: number };
+  const entries = new Map<string, { annotation: TextAnnotation; ranges: Range[]; math: HTMLElement[]; inks: Ink[] }>();
+  const mathPaint = new Map<HTMLElement, string[]>();
+  // Document-wide ::highlight rules build inherited styles for all KaTeX
+  // glyphs and unrelated paragraphs. Mark only the affected text runs.
+  // Native ranges still decide which characters to paint.
+  const textPaint = new Set<Element>();
+  const renderedPaste = root.classList.contains('paste-rendered');
+  const inkTarget = renderedPaste ? '.paste-ink'
+    : root.parentElement?.classList.contains('paste-page') ? '.annotation-plain-text' : '';
   const overlapName = prefix + 'overlap';
   const clear = () => {
-    for (const entry of entries.values()) for (const { name } of entry.inks) registry.delete(name);
-    registry.delete(overlapName); entries.clear(); style.textContent = '';
+    for (const el of mathPaint.keys()) {
+      el.style.removeProperty('--paste-mark');
+      el.classList.remove('paste-marked');
+    }
+    mathPaint.clear();
+    for (const el of textPaint) el.classList.remove('paste-ink');
+    textPaint.clear();
+    for (const entry of entries.values()) for (const ink of entry.inks) {
+      registry.delete(ink.states[0].name);
+      if (ink.level) registry.delete(ink.states[ink.level].name);
+    }
+    registry.delete(overlapName);
+    entries.clear();
   };
-  const paint = () => { style.textContent = [...entries.values()].flatMap(entry => {
-    const focused = entry.annotation.id === selected;
-    const opacity = focused ? emphasized ? 77 : 65 : 40;
-    // In reflowed PDF text, co-located notes can also have distinct colors.
-    const strength = entry.inks.length === 1 ? opacity : Math.min(opacity, 100 * (1 - (focused ? .24 : .45) ** (1 / entry.inks.length)));
-    const underline = focused ? 'underline' : count(entry.annotation.id) > 1 ? 'underline dotted' : 'none';
-    return entry.inks.map(({ name, color }) => {
-      const highlight = registry.get(name);
-      if (highlight) highlight.priority = focused ? 2 : 0;
-      return `::highlight(${name}){background-color:color-mix(in srgb, ${color} ${strength}%, transparent);text-decoration:${underline};}`;
-    });
-  }).join('\n') + `\n::highlight(${overlapName}){text-decoration:underline dotted currentColor;}`; };
+  const paint = () => {
+    for (const layers of mathPaint.values()) layers.length = 0;
+    for (const entry of entries.values()) {
+      if (!entry.ranges.length) continue;
+      const level = entry.annotation.id === selected ? emphasized ? 2 : 1 : 0;
+      for (const ink of entry.inks) {
+        const { name, tint } = ink.states[level];
+        if (ink.level !== level) {
+          // Leave the neutral highlight registered to preserve overlap order.
+          const base = registry.get(ink.states[0].name);
+          if (ink.level) registry.delete(ink.states[ink.level].name);
+          else base?.clear();
+          if (level) {
+            const active = new view.Highlight(...entry.ranges);
+            active.priority = 2;
+            registry.set(name, active);
+          } else for (const range of entry.ranges) base?.add(range);
+          ink.level = level;
+        }
+        for (const el of entry.math) {
+          const layers = mathPaint.get(el) ?? [];
+          const layer = `linear-gradient(${tint},${tint})`;
+          if (level) layers.unshift(layer); else layers.push(layer);
+          mathPaint.set(el, layers);
+        }
+      }
+    }
+    for (const [el, layers] of mathPaint) {
+      el.classList.add('paste-marked');
+      el.style.setProperty('--paste-mark',layers.join(','));
+    }
+  };
   const rects = (id: string) => (entries.get(id)?.ranges || []).flatMap(range => [...range.getClientRects()]);
   const recalculatePositions = () => paintAnnotationCounts(badges, entries.values(), count);
   return {
     setAnnotations(annotations) {
       clear();
+      const rules: string[] = [];
       for (const annotation of annotations) {
         const selectors = annotation.target.selector.flatMap(selector => reviveQuoteSelector(selector, root));
         const ranges = selectors.map(selector => selector.range);
-        const inks = (slotColors?.(annotation.id) ?? [color(annotation.id)]).map((ink, i) => ({ name: `${prefix}${entries.size}-${i}`, color: ink }));
-        entries.set(annotation.id, { annotation: { ...annotation, target: { ...annotation.target, selector: selectors } }, ranges, inks });
-        if (ranges.length) for (const { name } of inks) registry.set(name, new view.Highlight(...ranges));
+        const math: HTMLElement[] = [];
+        if (renderedPaste) for (const selector of selectors) {
+          for (const el of pasteLeafElements(root, selector)) {
+            // A rendered equation gets one background, never one per glyph.
+            if (el.getAttribute('role') === 'math') math.push(el);
+            else {
+              textPaint.add(el);
+              // Syntax-highlighted code includes nested token spans.
+              for (const token of el.children) textPaint.add(token);
+            }
+          }
+        }
+        const colors = slotColors?.(annotation.id) ?? [color(annotation.id)];
+        const idleLine = count(annotation.id) > 1 ? 'underline dotted' : 'none';
+        const inks = colors.map((ink, i) => {
+          const states = [40, 65, 77].map((opacity, level) => {
+            const name = `${prefix}${entries.size}-${i}-${level}`;
+            const strength = colors.length === 1 ? opacity : Math.min(opacity, 100 * (1 - (level ? .24 : .45) ** (1 / colors.length)));
+            const tint = `color-mix(in srgb, ${ink} ${strength}%, transparent)`;
+            rules.push(`${inkTarget}::highlight(${name}){background-color:${tint};text-decoration:${level ? 'underline' : idleLine};}`);
+            return { name, tint };
+          });
+          if (ranges.length) registry.set(states[0].name, new view.Highlight(...ranges));
+          return { states, level: 0 };
+        });
+        entries.set(annotation.id, { annotation: { ...annotation, target: { ...annotation.target, selector: selectors } }, ranges, inks, math });
       }
       const overlaps = overlappingAnnotationRanges(entries);
       if (overlaps.length) {
@@ -121,7 +188,11 @@ export function createNativeAnnotationSurface(root: HTMLElement, color: (id: str
         for (const { range } of overlaps) highlight.add(range);
         highlight.priority = 1;
         registry.set(overlapName, highlight);
+        rules.push(`${inkTarget}::highlight(${overlapName}){text-decoration:underline dotted currentColor;}`);
       }
+      for (const el of textPaint) el.classList.add('paste-ink');
+      const css = rules.join('\n');
+      if (style.textContent !== css) style.textContent = css;
       paint();
       recalculatePositions();
     },
@@ -142,6 +213,16 @@ export function createNativeAnnotationSurface(root: HTMLElement, color: (id: str
           const projected = annotationViewportRect(rect, root.ownerDocument);
           return projected.bottom > area.top && projected.top < area.bottom;
         }) || ranges[0];
+        // A pasted sentence can be many runs (emphasis, text, TeX). Use
+        // all of its visible ink to avoid placing the popup on the formula.
+        if (root.classList.contains('paste-rendered')) {
+          const visible = ranges.filter(r => r.width && r.height && r.bottom > area.top && r.top < area.bottom);
+          if (visible.length) {
+            const box = visible.reduce((b,r) => ({left:Math.min(b.left,r.left),top:Math.min(b.top,r.top),
+              right:Math.max(b.right,r.right),bottom:Math.max(b.bottom,r.bottom)}), visible[0] as Pick<DOMRect,'left'|'top'|'right'|'bottom'>);
+            return {x:box.left-bounds.left,y:box.top-bounds.top,width:box.right-box.left,height:box.bottom-box.top};
+          }
+        }
         return { x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height };
       },
     } },

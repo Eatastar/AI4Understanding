@@ -76,7 +76,9 @@ fn validate(meta: &V, files: &[V], shared: bool, raw: &RawRecords) -> Res<()> {
         }
     }
     if let Some(rows) = meta.get("linkedOriginals") {
-        check(shared && !array(rows)?.is_empty(), BAD)?;
+        // Large jobs may declare reference-only originals before streaming.
+        // Consume each ID once so it cannot also arrive as a binary attachment.
+        check(!array(rows)?.is_empty(), BAD)?;
         for f in array(rows)? {
             check(
                 f.as_object().is_some_and(|o| o.len() == 3)
@@ -537,6 +539,42 @@ mod tests {
                 .is_err()
         );
         assert!(b.apply("write", json!(meta)).is_err());
+        fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn large_declared_references_do_not_consume_the_binary_budget() {
+        let n = 126 * 1024 * 1024;
+        let meta = json!({
+            "schemaVersion": 1,
+            "conversations": [{"documents":[{"id":"a","size":n},{"id":"b","size":n},{"id":"c","size":4}]}],
+            "linkedOriginals": [
+                {"documentId":"a","size":n,"hash":hash(b"reference a")},
+                {"documentId":"b","size":n,"hash":hash(b"reference b")}
+            ]
+        });
+        let binary = json!({"documentId":"c","size":4});
+        let files = [binary.clone()];
+        validate(&meta, &files, false, &None).unwrap();
+        assert!(validate(&meta, &[], false, &None).is_err());
+        assert!(validate(&meta, &[binary.clone(), json!({"documentId":"a","size":n})], false, &None).is_err());
+        let mut invalid = meta.clone();
+        invalid["linkedOriginals"][0]["hash"] = json!("not-a-digest");
+        assert!(validate(&invalid, &files, false, &None).is_err());
+        let mut full = meta.clone();
+        full.as_object_mut().unwrap().remove("linkedOriginals");
+        assert!(validate(&full, &[binary.clone(), json!({"documentId":"a","size":n}), json!({"documentId":"b","size":n})], false, &None).is_err());
+
+        let d = std::env::temp_dir().join(format!("AI4U-linked-test-{}", id()));
+        fs::create_dir(&d).unwrap();
+        let mut b = Backups::new(d.clone()).unwrap();
+        let key = b.apply("begin", json!({"metadata":meta.to_string(),"files":[binary],"upgrade":true})).unwrap();
+        b.apply("append", json!({"id":key,"index":0,"data":"YWJjZA=="})).unwrap();
+        let entry = b.apply("finish", key).unwrap();
+        let result = b.apply("read", entry["id"].clone()).unwrap();
+        let restored = parse(strv(&result).as_bytes()).unwrap();
+        assert_eq!(restored["linkedOriginals"], meta["linkedOriginals"]);
+        assert_eq!(restored["documentFiles"][0]["data"], "YWJjZA==");
+        assert_eq!(b.apply("upgradeNeeded", V::Null).unwrap(), false);
         fs::remove_dir_all(d).unwrap();
     }
     #[test]

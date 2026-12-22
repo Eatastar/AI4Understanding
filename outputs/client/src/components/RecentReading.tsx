@@ -1,3 +1,4 @@
+import { isPastedText } from '../domain/document-limits';
 import { FileText, History } from 'lucide-react';
 import { confirmationScope, confirmShortcut } from '../hooks/confirmation-shortcut';
 import { useMemo, useState } from 'react';
@@ -80,7 +81,7 @@ export function RecentReading({ visible, hidden, conversations, busy, loading, o
       const ebook = document.kind === 'epub' || document.kind === 'mobi' || document.kind === 'azw3';
       const label = <span>
         <strong title={document.name}>{document.name}</strong>
-        <small>{t(ebook ? "{0} 章" : "{0} 页", [document.pages.length])}{notes ? t(" · {0} 条批注", [notes]) : ''}</small>
+        <small>{isPastedText(document) ? t('粘贴文本') : t(ebook ? "{0} 章" : "{0} 页", [document.pages.length])}{notes ? t(" · {0} 条批注", [notes]) : ''}</small>
       </span>;
       if (view) return <li key={group.id}>
         <label className="reader-recent-file reader-recent-select">

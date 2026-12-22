@@ -1,6 +1,6 @@
 import type {
   Annotation, AnnotationStatus, ChatMessage, Conversation, GenerationStatus,
-  InputMessage, MessageVersion, Workspace, DocumentAttachment, AnnotationReference, SubAnnotation,
+  InputMessage, MessageVersion, Workspace, DocumentAttachment, DocumentPage, AnnotationReference, SubAnnotation,
 } from './types';
 import { isEbookKind } from './types';
 import { DEMO_MAIN_ANSWER } from '../demo';
@@ -256,21 +256,46 @@ export function deleteChatTurns(workspace: Workspace, conversationId: string, me
   return { ...workspace, conversations: workspace.conversations.map(conversation => conversation.id === source.id ? compact : conversation) };
 }
 
-function assertAnnotationSource(conversation: Conversation, annotation: Pick<Annotation, 'conversationId' | 'messageId' | 'versionId' | 'figure'>): MessageVersion {
-  if (conversation.id !== annotation.conversationId) throw new Error('批注不属于当前对话。');
-  if (annotation.figure) {
-    const figure = annotation.figure;
-    const document = conversation.documents?.find(item => item.id === figure.documentId && (figure.ebook ? isEbookKind(item.kind) : item.kind === 'pdf'));
-    if (!document?.pages.some(page => page.pageNumber === figure.pageNumber && page.messageId === annotation.messageId && page.versionId === annotation.versionId)) throw new Error('图片批注关联的文档页面不存在。');
-  }
-  const message = conversation.messages.find(item => item.id === annotation.messageId);
-  if (message?.role === 'assistant') {
-    const version = message.versions.find(item => item.id === annotation.versionId);
-    if (version?.status === 'complete') return version;
+type AnnotationSource = { message: ChatMessage; version: MessageVersion } | { document: DocumentAttachment; page: DocumentPage };
+
+// Version IDs have already passed the workspace-wide uniqueness check. Keep
+// this index local to a single validation so an edit cannot leave a stale link.
+function indexAnnotationSources(conversation: Conversation) {
+  const sources = new Map<string, AnnotationSource>();
+  for (const message of conversation.messages) {
+    for (const version of message.versions) sources.set(version.id, { message, version });
   }
   for (const document of conversation.documents ?? []) {
-    const page = document.pages.find(item => item.messageId === annotation.messageId && item.versionId === annotation.versionId);
-    if (page) return { id: page.versionId, content: page.text, status: 'complete', createdAt: document.createdAt };
+    for (const page of document.pages) sources.set(page.versionId, { document, page });
+  }
+  return sources;
+}
+
+function findAnnotationSource(conversation: Conversation, messageId: string, versionId: string): AnnotationSource | undefined {
+  const message = conversation.messages.find(item => item.id === messageId);
+  const version = message?.versions.find(item => item.id === versionId);
+  if (message && version) return { message, version };
+  for (const document of conversation.documents ?? []) {
+    const page = document.pages.find(item => item.messageId === messageId && item.versionId === versionId);
+    if (page) return { document, page };
+  }
+}
+
+function assertAnnotationSource(conversation: Conversation, annotation: Pick<Annotation, 'conversationId' | 'messageId' | 'versionId' | 'figure'>,
+  sources?: ReadonlyMap<string, AnnotationSource>): MessageVersion {
+  if (conversation.id !== annotation.conversationId) throw new Error('批注不属于当前对话。');
+  const { messageId, versionId, figure } = annotation;
+  const source = sources ? sources.get(versionId) : findAnnotationSource(conversation, messageId, versionId);
+  if (figure && (!source || !('page' in source) || source.document.id !== figure.documentId ||
+    !(figure.ebook ? isEbookKind(source.document.kind) : source.document.kind === 'pdf') ||
+    source.page.pageNumber !== figure.pageNumber || source.page.messageId !== messageId)) {
+    throw new Error('图片批注关联的文档页面不存在。');
+  }
+  if (source && 'page' in source && source.page.messageId === messageId) {
+    return { id: versionId, content: source.page.text, status: 'complete', createdAt: source.document.createdAt };
+  }
+  if (source && 'message' in source && source.message.id === messageId && source.message.role === 'assistant' && source.version.status === 'complete') {
+    return source.version;
   }
   throw new Error('批注只能关联完整的原回答或文档页面。');
 }
@@ -775,7 +800,9 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
       if (!pages.length) invalid('附件至少应有一页。');
       return { id: documentId, name, kind: d.kind as DocumentAttachment['kind'], mimeType, size: d.size, createdAt: timestamp(d.createdAt, '附件创建时间'), pages };
     }));
-    conversation.annotations = list(c.annotations, '批注', WORKSPACE_LIMITS.annotations).map(rawAnnotation => {
+    const rawAnnotations = list(c.annotations, '批注', WORKSPACE_LIMITS.annotations);
+    const sources = rawAnnotations.length > 1 ? indexAnnotationSources(conversation) : undefined;
+    conversation.annotations = rawAnnotations.map(rawAnnotation => {
       const result = memo<Annotation>(rawAnnotation, 'annotation', () => {
       const a = obj(rawAnnotation, ['id', 'conversationId', 'messageId', 'versionId', 'quote', 'anchor', 'color', 'question', 'answer', 'mode', 'note', 'originalQuestion', 'originalAnswer', 'edited', 'status', 'createdAt', 'updatedAt', 'context', 'requestPreference', 'documentContextMode', 'error', 'deletedAt', 'reask', 'figure', 'modelLabel', 'summaries', 'anchorGroupId', 'slotIndex', 'subAnnotations', 'contextReport','answerRevisions','followUps','qaRemoved','starred'], '批注');
       if (!ANNOTATION_STATUSES.has(a.status as AnnotationStatus)) invalid('批注状态不受支持。');
@@ -881,7 +908,7 @@ export function validateImport(input: unknown, cache?: ImportValidationCache, { 
       }
       return annotation;
       });
-      try { assertAnnotationSource(conversation, result); } catch { invalid('批注关联的完整原回答或文档页面不存在。'); }
+      try { assertAnnotationSource(conversation, result, sources); } catch { invalid('批注关联的完整原回答或文档页面不存在。'); }
       return result;
     });
     const groupSources = new Map<string, Annotation>();

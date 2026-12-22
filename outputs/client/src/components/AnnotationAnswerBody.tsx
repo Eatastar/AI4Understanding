@@ -14,7 +14,7 @@ import { selectionToolbarPosition } from './popup-position';
 
 type SelectionAction = NonNullable<ReturnType<typeof subAnnotationSelection>>;
 interface PassageChoices { hits: SubAnnotationHit[]; x: number; y: number }
-interface MarkerPoint extends PassageChoices { target: EventTarget }
+interface MarkerPoint extends PassageChoices { target: Element }
 const noMarkers: readonly SubAnnotationMarker[] = [];
 
 export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openMarkers, emphasizedMarker, onOpenMarker, onSelect, onStage, streaming = false, plainText = false }: {
@@ -127,6 +127,7 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
   };
 
   const markerAt = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element)) return;
     const hits = subAnnotationsAtPoint(event.currentTarget, event.target, event.clientX, event.clientY);
     return hits ? { hits, x: event.clientX, y: event.clientY, target: event.target } : undefined;
   };
@@ -135,9 +136,15 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
     closeChoices();
     onOpenMarker?.(hit.id);
   };
+  // A cursor change on the answer root used to restyle every KaTeX span.
+  const showHit = (hit?: MarkerPoint) => {
+    const previous = hoveredMarker.current?.target;
+    if (previous !== hit?.target) previous?.removeAttribute('data-sub-annotation-hit');
+    hit?.target.toggleAttribute('data-sub-annotation-hit', true);
+    hoveredMarker.current = hit;
+  };
   const trackPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    hoveredMarker.current = !event.buttons ? markerAt(event) : undefined;
-    event.currentTarget.toggleAttribute('data-sub-annotation-hit', Boolean(hoveredMarker.current));
+    showHit(event.buttons ? undefined : markerAt(event));
   };
 
   return <div ref={rootRef} className="parent-annotation-answer" data-annotation-answer-scope style={{ '--sub-annotation-color': color } as CSSProperties}
@@ -153,10 +160,7 @@ export function AnnotationAnswerBody({ answer, color, markers = noMarkers, openM
     onPointerUp={event => { event.stopPropagation(); if (event.button === 0) readSelection(); }}
     onPointerMove={trackPointer}
     onPointerOver={trackPointer}
-    onPointerLeave={event => {
-      hoveredMarker.current = undefined;
-      event.currentTarget.removeAttribute('data-sub-annotation-hit');
-    }}
+    onPointerLeave={() => showHit()}
     onPointerCancel={() => { pressedMarker.current = undefined; }}
     onMouseUp={event => event.stopPropagation()}
     onClick={event => {

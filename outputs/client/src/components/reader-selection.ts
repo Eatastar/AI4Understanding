@@ -15,7 +15,7 @@ const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(unde
 
 // A chat answer has one anchor owner even when a range crosses Markdown
 // blocks. Child notes keep their narrower, per-answer binding.
-const textLayers = '[data-parent-answer-block], .ebook-text, .document-text-layer, .annotation-plain-text, .annotation-answer-ready > .annotation-markdown';
+const textLayers = '[data-parent-answer-block], .ebook-text, .document-text-layer, .annotation-plain-text, .annotation-answer-ready > .paste-prose, .annotation-answer-ready > .annotation-markdown';
 const skipText = 'button, input, textarea, select, summary, [role=button], .katex-mathml, .not-annotatable, [hidden]';
 
 export function selectionOwner(element: Element | null) {

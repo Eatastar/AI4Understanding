@@ -11,6 +11,7 @@ export function includeLinkedOriginals() {
 }
 export function setIncludeLinkedOriginals(value: boolean) {
   localStorage.setItem(originalsKey, String(value));
+  if (!value && typeof window !== 'undefined') window.dispatchEvent?.(new Event('learn:backup-references-only'));
 }
 
 export type ReadingBookmark = { documentId: string; position: ReaderPosition | EbookPosition };

@@ -1,4 +1,5 @@
 export const wikiMessages = [
+  ['有 {0} 个条目暂时无法读取。引用关系可能不完整，已暂停删除条目。', 'Entries temporarily unavailable: {0}. Deletion is disabled because some references may be missing.', '有 {0} 個條目暫時無法讀取。引用關係可能不完整，已暫停刪除條目。'],
   ['添加资料', 'Add sources', '新增資料'],
   ['移出参考框', 'Remove from panel', '從參考框移除'],
   ['还没有添加参考资料。', 'No sources added yet.', '尚未加入參考資料。'],

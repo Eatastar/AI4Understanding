@@ -17,6 +17,20 @@ function fixture() {
   c.annotations = [a, other]; return { c, a, figure };
 }
 const strokes = [{ tool: 'ellipse' as const, color: '#d64a3a', width: .004, points: [{ x: .3, y: .2 }, { x: .8, y: .6 }] }];
+test('截图批注在单条和批量校验时都必须指向同一文档、页码及版本', () => {
+  const { c, a, figure } = fixture();
+  for (const invalid of [
+    { ...a, figure: { ...figure, pageNumber: 2 } },
+    { ...a, figure: { ...figure, documentId: 'missing' } },
+    { ...a, messageId: 'page-2' },
+    { ...a, messageId: c.messages[1].id, versionId: c.messages[1].activeVersionId },
+  ]) {
+    for (const annotations of [[invalid], [invalid, c.annotations[1]]]) {
+      assert.throws(() => validateImport({ schemaVersion: 1, activeConversationId: c.id, conversations: [{ ...c, annotations }] }), /批注关联/);
+    }
+  }
+});
+
 test('image drafts carry text and markings in both directions; local notes have no request state', () => {
   const { c, a } = fixture();
   const marked = updateFigureStrokes(c, a.id, strokes);

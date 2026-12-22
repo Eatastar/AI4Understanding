@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { constrainPopup, popupHeightLimit, POPUP_MARGIN, resizePopup } from './popup-position';
 import type { PopupPosition, PopupRect, PopupSize, PopupViewport, ResizeEdge } from './popup-position';
@@ -21,6 +21,10 @@ interface Props {
   answerMaxHeight?: number;
   className?: string;
 }
+
+// Only the open colour palette needs this offset. An inherited CSS variable
+// on the popup would invalidate every formula on each vertical drag step.
+export const AnnotationPopupTop = createContext(0);
 
 const TOOLBARS = '.topbar, .reader-toolbar-region';
 
@@ -67,6 +71,7 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
   const onAnswerStart = useCallback(() => setGrowWithAnswer(true), []);
   const [resized, setResized] = useState<(PopupPosition & { width: number; height?: number }) | null>(null), [resizing, setResizing] = useState<ResizeEdge | null>(null);
   const resizeRef = useRef<{ pointerId: number; edge: ResizeEdge; startX: number; startY: number; rect: PopupRect; last?: PopupRect } | null>(null);
+
   const positionRef = useRef<PopupPosition | null>(null);
   const dragRef = useRef<{ pointerId: number; offsetX: number; offsetY: number; startX: number; startY: number; announced: boolean; last?: PopupPosition } | null>(null);
   useLayoutEffect(() => {
@@ -169,7 +174,7 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
   const maxHeight = popupHeightLimit(viewport, style.maxHeight, growWithAnswer ? answerMaxHeight ?? viewport.height : undefined, fixedHeight, minimum);
   const height = fixedHeight !== undefined ? maxHeight : Math.min(measuredHeight, maxHeight);
   const placed = constrainPopup(onMove ? style : position ?? resized ?? style, { width, height }, viewport);
-  const popupStyle = { ...placed, width, maxHeight, height: fixedHeight !== undefined ? height : undefined, zIndex: style.zIndex, '--annotation-top': `${placed.top}px` };
+  const popupStyle = { ...placed, width, maxHeight, height: fixedHeight !== undefined ? height : undefined, zIndex: style.zIndex };
 
   return <><div
     ref={popupRef}
@@ -205,7 +210,9 @@ export function MovableAnnotationPopup({ popupRef, id, style, children, onUserMo
       moveTo({ left: bounds.left + direction[0] * step, top: bounds.top + direction[1] * step }, 'keyboard');
     }}
     onKeyUp={isolateKeys ? event => event.stopPropagation() : undefined}
-  ><AnnotationAnswerStarted.Provider value={onAnswerStart}>{children}</AnnotationAnswerStarted.Provider>{resizable && (['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeEdge[]).map(edge => <button key={edge} type="button" className={`annotation-resize-handle resize-${edge}`} aria-label={t('调整批注框大小：{0}', [edge])} title={t('拖动调整大小，双击恢复')} onPointerDown={event => {
+  ><AnnotationPopupTop.Provider value={placed.top}>
+      <AnnotationAnswerStarted.Provider value={onAnswerStart}>{children}</AnnotationAnswerStarted.Provider>
+    </AnnotationPopupTop.Provider>{resizable && (['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeEdge[]).map(edge => <button key={edge} type="button" className={`annotation-resize-handle resize-${edge}`} aria-label={t('调整批注框大小：{0}', [edge])} title={t('拖动调整大小，双击恢复')} onPointerDown={event => {
     if (event.button !== 0 || !event.isPrimary) return; event.preventDefault(); event.stopPropagation();
     const r = popupRef.current!.getBoundingClientRect(); resizeRef.current = { pointerId: event.pointerId, edge, startX: event.clientX, startY: event.clientY, rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
     setResizing(edge); if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);

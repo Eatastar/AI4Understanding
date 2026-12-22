@@ -111,8 +111,12 @@ export class WorkspaceCodec {
     };
     workspace.conversations.forEach(c => visit(this.conversation(c)));
     const header: CompactHeader = { schemaVersion: 2, activeConversationId: workspace.activeConversationId, conversationIds: workspace.conversations.map(c => c.id) };
-    const rows = [...groups.values()].map(group => group.row);
-    const bytes = encoder.encode(JSON.stringify({ ...header, records: [] })).byteLength + [...groups.values()].reduce((sum, group) => sum + group.bytes, 0) + Math.max(0, rows.length - 1);
+    const rows: WorkspaceRecord[] = [];
+    let bytes = encoder.encode(JSON.stringify({ ...header, records: [] })).byteLength + Math.max(0, groups.size - 1);
+    for (const group of groups.values()) {
+      rows.push(group.row);
+      bytes += group.bytes;
+    }
     return { header, rows, groups, bytes };
   }
 }

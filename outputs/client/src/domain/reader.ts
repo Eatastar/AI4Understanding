@@ -12,6 +12,8 @@ export interface ReaderPosition {
   scrollX: number;
   layout?: 'paged' | 'continuous';
   pageOffset?: number;
+  sourceOffset?: number;
+  sourceY?: number;
 }
 export const READER_PRESETS = [
   { id: 'original', label: '原色', paper: '#ffffff', ink: '#000000' },
@@ -44,6 +46,9 @@ export function readerPosition(value: unknown, pageCount: number, kind: import('
     zoom: bounded(candidate.zoom, .5, 2.5, 1),
     view: kind === 'text' || candidate.view === 'text' ? 'text' : 'original',
     scrollY: bounded(candidate.scrollY, 0, 1, 0), scrollX: bounded(candidate.scrollX, 0, 1, 0),
+    ...(kind === 'text' && typeof candidate.sourceOffset === 'number' ? {
+      sourceOffset: Math.floor(bounded(candidate.sourceOffset,0,1_000_000,0)), sourceY: bounded(candidate.sourceY,-10000,10000,0),
+    } : {}),
     ...(candidate.layout === 'continuous' ? { layout: 'continuous' as const, pageOffset: bounded(candidate.pageOffset, 0, 1, 0) } : candidate.layout === 'paged' ? { layout: 'paged' as const } : {}),
   };
 }

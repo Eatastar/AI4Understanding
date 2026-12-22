@@ -17,6 +17,7 @@ import { isEbookKind, type DocumentKind } from '../domain/types';
 import type { EbookTypography } from '../domain/ebook';
 
 interface Props {
+  pastedView?: { raw:boolean; toggle:()=>void; copy:()=>void };
   typography?: EbookTypography; onTypography?: (value: EbookTypography) => void;
   figureSelecting?: boolean; figureBusy?: boolean; onToggleFigure?: () => void;
   onReturnFromLink?: () => void;
@@ -59,7 +60,9 @@ export function ReaderToolbar(props: Props) {
   const [engine,setEngine]=useState(readReaderOptions);
   const shortcut = translation?.preferences.figureShortcut || DEFAULT_FIGURE_SHORTCUT;
   const ebook = isEbookKind(props.kind);
-  const { typography, onTypography } = props;
+  const { typography, onTypography, pastedView } = props;
+  const reflow = ebook || !!pastedView;
+  const typographyTitle = t(pastedView ? '排版' : '电子书排版');
   const [panel, setPanel] = useState<'reading' | 'typography' | null>(null);
   const panelRef = useRef<HTMLDivElement>(null), settingsTrigger = useRef<HTMLButtonElement>(null), typographyTrigger = useRef<HTMLButtonElement>(null);
   const settingsId = useId(), typographyId = useId();
@@ -81,13 +84,13 @@ export function ReaderToolbar(props: Props) {
     document.addEventListener('keydown', closeKey);
     return () => { document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('focusin', closeOutside); document.removeEventListener('keydown', closeKey); };
   }, [panel, trigger]);
-  const mode = ebook ? t('章节') : props.view === 'text' ? t("文本") : props.layout === 'continuous' ? t("连续") : t("单页");
+  const mode = pastedView ? t('粘贴文本') : ebook ? t('章节') : props.view === 'text' ? t("文本") : props.layout === 'continuous' ? t("连续") : t("单页");
   const zoomControls = <>
-    <button type="button" className="document-icon-button" aria-label={t(ebook ? '缩小电子书' : '缩小 PDF')} disabled={props.zoom <= .5} onClick={() => props.onZoom(props.zoom - .25)}><Minus size={15} /></button>
-    <button type="button" className="document-fit-button" title={t(ebook ? '恢复 100% 缩放' : '恢复适合宽度')} aria-label={t(ebook ? '恢复 100% 缩放' : '恢复适合宽度')} onClick={() => props.onZoom(1)}>
-      {props.zoom === 1 && !ebook ? <><span className="document-fit-label">{t("适合宽度")}</span><span className="document-fit-compact">100%</span></> : `${Math.round(props.zoom * 100)}%`}
+    <button type="button" className="document-icon-button" aria-label={t(pastedView ? '缩小' : ebook ? '缩小电子书' : '缩小 PDF')} disabled={props.zoom <= .5} onClick={() => props.onZoom(props.zoom - .25)}><Minus size={15} /></button>
+    <button type="button" className="document-fit-button" title={t(reflow ? '恢复 100% 缩放' : '恢复适合宽度')} aria-label={t(reflow ? '恢复 100% 缩放' : '恢复适合宽度')} onClick={() => props.onZoom(1)}>
+      {props.zoom === 1 && !reflow ? <><span className="document-fit-label">{t("适合宽度")}</span><span className="document-fit-compact">100%</span></> : `${Math.round(props.zoom * 100)}%`}
     </button>
-    <button type="button" className="document-icon-button" aria-label={t(ebook ? '放大电子书' : '放大 PDF')} disabled={props.zoom >= 2.5} onClick={() => props.onZoom(props.zoom + .25)}><Plus size={15} /></button>
+    <button type="button" className="document-icon-button" aria-label={t(pastedView ? '放大' : ebook ? '放大电子书' : '放大 PDF')} disabled={props.zoom >= 2.5} onClick={() => props.onZoom(props.zoom + .25)}><Plus size={15} /></button>
   </>;
   const figureInToolbar = props.focused || !ebook;
   const figureControl = props.view === 'original' && props.onToggleFigure && (
@@ -111,16 +114,19 @@ export function ReaderToolbar(props: Props) {
         <div className="reader-toolbar-title" title={`${props.name} · ${mode} · ${props.relevantContext ? t('按需引用') : t('全文')}`}><strong>{props.name}</strong><span className="reader-mode-label">{mode} · {props.relevantContext ? t('按需引用') : t('全文')}</span></div>
       </div>
       <div className="reader-toolbar-position">
-        <div className="document-page-navigation">
+        {pastedView ? <div className="paste-controls">
+          <button type="button" className="document-tool-button paste-toggle" onClick={pastedView.toggle}>{t(pastedView.raw ? '渲染阅读' : '查看原文')}</button>
+          {pastedView.raw && <button type="button" className="document-tool-button" onClick={pastedView.copy}>{t('复制原文')}</button>}
+        </div> : <div className="document-page-navigation">
           {props.onReturnFromLink && <button type="button" className="document-icon-button" aria-label={t('返回跳转前位置')} title={t('返回跳转前位置')} onClick={props.onReturnFromLink}><ArrowLeft size={16} /></button>}
           <button type="button" className="document-icon-button" aria-label={t(ebook ? '上一章' : '上一页')} disabled={props.pageIndex <= 0} onClick={() => props.onPage(props.pageIndex - 1)}><ChevronLeft size={17} /></button>
           <PageNumberField kind={props.kind} pageCount={props.pageCount} pageIndex={props.pageIndex} onCommitPage={props.onCommitPage} />
           <button type="button" className="document-icon-button" aria-label={t(ebook ? '下一章' : '下一页')} disabled={props.pageIndex >= props.pageCount - 1} onClick={() => props.onPage(props.pageIndex + 1)}><ChevronRight size={17} /></button>
-        </div>
-        {(ebook || props.kind === 'pdf' && props.view === 'original') && <div className="document-zoom-controls">{zoomControls}</div>}
+        </div>}
+        {(reflow || props.kind === 'pdf' && props.view === 'original') && <div className="document-zoom-controls">{zoomControls}</div>}
       </div>
       <div className="reader-toolbar-actions">
-        {ebook && typography && onTypography && <button ref={typographyTrigger} type="button" className="document-tool-button reader-typography-trigger" aria-label={t('电子书排版')} title={t('电子书排版')} aria-expanded={panel === 'typography'} aria-controls={typographyId} onClick={() => setPanel(value => value === 'typography' ? null : 'typography')}><span aria-hidden="true" className="reader-typography-icon">Aa</span><span className="reader-typography-label">{t('排版')}</span></button>}
+        {reflow && typography && onTypography && <button ref={typographyTrigger} type="button" className="document-tool-button reader-typography-trigger" aria-label={typographyTitle} title={typographyTitle} aria-expanded={panel === 'typography'} aria-controls={typographyId} onClick={() => setPanel(value => value === 'typography' ? null : 'typography')}><span aria-hidden="true" className="reader-typography-icon">Aa</span><span className="reader-typography-label">{t('排版')}</span></button>}
         <TranslationButton />
         {figureInToolbar && figureControl}
         {props.focused && props.onOpenWiki && <button type="button" className="document-tool-button reader-wiki-trigger" aria-label={t('个人知识库')} title={t('个人知识库')} onClick={props.onOpenWiki}>
@@ -132,14 +138,14 @@ export function ReaderToolbar(props: Props) {
         <button type="button" className="document-icon-button" aria-label={t(props.focused ? '返回工作台' : '关闭文档阅读')} title={t(props.focused ? '返回工作台' : '关闭文档阅读')} onClick={props.onClose}><X size={19} /></button>
       </div>
     </header>
-    {panel === 'typography' && ebook && typography && onTypography && <div ref={panelRef} id={typographyId} role="dialog" aria-label={t('电子书排版')} className="reader-settings ebook-typography-settings">
-      <header><strong>{t('电子书排版')}</strong><button type="button" className="document-icon-button" aria-label={t('关闭排版设置')} onClick={closePanel}><X size={18} /></button></header>
+    {panel === 'typography' && reflow && typography && onTypography && <div ref={panelRef} id={typographyId} role="dialog" aria-label={typographyTitle} className="reader-settings ebook-typography-settings">
+      <header><strong>{typographyTitle}</strong><button type="button" className="document-icon-button" aria-label={t('关闭排版设置')} onClick={closePanel}><X size={18} /></button></header>
       {([
         ['fontSize', '字号', 12, 36, 1, ' px'], ['lineHeight', '行距', 1.2, 2.6, .1, '×'], ['width', '正文宽度', 400, 1200, 40, ' px'],
       ] as const).map(([key, label, min, max, step, unit]) => <label className="reader-setting-row" key={key}>
         <span>{t(label)}</span><input type="range" aria-label={t(label)} min={min} max={max} step={step} value={typography[key]} onChange={event => onTypography({ ...typography, [key]: Number(event.target.value) })} /><output>{Math.round(typography[key] * 10) / 10}{unit}</output>
       </label>)}
-      <p className="reader-settings-help">{t('按书记住排版。双指、Ctrl+滚轮或加减按钮只改变显示倍率，保持换行。')}</p>
+      {!pastedView && <p className="reader-settings-help">{t('按书记住排版。双指、Ctrl+滚轮或加减按钮只改变显示倍率，保持换行。')}</p>}
     </div>}
     {panel === 'reading' && <div ref={panelRef} id={settingsId} role="dialog" aria-label={t("阅读设置")} className="reader-settings" data-testid="reader-settings">
       <header><div><strong>{t("阅读设置")}</strong><small title={props.name}>{props.name}</small></div><button type="button" className="document-icon-button" aria-label={t("关闭阅读设置")} onClick={closePanel}><X size={18} /></button></header>

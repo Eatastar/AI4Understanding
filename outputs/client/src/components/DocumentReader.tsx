@@ -1,3 +1,9 @@
+import { openReading } from '../domain/reading-markdown';
+import { isPastedText } from '../domain/document-limits';
+import { pasteAnchor, pasteRange } from '../adapters/paste-ranges';
+import { loadPasteTypography, savePasteTypography } from '../adapters/ebook-preferences';
+import { PastedMarkdown } from './PastedMarkdown';
+import './paste-reading.css';
 import { t } from '../i18n/locale';
 import { useLocale } from '../i18n/react';
 import { ReaderGamepad } from './ReaderGamepad';
@@ -14,7 +20,7 @@ import { bindPdfZoom } from '../adapters/pdf-zoom';
 import { PdfRenderQueue, readPdfOutline } from '../adapters/pdf-navigation';
 import { pdfRenderQueue, pdfBasePixelLimit, releasePdfDocument } from '../adapters/pdf-resources';
 import { resolvePdfDestination, type PdfLink } from '../adapters/pdf-links';
-import { markReaderSearch } from '../adapters/reader-search';
+import { markReaderSearch, markReadingRange } from '../adapters/reader-search';
 import { useReferenceHighlight } from '../hooks/useReferenceHighlight';
 import { readerAnnotationRange } from '../adapters/reader-location';
 import { useReaderFile } from './ReaderFileLink';
@@ -79,6 +85,11 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   // Keep only the active translation's source page mounted so scrolling cannot
   // discard its result or the original anchor used by "Keep as a plain note".
   const translationPage = useMemo(() => translation?.sourceKey ? source.pages.findIndex(page => `${annotationProps.conversationId}:${page.messageId}:${page.versionId}` === translation.sourceKey) : -1, [translation?.sourceKey, annotationProps.conversationId, source.pages]);
+  const pasted = isPastedText(source);
+  const [raw, setRaw] = useState(false);
+  const [typography,setTypography] = useState(() => pasted ? loadPasteTypography() : undefined);
+  const pasteText = pasted ? source.pages[0]?.text : undefined;
+  const reading = useMemo(() => pasteText === undefined ? null : openReading(source.pages[0]), [pasteText,source.id]);
   const [initial] = useState(() => loadReaderPosition(source.id, source.pages.length, source.kind));
   const [pageIndex, setPageIndex] = useState(initial.pageIndex);
   const [view, setView] = useState(initial.view), [layout, setLayout] = useState<'paged' | 'continuous'>(initial.layout || 'continuous');
@@ -118,6 +129,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   const registerSlot = useCallback((index: number, element: HTMLDivElement | null) => { if (element) slots.current.set(index, element); else slots.current.delete(index); }, []);
   const position = useRef<ReaderPosition>(initial), pendingPosition = useRef<ReaderPosition | null>(initial);
   const anchor = useRef<{ pageIndex: number; point: PdfZoomAnchor } | null>(null), restoring = useRef(true);
+  const restoredPasteTop = useRef<number | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), scrollFrame = useRef(0);
   const searchRequest = useRef(0), pendingSearch = useRef<number | null>(null), pendingNote = useRef<string | null>(null);
   const handledOpen = useRef<string | null>(null);
@@ -137,6 +149,13 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     const element = viewportRef.current;
     if (!element || restoring.current) return position.current;
     const next = { ...position.current, scrollY: element.scrollTop / Math.max(1, element.scrollHeight - element.clientHeight), scrollX: element.scrollLeft / Math.max(1, element.scrollWidth - element.clientWidth) };
+    // Restoring also fires scroll. Re-sampling the rounded pixel position on
+    // every reopen would turn subpixel layout differences into reading drift.
+    if (pasted && element.scrollTop !== restoredPasteTop.current) {
+      restoredPasteTop.current = null;
+      const prose = textRef.current?.querySelector<HTMLElement>('.annotation-answer');
+      if (prose) Object.assign(next, pasteAnchor(prose, element));
+    }
     if (continuous && slots.current.size) {
       const focus = element.getBoundingClientRect().top + focusY(element);
       next.pageIndex = readerPageAtFocus(source.pages.length, i => pageBody(i)?.getBoundingClientRect() || { top: Infinity, bottom: Infinity }, focus);
@@ -158,6 +177,10 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   const flush = () => { position.current = readPosition(); clearTimeout(saveTimer.current); saveReaderPosition(source.id, position.current); };
   const flushRef = useRef(flush); flushRef.current = flush;
   const captureAnchor = (point?: { x: number; y: number }) => {
+    if (pasted) {
+      if (!restoring.current) { pendingPosition.current = {...position.current}; restoring.current = true; }
+      return;
+    }
     const element = viewportRef.current; if (!element || view !== 'original') return;
     if (pendingPosition.current && restoring.current) return;
     const bounds = element.getBoundingClientRect(), x = point?.x ?? bounds.left + element.clientWidth / 2, y = point?.y ?? bounds.top + focusY(element);
@@ -182,13 +205,67 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
         element.scrollTop += body.getBoundingClientRect().top - element.getBoundingClientRect().top + (saved.pageOffset || 0) * body.getBoundingClientRect().height - focusY(element);
       } else {
         if (view === 'original' && !element.querySelector('canvas[data-page-ready="true"]')) return;
-        element.scrollTop = saved.scrollY * Math.max(0, element.scrollHeight - element.clientHeight);
+        const prose = pasted && textRef.current?.querySelector<HTMLElement>('.annotation-answer');
+        const at = saved.sourceOffset;
+        const rect = prose && at && at < (pasteText?.length ?? 0) ? pasteRange(prose,at,at+1)?.getBoundingClientRect() : null;
+        if (rect?.height) {
+          element.scrollTop += rect.top - element.getBoundingClientRect().top - (saved.sourceY ?? 0);
+          restoredPasteTop.current = element.scrollTop;
+          position.current = { ...position.current, sourceOffset: at, sourceY: saved.sourceY };
+        } else {
+          restoredPasteTop.current = null;
+          element.scrollTop = saved.scrollY * Math.max(0, element.scrollHeight - element.clientHeight);
+        }
       }
       element.scrollLeft = saved.scrollX * Math.max(0, element.scrollWidth - element.clientWidth);
     } else return;
     pendingPosition.current = null; restoring.current = false; scroll();
   };
-  useLayoutEffect(restore, [zoom, availableWidth, geometry, layout, view, pdf, navigationRevision]);
+  // Measure the equations with the current fonts before allowing offscreen
+  // layout to be skipped. Text still reflows at each width, so a split does
+  // not require expanding all equations and measuring the whole page again.
+  useLayoutEffect(() => {
+    textRef.current?.removeAttribute('data-math-layout-ready');
+  }, [reading, typography?.fontSize, zoom, view]);
+
+  useLayoutEffect(() => {
+    const page = textRef.current;
+    if (!page || !reading || view !== 'text' || !CSS.supports('content-visibility: auto')) return;
+    let frame = 0;
+    const measure = () => {
+      page.removeAttribute('data-math-layout-ready');
+      cancelAnimationFrame(frame);
+      // The rendered document is suspended in source view. Defer measuring
+      // changed glyph sizes until the next visible layout, before restoring.
+      if (raw) return;
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => page.setAttribute('data-math-layout-ready', ''));
+      });
+    };
+    if (!page.hasAttribute('data-math-layout-ready')) measure();
+    document.fonts.addEventListener('loadingdone', measure);
+    return () => {
+      document.fonts.removeEventListener('loadingdone', measure);
+      cancelAnimationFrame(frame);
+    };
+  }, [reading, raw, typography?.fontSize, zoom, view]);
+
+  useLayoutEffect(restore, [raw, typography, zoom, availableWidth, geometry, layout, view, pdf, navigationRevision]);
+  // On a cold start KaTeX fonts can settle after the initial measurement.
+  // Correct once, only while the reader has not moved on to another passage.
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !reading || !initial.scrollY || document.fonts?.status !== 'loading') return;
+    const top = viewport.scrollTop;
+    let cancelled = false;
+    void document.fonts.ready.then(() => {
+      if (cancelled || !viewport.isConnected || Math.abs(viewport.scrollTop-top) > 1 ||
+          pendingNote.current || pendingSearch.current !== null) return;
+      pendingPosition.current = initial;
+      restore();
+    });
+    return () => { cancelled = true; };
+  }, [reading, initial]);
   // Centering a hit near the start of a page can leave the reading position
   // on the previous page. Keep the hit's page at the same focus used by scroll tracking.
   const alignLocatedPage = (target: Element) => {
@@ -255,11 +332,12 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   const selectPage = (index: number) => { clearSearch(); jump(index); };
   const selectSearch = (hit: SearchHit, query: string, reference = false, locateOnly = false) => {
     const request = ++searchRequest.current; pendingSearch.current = request;
-    jump(hit.pageIndex); setSearch({ pageIndex: hit.pageIndex, ordinal: hit.ordinal, query, request, reference, locateOnly });
+    jump(hit.pageIndex); setSearch({ pageIndex: hit.pageIndex, start:hit.start, end:hit.end, ordinal: hit.ordinal, query, request, reference, locateOnly });
   };
-  const selectAnnotation = (id: string, index: number) => {
+  const selectAnnotation = (id: string, index: number, locateOnly = false) => {
     const annotation = annotationProps.annotations.find(item => item.id === id);
-    clearSearch(); pendingNote.current = id; handledOpen.current = annotation ? annotationGroupId(annotation) : id; jump(index, true); annotationProps.onOpen(id);
+    clearSearch(); pendingNote.current = id; handledOpen.current = annotation ? annotationGroupId(annotation) : id; jump(index, true);
+    if (!locateOnly) annotationProps.onOpen(id);
   };
   useLayoutEffect(() => {
     if (!pageJump || pageJump.documentId !== source.id) return;
@@ -270,7 +348,8 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
         setLinkHistory(history => [...history.slice(-19), from]);
         selectSearch(pageJump.sourceHit.hit, pageJump.sourceHit.query, true, pageJump.sourceHit.locateOnly);
       }
-      else if (pageJump.annotationId) selectAnnotation(pageJump.annotationId, index);
+      // Wiki already opened the entire path. Raising the root again hides the target turn.
+      else if (pageJump.annotationId) selectAnnotation(pageJump.annotationId, index, true);
       else {
         selectPage(index);
         if (pageJump.bbox && view === 'original') {
@@ -316,7 +395,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   };
   const zoomRef = useRef(changeZoom); zoomRef.current = changeZoom;
   useEffect(() => {
-    const element = viewportRef.current; if (!element || source.kind !== 'pdf' || view !== 'original') return;
+    const element = viewportRef.current; if (!element || !pasted && (source.kind !== 'pdf' || view !== 'original')) return;
     return bindPdfZoom(element, { zoom: () => position.current.zoom, onZoom: (value, point) => zoomRef.current(value, point) });
   }, [source.kind, view]);
   const switchLayout = (value: 'paged' | 'continuous') => {
@@ -348,7 +427,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     let width = 0;
     const measure = (next: number) => {
       if (next <= 0 || next === width) return;
-      width = next; captureRef.current(); setAvailableWidth(next);
+      if (width || !pasted) captureRef.current(); width = next; setAvailableWidth(next);
     };
     // Read the actual width before resuming a saved position. The provisional
     // width can leave a zoomed page with no horizontal scroll range.
@@ -421,11 +500,13 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   useEffect(() => {
     if (view !== 'text' || !search || search.pageIndex !== pageIndex || !textRef.current) return;
     const prose = textRef.current.querySelector<HTMLElement>('.annotation-answer'), text = textRef.current.querySelector<HTMLElement>('.annotation-plain-text');
-    if (!prose || !text) return;
-    const result = markReaderSearch(prose, text, search.query, search.ordinal, search.reference, search.locateOnly);
+    if (!prose || !text && !reading) return;
+    const result = reading && search.start !== undefined && search.end !== undefined
+      ? markReadingRange(prose,pasteRange(prose,search.start,search.end),search.reference,search.locateOnly)
+      : markReaderSearch(prose, text!, search.query, search.ordinal, search.reference, search.locateOnly);
     locateSearch(result.marker, search.request);
     return result.clear;
-  }, [view, search, pageIndex]);
+  }, [view, search, pageIndex, raw, reading, typography, zoom, availableWidth]);
   const ready = (index: number) => { restore(); locateLink(); setForcedPage(current => current === index ? null : current); locateNoteRef.current(); };
   const page = source.pages[pageIndex];
   const pageHasText = useMemo(() => source.pages.map(p => Boolean(p.text.trim())), [source.pages]);
@@ -455,16 +536,41 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
   };
   const original = compareOriginal || appearance.preset === 'original', paper = original ? '#ffffff' : appearance.paper, ink = original ? '#000000' : appearance.ink;
   const palette = useMemo(() => readerTheme(paper, ink) as CSSProperties, [paper, ink]);
-  return <section ref={rootRef} className="document-reader" role="region" aria-label={t("文档阅读：{0}", [source.name])} data-testid="document-reader" data-reader-focused={focused} data-reader-figure={!!openedFigure && figureDocked} data-figure-layout={figureStacked ? 'stacked' : 'side'} data-reader-dark={colorLuminance(paper) < .25 ? 'true' : 'false'} data-reader-narrow={narrow} data-reader-layout={continuous ? 'continuous' : 'paged'} style={palette}>
-    <ReaderGamepad pageKey={source.id + view + (continuous ? 'continuous' : pageIndex)} viewport={viewportRef}
+  const openHeading = (entry:OutlineEntry) => {
+    clearSearch();
+    const prose = textRef.current?.querySelector<HTMLElement>('.annotation-answer'), viewport = viewportRef.current;
+    if (!prose || !viewport) return;
+    const start = Number(entry.key);
+    const range = raw ? pasteRange(prose,start,start+1) : prose.querySelector('[data-paste-heading="'+entry.key+'"]');
+    if (!range) return;
+    viewport.scrollTop += range.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 28;
+    if (narrow) setNavigationOpen(false);
+    scroll();
+  };
+  return <section ref={rootRef} data-pasted={pasted || undefined} className="document-reader" role="region" aria-label={t("文档阅读：{0}", [source.name])} data-testid="document-reader" data-reader-focused={focused} data-reader-figure={!!openedFigure && figureDocked} data-figure-layout={figureStacked ? 'stacked' : 'side'} data-reader-dark={colorLuminance(paper) < .25 ? 'true' : 'false'} data-reader-narrow={narrow} data-reader-layout={continuous ? 'continuous' : 'paged'} style={palette}>
+    <ReaderGamepad pageKey={source.id + view + (raw ? 'raw' : '') + (continuous ? 'continuous' : pageIndex)} viewport={viewportRef}
       position={pageIndex} documentId={source.id} onNavigate={setNavigationOpen}
       onCapture={pdf && view === 'original' && onFigureAsk && !annotationProps.disabled ? toggleFigure : undefined}
       openId={annotationProps.openAnnotationId} onStep={delta => {
+        if (pasted && viewportRef.current) {
+          const area = viewportRef.current;
+          area.scrollBy({top:area.clientHeight*.85*delta});
+          return;
+        }
         const index = pageIndex + delta;
         if (index >= 0 && index < source.pages.length) selectPage(index);
       }} disabled={annotationProps.disabled || figureSelecting || !!openedFigure || !!experiment || (view === 'original' && (loading || !!fileError))
         || (!!annotationProps.openAnnotationId && !readerNote)} />
-    <ReaderToolbar figureSelecting={figureSelecting} onToggleFigure={pdf && onFigureAsk ? toggleFigure : undefined} onReturnFromLink={linkHistory.length ? returnFromLink : undefined}
+    <ReaderToolbar pastedView={reading ? {
+        raw, toggle: () => { flush(); captureAnchor(); setRaw(v=>!v); },
+        copy:async () => {
+          try { await navigator.clipboard.writeText(reading.raw); annotationProps.onNotify(t('已复制到剪贴板。')); }
+          catch { annotationProps.onNotify(t('无法复制，请在原文中手动选择并复制。')); }
+        },
+      } : undefined} typography={typography} onTypography={next => {
+        if (typography && next.fontSize === typography.fontSize && next.width === typography.width && next.lineHeight === typography.lineHeight) return;
+        captureAnchor(); setTypography(next); setPositionSaved(savePasteTypography(next));
+      }} figureSelecting={figureSelecting} onToggleFigure={pdf && onFigureAsk ? toggleFigure : undefined} onReturnFromLink={linkHistory.length ? returnFromLink : undefined}
       projectReturn={projectReturn && { title: projectReturn.title, onReturn: () => { flush(); projectReturn.onReturn(); } }}
       onOpenWiki={onOpenWiki && (() => { flush(); onOpenWiki(); })}
       onOpenExperiment={canExperiment ? () => setExperiment({ page: source.pages[pageIndex]?.pageNumber ?? 1 }) : undefined}
@@ -472,7 +578,7 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
     {figureSelecting && <div className="figure-selection-hint" role="status">{t('拖动选取截图，可圈画、问 AI 或写批注。按 Esc 或 {0} 取消。', [shortcutLabel(figureShortcut)])}</div>}
     {notice}
     <div className="document-reader-body">
-      <ReaderNavigation pdf={loading || fileError ? undefined : pdf ?? undefined} onNotify={annotationProps.onNotify} open={navigationOpen} source={source} annotations={annotationProps.annotations} pageIndex={pageIndex} outline={outline} outlineLoading={loading || outlineLoading} outlineError={outlineError || Boolean(fileError)} outlineTruncated={outlineTruncated} onClose={() => setNavigationOpen(false)} onPage={selectPage} onSearch={selectSearch} onClearSearch={clearSearch} onAnnotation={selectAnnotation} />
+      <ReaderNavigation pdf={loading || fileError ? undefined : pdf ?? undefined} onNotify={annotationProps.onNotify} open={navigationOpen} source={source} annotations={annotationProps.annotations} pageIndex={pageIndex} outline={reading?.outline ?? outline} onOutline={reading ? openHeading : undefined} outlineLoading={loading || outlineLoading} outlineError={outlineError || Boolean(fileError)} outlineTruncated={outlineTruncated} onClose={() => setNavigationOpen(false)} onPage={selectPage} onSearch={selectSearch} onClearSearch={clearSearch} onAnnotation={selectAnnotation} />
       <div ref={viewportRef} className={`document-reader-viewport ${view === 'text' ? 'document-reader-text-viewport' : ''}`} onScroll={scroll}>
         {!hasText && !continuous && <p className="document-reader-warning">{t("本页没有可提取的文字，可用「截图批注」提问或记录想法。")}</p>}
         {view === 'original' && loading && <div className="document-reader-empty" role="status">{t("正在打开 PDF…")}</div>}
@@ -482,7 +588,13 @@ function PdfDocumentReader({ source, onClose, focused, onToggleFocus, modelLabel
           const active = nearPages.has(index) || forcedPage === index || openedPage === index || translationPage === index || selectionPage === index;
           return <ReaderPageSlot key={p.versionId} index={index} number={p.pageNumber} width={size.width} height={size.height} empty={!pageHasText[index]} register={registerSlot}>{active ? renderPage(index) : null}</ReaderPageSlot>;
         })}</div> : <div key={`${source.id}:${pageIndex}:pdf`}>{renderPage(pageIndex)}</div>)}
-        {page && view === 'text' && hasText && <article ref={textRef} className="document-page-text" key={`${source.id}:${pageIndex}:text`}><p className="document-text-page-label">{t("第 {0} 页 · 提取文字", [page.pageNumber])}</p><AnnotatedAnswer {...annotationProps} readerStyle={palette} annotations={(annotationsByPage.get(pageIndex) || []).filter(annotation => !annotation.figure)} messageId={page.messageId} version={version(pageIndex)} plainText /></article>}
+        {page && view === 'text' && hasText && <article ref={textRef} className={reading ? 'document-page-text paste-page' : 'document-page-text'}
+          style={reading && typography ? { maxWidth: typography.width, fontSize: typography.fontSize * zoom, lineHeight:typography.lineHeight } : undefined}
+          key={`${source.id}:${pageIndex}:text`}>{!reading && <p className="document-text-page-label">{t("第 {0} 页 · 提取文字", [page.pageNumber])}</p>}<AnnotatedAnswer {...annotationProps} readerStyle={palette} annotations={(annotationsByPage.get(pageIndex) || []).filter(annotation => !annotation.figure)} messageId={page.messageId} version={version(pageIndex)}
+            contentReadyKey={reading ? raw ? 'raw' : 'rendered' : undefined}
+            contentClassName={reading && !raw ? 'paste-rendered' : undefined}
+            content={reading ? <PastedMarkdown doc={reading}/> : undefined}
+            plainText={!reading || raw} /></article>}
       </div>
       {openedFigure && pdf && modelSettings && onFigureAsk && <FigureAnnotationPanel key={openedFigure.id} docked={figureDocked} onDockChange={setFigureDocked} annotation={openedFigure} pdf={pdf} settings={modelSettings} disabled={annotationProps.disabled} onClose={onDismissFigure} onLocate={() => { pendingNote.current = openedFigure.id; if (openedPage !== pageIndex) jump(openedPage, true); else locateNoteRef.current(); }} onUpdate={patch => annotationProps.onUpdate(openedFigure.id, patch)} onStrokes={strokes => onFigureStrokes?.(openedFigure.id, strokes)} onAsk={(image, profileId) => onFigureAsk(openedFigure.id, image, profileId)} onStop={() => annotationProps.onStop(openedFigure.id)} onReask={action => annotationProps.onReask(openedFigure.id, action)} onDelete={() => annotationProps.onDelete(openedFigure.id)} onReferenceToChat={annotationProps.onReferenceToChat ? () => annotationProps.onReferenceToChat!(openedFigure.id) : undefined} onSettings={onOpenModelSettings} />}
     </div>

@@ -419,13 +419,24 @@ pub fn apply(root: &Path, op: &str, v: V) -> Res<V> {
     let result = match op {
         "wiki.list" | "wiki.listTrash" => {
             let trash = op == "wiki.listTrash";
+            // Only browsing may return an incomplete list. Never fall back to
+            // an older revision or relax the checks in history() / exports.
+            let partial = !trash && v["allowPartial"].as_bool() == Some(true);
             let mut out = vec![];
-            for versions in pages.as_object().ok_or(BAD)?.values() {
+            let mut unavailable = vec![];
+            for (id, versions) in pages.as_object().ok_or(BAD)? {
                 let m = array(versions)?.last().ok_or(BAD)?;
                 if m.get("deletedAt").is_some() != trash {
                     continue;
                 }
-                let p = read(root, m)?;
+                let p = match read(root, m) {
+                    Ok(p) => p,
+                    Err(_) if partial => {
+                        unavailable.push(json!({"id":id,"revision":m["revision"]}));
+                        continue;
+                    }
+                    Err(err) => return Err(err),
+                };
                 out.push(if trash {
                     json!({"id":p["id"],"deletedAt":m["deletedAt"],"title":p["title"]})
                 } else {
@@ -439,6 +450,9 @@ pub fn apply(root: &Path, op: &str, v: V) -> Res<V> {
                     e["page"]["updatedAt"].as_u64()
                 })
             });
+            if !unavailable.is_empty() {
+                return Ok(json!({"records":out,"unavailable":unavailable}));
+            }
             return Ok(V::Array(out));
         }
         "wiki.history" => {
@@ -600,6 +614,39 @@ pub fn apply(root: &Path, op: &str, v: V) -> Res<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browsing_isolates_an_unreadable_head_but_snapshots_are_strict() {
+        let root = std::env::temp_dir().join(format!("native-wiki-list-{}", id()));
+        let save = json!({"expectedRevision":0,"draft":{"title":"A","domains":[],
+            "body":{"type":"doc","content":[{"type":"paragraph"}]}}});
+        let a = apply(&root, "wiki.save", save.clone()).unwrap();
+        let b = apply(&root, "wiki.save", save.clone()).unwrap();
+        let key = &a["page"]["id"];
+        let mut edit = save;
+        edit["id"] = key.clone();
+        edit["expectedRevision"] = json!(1);
+        edit["draft"]["title"] = json!("Updated");
+        apply(&root, "wiki.save", edit).unwrap();
+        let idx = index(&root).unwrap();
+        let h = strv(&idx["pages"][strv(key)][1]["hash"]);
+        let path = root.join("revisions").join(format!("{h}.gz"));
+        let original = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"unreadable").unwrap();
+        let browse = json!({"allowPartial":true});
+        let result = apply(&root, "wiki.list", browse.clone()).unwrap();
+        assert_eq!(result["records"], json!([b]));
+        assert_eq!(result["unavailable"], json!([{"id":key,"revision":2}]));
+        for op in ["wiki.list", "wiki.snapshotWithCards", "wiki.exportHistory"] {
+            assert!(apply(&root, op, V::Null).is_err());
+        }
+        std::fs::write(path, original).unwrap();
+        let list = apply(&root, "wiki.list", browse).unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 2);
+        let history = apply(&root, "wiki.exportHistory", V::Null).unwrap();
+        assert_eq!(history.as_array().unwrap().len(), 3);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn version_rollback_trash_and_atomic_import() {
         let root = std::env::temp_dir().join(format!("native-library-{}", id()));

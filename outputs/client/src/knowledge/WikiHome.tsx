@@ -6,7 +6,7 @@ import { textPreview } from '../domain/text-preview';
 import type { WikiRecord } from './wiki-types';
 
 export function WikiHome({ records, onCreate, onOpen, onDelete }:  {
-  records: readonly WikiRecord[]; onCreate: (importing?: boolean) => void; onOpen: (id: string) => void; onDelete: (id:string)=>void;
+  records: readonly WikiRecord[]; onCreate: (importing?: boolean) => void; onOpen: (id: string) => void; onDelete?: (id:string)=>void;
 }) {
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('');
@@ -41,7 +41,7 @@ export function WikiHome({ records, onCreate, onOpen, onDelete }:  {
     </div>}
     <section className="wiki-recent" aria-labelledby="wiki-recent-title">
       <h2 id="wiki-recent-title">{t(needle || domain ? '匹配条目' : '最近编辑')}</h2>
-      {!shown.length && <p className="wiki-muted">{t(records.length ? '没有匹配的条目。' : '还没有知识库条目。')}</p>}
+      {!shown.length && (records.length > 0 || onDelete) && <p className="wiki-muted">{t(records.length ? '没有匹配的条目。' : '还没有知识库条目。')}</p>}
       {shown.map(({ page, preview }) => <div className="wiki-entry-actions" key={page.id}><button type="button" className="wiki-entry-row" onClick={() => onOpen(page.id)}>
         <span className="wiki-entry-row-copy">
           <strong>{page.title}</strong>
@@ -51,7 +51,7 @@ export function WikiHome({ records, onCreate, onOpen, onDelete }:  {
         <time dateTime={new Date(page.updatedAt).toISOString()}>{date.format(page.updatedAt)}</time>
         <ArrowUpRight size={15} aria-hidden="true" />
       </button><button type="button" className="wiki-action" title={t('删除条目')} aria-label={t('删除条目「{0}」',[page.title])}
-        onClick={()=>onDelete(page.id)}><Trash2 size={15}/></button></div>)}
+        disabled={!onDelete} onClick={()=>onDelete?.(page.id)}><Trash2 size={15}/></button></div>)}
     </section>
   </section>;
 }

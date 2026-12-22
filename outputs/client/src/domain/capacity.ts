@@ -1,4 +1,4 @@
-import type { Workspace } from './types';
+import type { DocumentAttachment, Workspace } from './types';
 import { isAnnotationGenerating } from './annotation-state';
 import { WorkspaceCodec } from './workspace-codec';
 import { MAX_DOCUMENT_PAGES, documentByteLimit, documentTextLimit } from './document-limits';
@@ -29,8 +29,16 @@ export function jsonBytes(value: unknown): number {
   return size;
 }
 
-/** Check the live candidate before changing UI state, starting requests or writing files. */
-export function assertWorkspaceCapacity(workspace: Workspace): void {
+export class BackupCapacityError extends Error {
+  constructor(message = '完整备份将超过 350 MB，已保留操作前的记录。请先分别导出对话备份。') { super(message); }
+}
+
+export const binaryBackupBytes = (document: DocumentAttachment) =>
+  Math.ceil(document.size / 3) * 4 + jsonBytes(document.id) + 64;
+
+/** Only the local storage adapter can identify verified references. Unknown
+ * attachments and portable exports keep the full binary allowance. */
+export function assertWorkspaceCapacity(workspace: Workspace, references?: WeakSet<DocumentAttachment>): void {
   count(workspace.conversations.length, WORKSPACE_LIMITS.conversations, '对话（含已删除对话）');
   let fileBytes = 0;
   let running = 0;
@@ -59,12 +67,14 @@ export function assertWorkspaceCapacity(workspace: Workspace): void {
       }
       checked.add(conversation);
     }
-    for (const document of conversation.documents || []) fileBytes += Math.ceil(document.size / 3) * 4 + jsonBytes(document.id) + 64;
+    for (const document of conversation.documents || []) {
+      fileBytes += references?.has(document) ? jsonBytes(document.id) + 128 : binaryBackupBytes(document);
+    }
     running += conversation.annotations.filter(isAnnotationGenerating).length;
     running += conversation.messages.reduce((sum, message) => sum + message.versions.filter(v => v.status === 'streaming').length, 0);
   }
   // Reserve a little space for interrupted statuses and a useful error message at
   // shutdown. This prevents a valid live stream from becoming an unsavable backup.
   jsonBytes(workspace); // Still checks every changed string before UI mutation.
-  if (capacityCodec.pack(workspace).bytes + fileBytes + 4096 + running * 1024 > WORKSPACE_LIMITS.backupBytes) throw new Error('完整备份将超过 350 MB，已保留操作前的记录。请先分别导出对话备份。');
+  if (capacityCodec.pack(workspace).bytes + fileBytes + 4096 + running * 1024 > WORKSPACE_LIMITS.backupBytes) throw new BackupCapacityError();
 }

@@ -1,3 +1,4 @@
+import { pasteRange, pasteSource } from './paste-ranges';
 import type { RevivedTextSelector, TextSelector } from '@recogito/text-annotator';
 
 export interface QuoteAnchor { start: number; end: number; quote: string }
@@ -17,6 +18,13 @@ export function locateQuoteAnchor<T extends QuoteAnchor>(text: string, selector:
 }
 
 export function reviveQuoteSelector(selector: TextSelector, container: HTMLElement): RevivedTextSelector[] {
+  const source = pasteSource(container);
+  if (source !== undefined) {
+    const located = locateQuoteAnchor(source, selector);
+    if (!located) return [];
+    const range = pasteRange(container, located.start, located.end);
+    return range ? [{...located,range}] : [];
+  }
   const scope = selector.offsetReference || container;
   if (scope !== container && !container.contains(scope)) return [];
   const walker = container.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {

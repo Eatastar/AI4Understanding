@@ -89,7 +89,10 @@ export interface WikiRepository {
   snapshotWithCards?: () => Promise<{ wiki: WikiPage[]; library: import('../domain/knowledge').KnowledgeLibrary }>;
   exportHistory: () => Promise<WikiPage[]>;
   importHistory: (pages: WikiPage[], cards?: string, validateOnly?: boolean) => Promise<number>;
-  list: () => Promise<WikiRecord[]>;
+  list: {
+    (): Promise<WikiRecord[]>;
+    (options: { allowPartial: true }): Promise<WikiRecord[] | { records: WikiRecord[]; unavailable: WikiRevisionKey[] }>;
+  };
   save: (request: WikiSaveRequest) => Promise<WikiRecord>;
   history: (id: string) => Promise<WikiRevision[]>;
   revision: (key: WikiRevisionKey) => Promise<WikiPage>;

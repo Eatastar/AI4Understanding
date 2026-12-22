@@ -1,3 +1,4 @@
+import { AnnotationPopupTop } from './MovableAnnotationPopup';
 import { t } from '../i18n/locale';
 import { confirmationScope, confirmShortcut } from '../hooks/confirmation-shortcut';
 import { useLocale } from '../i18n/react';
@@ -56,7 +57,8 @@ export function HighlightColorPicker({ color, onChange }: { color: string; onCha
     <button ref={triggerRef} type="button" className="highlight-color-trigger" aria-label={t('高亮颜色')} title={t('高亮颜色')} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(value => !value)}>
       <span className="annotation-color-dot" style={{ background: color }} />
     </button>
-    {open && <div id={id} className="highlight-color-popover" {...confirmationScope}>
+    {open && <AnnotationPopupTop.Consumer>{top => <div id={id} className="highlight-color-popover" {...confirmationScope}
+      style={{ maxHeight: `min(220px, max(50px, calc(100dvh - ${top + 65}px)))` }}>
       <div className="highlight-color-options" role="group" aria-label={t('预设高亮颜色')}>{HIGHLIGHT_COLORS.slice(0, 5).map(swatch)}</div>
       <details className="highlight-extra-colors">
         <summary>{t('更多颜色')}</summary>
@@ -68,6 +70,6 @@ export function HighlightColorPicker({ color, onChange }: { color: string; onCha
         </div>
         {error && <p className="annotation-footnote" role="alert">{t(error)}</p>}
       </details>
-    </div>}
+    </div>}</AnnotationPopupTop.Consumer>}
   </div>;
 }

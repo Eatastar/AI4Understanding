@@ -187,6 +187,7 @@ export function findCompanionOpening(parent: PopupRect, child: PopupSize, prefer
   }
   // On a narrow screen, use the least obstructed partial overlap.
   consider(preferred, 'free', 4000);
+  consider({ ...preferred, left: parent.left - child.width - COMPANION_GAP }, 'free', 4000);
   for (const window of windows) {
     consider({ left: window.left + 30, top: window.top + 44 }, 'free', 4000);
     consider({ left: window.left - 30, top: window.top - 44 }, 'free', 4000);

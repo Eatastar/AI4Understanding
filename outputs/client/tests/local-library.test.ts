@@ -105,6 +105,29 @@ test('library excludes deleted conversations, groups across records and isolates
   assert.equal(conversationFileGroups(groups, conversation('first', [])).length, 0);
 });
 
+test('长文献只按页号对齐副本，单份原文不扫描页面，过期版本不改绑', () => {
+  const source = document('source'), copy = document('copy');
+  let reads = 0;
+  source.pages = Array.from({ length: 500 }, (_, index) => ({
+    get pageNumber() { reads++; return index + 1; },
+    text: 'text', messageId: 'source-' + index, versionId: 'v-' + index,
+  }));
+  copy.pages = source.pages.map((_, index) => ({
+    pageNumber: index + 1, text: 'text', messageId: 'copy-' + index, versionId: 'copy-v-' + index,
+  }));
+  const original = annotation('one', source);
+  const last = annotation('last', copy, { messageId: 'copy-499', versionId: 'copy-v-499' });
+  const stale = annotation('old', copy, { messageId: 'copy-499', versionId: 'copy-v-0' });
+  assert.deepEqual(projectFileAnnotations(source, [source], [original]), [original]);
+  assert.equal(reads, 0);
+  const projected = projectFileAnnotations(source, [source, copy], [original, last, stale]);
+  assert.ok(reads <= source.pages.length * 2);
+  assert.equal(projected[0], original);
+  assert.deepEqual(projected[1], { ...last, messageId: 'source-499', versionId: 'v-499' });
+  assert.equal(projected[2], stale);
+  assert.equal(last.messageId, 'copy-499');
+});
+
 test('duplicate-page notes share a displayed source while original IDs, source versions and frozen attempts remain intact', () => {
   const a = document('a'), b = document('b'), outside = document('outside');
   const notes = [annotation('first', a), annotation('second', b, { mode: 'ask', question: 'old question', answer: 'old answer', status: 'answered', context: [{ role: 'user', content: 'frozen source' }], reask: { question: 'new question', answer: '', status: 'draft' } }), annotation('other', outside)];

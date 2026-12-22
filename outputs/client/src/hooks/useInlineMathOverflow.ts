@@ -6,6 +6,7 @@ export function useInlineMathOverflow(ref: RefObject<HTMLElement | null>, select
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
+    let lastWidth = 0;
     const measure = () => {
       for (const formula of root.querySelectorAll<HTMLElement>(selector)) {
         if (formula.closest('.katex-display')) continue;
@@ -19,8 +20,18 @@ export function useInlineMathOverflow(ref: RefObject<HTMLElement | null>, select
         formula.toggleAttribute('data-inline-math-overflow', oversized);
       }
     };
-    const resize = new ResizeObserver(measure);
-    const mutations = new MutationObserver(measure);
+    const resize = new ResizeObserver(([entry]) => {
+      if (root.hasAttribute('data-math-layout-ready') && lastWidth === entry.contentRect.width) return;
+      lastWidth = entry.contentRect.width;
+      measure();
+    });
+    const mutations = new MutationObserver(records => {
+      // A text composition changes characters, not the widths of math atoms.
+      if (root.hasAttribute('data-math-layout-ready') && !records.some(record => Array.from(record.addedNodes).some(node =>
+        node instanceof Element && (node.matches('[data-latex]') || node.querySelector('[data-latex]'))
+      ))) return;
+      measure();
+    });
     resize.observe(root);
     mutations.observe(root, { subtree: true, childList: true, characterData: true });
     root.addEventListener('toggle', measure, true);

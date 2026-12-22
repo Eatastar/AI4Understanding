@@ -86,7 +86,8 @@ export default function EbookReader(props: DocumentReaderProps) {
   const [figureDocked, setFigureDocked] = useState(false);
   const capturePending = useRef(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const pending = useRef<EbookPosition | null>(initial), pendingLink = useRef<EbookDestination | null>(null), pendingNote = useRef<string | null>(null);
+  const pending = useRef<EbookPosition | null>(initial), pendingLink = useRef<EbookDestination | null>(null);
+  const pendingNote = useRef<{ id: string; locateOnly: boolean } | null>(null);
   const position = useRef(initial), ready = useRef(false), frameState = useRef<{ doc: Document | null; index: number }>({ doc: null, index: chapterIndex });
   const propsRef = useRef(props); propsRef.current = props;
   const compare = comparedAppearance === appearance;
@@ -225,7 +226,7 @@ export default function EbookReader(props: DocumentReaderProps) {
       const target = pendingLink.current?.anchor?.(frameDoc);
       if (target) target.scrollIntoView({ block: 'start' });
       pendingLink.current = null; pending.current = null;
-      if (pendingNote.current) { const id = pendingNote.current; pendingNote.current = null; locateNote(id); }
+      if (pendingNote.current) { const { id, locateOnly } = pendingNote.current; pendingNote.current = null; locateNote(id, locateOnly); }
       savePosition();
     };
     const restoreWhenReady = async () => {
@@ -273,7 +274,7 @@ export default function EbookReader(props: DocumentReaderProps) {
     };
   }, [frameDoc]);
 
-  const locateNote = (id: string) => {
+  const locateNote = (id: string, locateOnly: boolean) => {
     if (!frameDoc) return;
     const annotation = propsRef.current.annotations.find(a => a.id === id), root = frameDoc.querySelector<HTMLElement>('.annotation-answer');
     if (annotation?.figure?.ebook) locateEbookFigure(frameDoc, annotation.figure.ebook);
@@ -281,9 +282,12 @@ export default function EbookReader(props: DocumentReaderProps) {
       const range = annotation && root ? readerAnnotationRange(root, annotation.anchor) : null;
       if (range && frameDoc.scrollingElement) frameDoc.scrollingElement.scrollTop += range.getBoundingClientRect().top - 60;
     }
-    propsRef.current.onOpen(id);
+    if (!locateOnly) propsRef.current.onOpen(id);
   };
-  const selectNote = (id: string, index: number) => { if (index === chapterIndex && frameDoc) locateNote(id); else { jump(index); pendingNote.current = id; } };
+  const selectNote = (id: string, index: number, locateOnly = false) => {
+    if (index === chapterIndex && frameDoc) locateNote(id, locateOnly);
+    else { jump(index); pendingNote.current = { id, locateOnly }; }
+  };
   useLayoutEffect(() => {
     const { pageJump, onPageJumped } = props;
     if (!pageJump || pageJump.documentId !== source.id) return;
@@ -294,7 +298,7 @@ export default function EbookReader(props: DocumentReaderProps) {
         if (index !== chapterIndex) jump(index);
         setSearch({ ...pageJump.sourceHit, reference: true });
       }
-      else if (pageJump.annotationId) selectNote(pageJump.annotationId, index);
+      else if (pageJump.annotationId) selectNote(pageJump.annotationId, index, true);
       else jump(index);
     }
     onPageJumped?.(pageJump);

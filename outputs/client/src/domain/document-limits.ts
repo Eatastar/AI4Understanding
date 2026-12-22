@@ -1,3 +1,11 @@
+import type { DocumentAttachment } from './types';
+// Same text attachment/backup format as before, with a distinct, durable origin.
+// Paths, extensions and user-editable titles are never used to select the renderer.
+export const PASTED_MIME = 'text/x-ai4u-paste';
+export function isPastedText(file?: Pick<DocumentAttachment, 'kind'|'mimeType'>) {
+  return file?.kind === 'text' && file.mimeType === PASTED_MIME;
+}
+
 export const MAX_PDF_BYTES = 150 * 1024 * 1024;
 export const MAX_TEXT_BYTES = 25 * 1024 * 1024;
 export const MAX_DOCUMENT_PAGES = 5000;

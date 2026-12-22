@@ -402,15 +402,21 @@ function createWikiStore({ directory, io = fs, now = Date.now }) {
       }
       for (const m of moved) await io.rm(m.removed,{recursive:true,force:true,maxRetries:3});
     }),
-    list: () => serial(async () => {
-      const records = [];
+    list: options => serial(async () => {
+      const records = [], unavailable = [];
       for (const dir of await entries(pages)) {
         if (!dir.isDirectory() || !pageIdPattern.test(dir.name)) continue;
         if (await deletedAt(dir.name) !== undefined) continue;
         const [latest] = await versions(dir.name);
-        if (latest) records.push(withLinks(await read(dir.name, latest)));
+        if (!latest) continue;
+        try { records.push(withLinks(await read(dir.name, latest))); }
+        catch (error) {
+          if (options?.allowPartial !== true) throw error;
+          unavailable.push({ id: dir.name, revision: latest.revision });
+        }
       }
-      return records.sort((a, b) => b.page.updatedAt - a.page.updatedAt);
+      records.sort((a, b) => b.page.updatedAt - a.page.updatedAt);
+      return unavailable.length ? { records, unavailable } : records;
     }),
     save: raw => serial(async () => {
       const input = object(raw), id = input.id === undefined ? 'wiki_' + randomUUID() : pageId(input.id);

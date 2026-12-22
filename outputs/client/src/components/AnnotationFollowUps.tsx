@@ -1,4 +1,5 @@
 import { AnnotationStar } from './AnnotationStar';
+import { AnnotationInput } from './AnnotationInput';
 import { VoiceInputButton } from './VoiceInputButton';
 import { useCallback, useContext, useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { LoaderCircle, RotateCcw, Send, Square } from 'lucide-react';
@@ -13,21 +14,20 @@ import { CitedAnswer } from './ReaderSources';
 
 // Unsent text belongs to this window and this specific answer. Never put it
 // into the saved annotation, a model request, or a new answer's composer.
-export function useFollowUpDraft(annotation: Annotation, owner?: Annotation | SubAnnotation) {
+function useFollowUpDraft(annotation: Annotation, owner: Annotation | SubAnnotation) {
   const drafts = useContext(AnnotationActions)?.followUpDrafts;
-  const key = useMemo(() => owner && JSON.stringify([
+  const key = useMemo(() => JSON.stringify([
     annotation.conversationId, annotation.messageId, annotation.versionId, annotation.id, owner.id, revisionOf(owner),
   ]), [annotation.conversationId, annotation.messageId, annotation.versionId, annotation.id,
-    owner?.id, owner?.question, owner?.answer, owner?.note]);
+    owner.id, owner.question, owner.answer, owner.note]);
   const [current, setCurrent] = useState<{key:string; text:string}>();
-  const value = key ? (current?.key === key ? current.text : drafts?.get(key) ?? '') : '';
+  const value = current?.key === key ? current.text : drafts?.get(key) ?? '';
   const change = (text: string) => {
-    if (!key) return;
     if (text) drafts?.set(key, text);
     else drafts?.delete(key);
     setCurrent({ key, text });
   };
-  return [value, change] as const;
+  return [value, change, key] as const;
 }
 
 export function useAnnotationStream(id?: string) {
@@ -93,7 +93,7 @@ export function FollowUpTurns({ annotation, childId, turns, stream, renderAnswer
     </div>}
     {turn.answer && stream?.target.followUpId === turn.id && <StreamingAnswer answer={stream.answer}/>}
     {actions && (edit?.id === turn.id ? <form className="exchange-edit" onSubmit={event => { event.preventDefault(); send(turn,edit.question); }}>
-      <textarea autoFocus aria-label={t('修改问题')} value={edit.question} onChange={e=>setEdit({id:turn.id,question:e.target.value})}/>
+      <AnnotationInput autoFocus aria-label={t('修改问题')} value={edit.question} onText={question=>setEdit({id:turn.id,question})}/>
       <button type="button" onClick={()=>setEdit(undefined)}>{t('取消')}</button><button type="submit" disabled={disabled || !!stream || !edit.question.trim()}>{t('发送并替换')}</button>
     </form> : <ExchangeControls disabled={disabled || !!stream} onEdit={()=>setEdit({id:turn.id,question:turn.question})}
       onRegenerate={()=>send(turn,turn.question)} onDelete={()=>actions.removeExchange(annotation,childId,turn.id)}/>)}
@@ -118,16 +118,19 @@ export function PreviousBranchLinks({annotation, childId}: {annotation:Annotatio
       onClick={()=>actions.dispatchWindow({type:'open-child',ownerId:annotation.id,parentId:childId ?? annotation.id,id:node.id})}>{node.question || node.quotedText}</button>)}</div>;
 }
 
-export function FollowUpComposer({ value, onChange, onSend, onStop, disabled }: {
-  value: string; onChange: (text: string) => void; onSend: () => void; onStop?: () => void; disabled?: boolean;
+export function FollowUpComposer({ annotation, owner = annotation, onSend, onStop, disabled }: {
+  annotation: Annotation; owner?: Annotation | SubAnnotation;
+  onSend: (question: string) => boolean; onStop?: () => void; disabled?: boolean;
 }) {
+  // Editing this field should not render the entire conversation above it.
+  const [value, onChange, key] = useFollowUpDraft(annotation, owner);
   const composing = useRef(false);
   const [dictating, setDictating] = useState(false);
   const canSend = !disabled && !dictating && !onStop && !!value.trim();
-  const submit = () => { if (canSend && !composing.current) onSend(); };
+  const submit = () => { if (canSend && !composing.current && onSend(value)) onChange(''); };
   return <form className="sub-annotation-composer" onSubmit={event => { event.preventDefault(); submit(); }}>
-    <textarea data-voice-input rows={1} value={value} aria-label={t('继续追问…')} placeholder={t('继续追问，或直接说哪里需要纠正…')}
-      onChange={event => onChange(event.target.value)} onCompositionStart={() => { composing.current = true; }}
+    <AnnotationInput key={key} data-voice-input rows={1} value={value} aria-label={t('继续追问…')} placeholder={t('继续追问，或直接说哪里需要纠正…')}
+      onText={onChange} onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
         if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
           || event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return;

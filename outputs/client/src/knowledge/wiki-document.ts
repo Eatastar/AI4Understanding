@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import type { Transaction } from '@tiptap/pm/state';
 import { textPreview } from '../domain/text-preview';
 import type { ReferenceItem, SourceCitation, WikiRecord } from './wiki-types';
 
@@ -31,6 +32,24 @@ export function wikiHeadings(body: JSONContent) {
     }
   });
   return headings;
+}
+
+/** Keep inline names current after insertion, deletion or undo without
+ * rebuilding the reference list for ordinary typing. */
+export function changesCitations(tr: Transaction) {
+  let changed = false;
+  const inspect = (node: ProseMirrorNode) => {
+    if (node.type.name === 'sourceCite') changed = true;
+    return !changed;
+  };
+  for (const [i, map] of tr.mapping.maps.entries()) {
+    map.forEach((from, to, start, end) => {
+      if (from < to) tr.docs[i].nodesBetween(from, to, inspect);
+      if (!changed && start < end) (tr.docs[i + 1] ?? tr.doc).nodesBetween(start, end, inspect);
+    });
+    if (changed) break;
+  }
+  return changed;
 }
 
 export function entryCitations(doc: ProseMirrorNode): SourceCitation[] {

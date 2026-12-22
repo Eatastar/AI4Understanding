@@ -1,4 +1,6 @@
 import { exchangeMaterial } from './annotation-materials';
+import { answerAtRevision } from '../domain/answer-revisions';
+import { textPreview } from '../domain/text-preview';
 import { canReferenceAnnotation, canReferenceSubAnnotation, latestAnsweredFollowUp } from '../domain/chat-references';
 import { researchLink, type ResearchSource } from '../domain/inquiry';
 import type { KnowledgeCard } from '../domain/knowledge';
@@ -44,6 +46,49 @@ export function hasWikiSource(workspace: Workspace, cards: readonly KnowledgeCar
     return !locator.messageId || owner.messages.some(message => message.id === locator.messageId &&
       (!locator.versionId || message.versions.some(version => version.id === locator.versionId)));
   });
+}
+
+// Resolve the cited exchange, never a question from another answer revision
+// or a guessed line of the snapshot (which can include the full ancestry).
+function citationSubject(workspace: Workspace, { locator, refId }: SourceCitation) {
+  if (!locator.annotationId) return locator.quote;
+  const owner = workspace.conversations.find(c => c.id === locator.conversationId && c.deletedAt === undefined);
+  const root = owner?.annotations.find(a => a.id === locator.annotationId && a.deletedAt === undefined);
+  const node = locator.subAnnotationId ? root?.subAnnotations?.find(child => child.id === locator.subAnnotationId) : root;
+  if (!node) return;
+  let parts: unknown;
+  try { parts = JSON.parse(refId); } catch { return; }
+  if (!Array.isArray(parts) || parts[1] !== node.id) return;
+  if (parts[0] === 'excerpt') return locator.quote;
+  if (parts[0] !== 'follow-up' && parts[0] !== (locator.subAnnotationId ? 'child' : 'annotation')) return;
+  const source = parts[0] === 'follow-up' ? node.followUps?.find(turn => turn.id === parts[2] && !turn.removed) : node;
+  if (!source) return;
+  const version = locator.answerRevisionId ? answerAtRevision(source, locator.answerRevisionId) : source;
+  return version?.question || (version && 'kind' in version && version.kind === 'note' ? version.answer : undefined);
+}
+
+/** Only disambiguate different citations sharing a label in this entry. */
+export function citationDisplayNames(workspace: Workspace, citations: readonly SourceCitation[]) {
+  const groups = new Map<string, SourceCitation[]>();
+  const names = new Map<string, { short: string; full: string }>();
+  for (const cite of citations) {
+    const group = groups.get(cite.label);
+    if (group) group.push(cite);
+    else groups.set(cite.label, [cite]);
+  }
+  for (const [label, group] of groups) {
+    if (group.length < 2) continue;
+    const seen = new Set<string>();
+    group.forEach((cite, index) => {
+      const subject = citationSubject(workspace, cite)?.replace(/\s+/gu, ' ').trim();
+      const brief = subject && textPreview(subject, 44);
+      const prefix = !brief || seen.has(brief) ? '#' + (index + 1) : '';
+      if (brief) seen.add(brief);
+      const describe = (value?: string) => [label, prefix, value].filter(Boolean).join(' · ');
+      names.set(cite.refId, { short: describe(brief), full: describe(subject) });
+    });
+  }
+  return names;
 }
 
 /** Carry only the material explicitly chosen by the reader. */

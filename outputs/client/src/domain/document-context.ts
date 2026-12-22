@@ -1,10 +1,11 @@
+import { isPastedText } from './document-limits';
 import type { Annotation, Conversation, DocumentAttachment, InputMessage } from './types';
 import { internMessage } from './context-pool';
 import { BoundedCache } from './bounded-cache';
 import { FULL_DOCUMENT_HEADER, RELEVANT_DOCUMENT_HEADER } from '../../shared/reading-context.mjs';
 
 export type DocumentContextMode = 'auto' | 'full' | 'relevant';
-export interface DocumentContextOptions { engine?: import('./reader-report').ReaderPolicy; projectQuestion?:string; mode?: DocumentContextMode; query?: string; annotation?: Pick<Annotation, 'messageId' | 'versionId' | 'quote'>; location?: { documentId: string; pageNumber: number } }
+export interface DocumentContextOptions { engine?: import('./reader-report').ReaderPolicy; projectQuestion?:string; mode?: DocumentContextMode; query?: string; annotation?: Pick<Annotation, 'messageId' | 'versionId' | 'quote'> & {anchor?:unknown}; location?: { documentId: string; pageNumber: number } }
 export const RELEVANT_CHARACTER_BUDGET = 24_000;
 const PASSAGE_LENGTH = 1800;
 const PASSAGE_STEP = 1600;
@@ -46,7 +47,16 @@ export function selectDocumentPassages(document: DocumentAttachment, options: Do
   const currentPage = options.annotation ? document.pages.find(page => page.messageId === options.annotation!.messageId && page.versionId === options.annotation!.versionId) : options.location?.documentId === document.id ? document.pages.find(page => page.pageNumber === options.location!.pageNumber) : undefined;
   const frequencies = new Map(query.map(term => [term, chunks.reduce((count, chunk) => count + Number(chunk.tokens.has(term)), 0)]));
   const scored = chunks.map((chunk, order) => ({ chunk, order, score: query.reduce((score, term) => score + (chunk.tokens.has(term) ? Math.log(1 + chunks.length / (1 + frequencies.get(term)!)) * (1 + Math.log(chunk.tokens.get(term)!)) : 0), 0) }));
-  const preferred = scored.filter(item => item.chunk.page === currentPage?.pageNumber);
+  // A paste is a single flowing page. Preferring the entire "current page"
+  // would spend the whole budget on its opening, before even looking at hits.
+  let focus = -1;
+  if (isPastedText(document) && currentPage && options.annotation?.quote) {
+    const offset = (options.annotation.anchor as {sourceStart?:number}|null)?.sourceStart;
+    const quote = options.annotation.quote;
+    focus = offset !== undefined && currentPage.text.startsWith(quote,offset) ? offset : currentPage.text.indexOf(quote);
+  }
+  const preferred = scored.filter(({chunk}) => chunk.page === currentPage?.pageNumber &&
+    (!isPastedText(document) || (focus >= 0 && Math.abs(chunk.start + chunk.text.length/2 - focus) <= PASSAGE_LENGTH)));
   const ranked = [...preferred, ...scored.filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.order - b.order), ...scored.filter(item => item.chunk.page <= 2)];
   const selected = new Map<number, Chunk>(); let characters = 0;
   for (const { chunk, order } of ranked) {

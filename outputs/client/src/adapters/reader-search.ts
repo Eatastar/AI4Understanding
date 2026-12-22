@@ -39,6 +39,17 @@ export function markReaderSearch(container: HTMLElement, textRoot: HTMLElement, 
     range.setEnd(last.node, end - last.start);
     boxes = range.getClientRects();
   }
+  return paintSearchBoxes(container, boxes, layer);
+}
+export function markReadingRange(container:HTMLElement,range:Range|null,reference=false,locateOnly=false) {
+  const layer = container.ownerDocument.createElement('div');
+  layer.className = 'reader-search-layer' + (reference ? ' reader-reference-layer' : '');
+  layer.setAttribute('aria-hidden','true');
+  if (locateOnly) layer.style.visibility='hidden';
+  return paintSearchBoxes(container, range ? referenceLineBoxes([...range.getClientRects()]) : [], layer);
+}
+function paintSearchBoxes(container: HTMLElement, boxes: Iterable<TextBox>, layer: HTMLElement) {
+  const doc = container.ownerDocument, clear = () => layer.remove();
   const bounds = container.getBoundingClientRect(), scaleX = bounds.width / Math.max(1, container.offsetWidth), scaleY = bounds.height / Math.max(1, container.offsetHeight);
   for (const rect of boxes) {
     const width = rect.right - rect.left, height = rect.bottom - rect.top;

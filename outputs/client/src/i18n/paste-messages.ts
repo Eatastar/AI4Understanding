@@ -1,0 +1,15 @@
+export const pasteMessages = [
+  ['重命名项目','Rename project','Renombrar proyecto','プロジェクト名を変更','重新命名專案','Projekt umbenennen','إعادة تسمية المشروع','Renommer le projet'],
+  ['粘贴精读','Paste to read','Pegar para leer','貼り付けて精読','貼上精讀','Zum Lesen einfügen','لصق للقراءة','Coller pour lire'],
+  ['粘贴文本','Pasted text','Texto pegado','貼り付けたテキスト','貼上的文字','Eingefügter Text','نص ملصق','Texte collé'],
+  ['工作台非输入区域','Home, outside text fields','Inicio, fuera de campos de texto','ホームの入力欄以外','工作台輸入區以外','Startseite außerhalb von Textfeldern','الرئيسية، خارج حقول النص','Accueil, hors des champs de texte'],
+  ['在此粘贴文本即可开始阅读','Paste text here to start reading','Pega aquí el texto para leerlo','ここにテキストを貼り付けて読み始める','在此貼上文字即可開始閱讀','Zum Lesen hier Text einfügen','الصق النص هنا لبدء القراءة','Collez le texte ici pour commencer à lire'],
+  ['剪贴板中没有可阅读的文本。','No readable text on the clipboard.','No hay texto legible en el portapapeles.','クリップボードに読み取れるテキストがありません。','剪貼簿中沒有可閱讀的文字。','Kein lesbarer Text in der Zwischenablage.','لا يوجد نص قابل للقراءة في الحافظة.','Le presse-papiers ne contient aucun texte lisible.'],
+  ['文字超过 100 万字符，请分段粘贴。','More than 1 million characters. Paste in sections.','Más de un millón de caracteres. Pega por partes.','100 万文字を超えています。分割して貼り付けてください。','文字超過 100 萬個字元，請分段貼上。','Über eine Million Zeichen. Bitte abschnittsweise einfügen.','يتجاوز النص مليون حرف. الصقه على أجزاء.','Le texte dépasse un million de caractères. Collez-le en plusieurs parties.'],
+  ['渲染阅读','Reading view','Vista de lectura','閲覧表示','排版閱讀','Leseansicht','عرض القراءة','Mode lecture'],
+  ['查看原文','View source','Ver original','原文を表示','檢視原文','Original anzeigen','عرض الأصل','Voir le texte original'],
+  ['复制原文','Copy source','Copiar original','原文をコピー','複製原文','Original kopieren','نسخ الأصل','Copier le texte original'],
+  ['无法复制，请在原文中手动选择并复制。','Select and copy the source text manually.','Selecciona y copia el texto original manualmente.','原文を選択して手動でコピーしてください。','請手動選取並複製原文。','Bitte den Originaltext manuell auswählen und kopieren.','حدد النص الأصلي وانسخه يدويا.','Sélectionnez et copiez le texte original manuellement.'],
+  ['缩小','Zoom out','Alejar','縮小','縮小','Verkleinern','تصغير','Zoom arrière'],
+  ['放大','Zoom in','Acercar','拡大','放大','Vergrößern','تكبير','Zoom avant'],
+] as const;

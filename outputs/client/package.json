@@ -2,8 +2,8 @@
   "name": "ai4understanding-client",
   "productName": "AI4Understanding",
   "shortName": "AI4U",
-  "version": "0.2.21",
-  "buildId": "20261219.1",
+  "version": "0.2.22",
+  "buildId": "20261222.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -52,5 +52,5 @@
     "typescript": "7.0.2",
     "vite": "8.3.4"
   },
-  "buildTime": "2026-12-19T05:00:00Z"
+  "buildTime": "2026-12-22T06:46:00Z"
 }

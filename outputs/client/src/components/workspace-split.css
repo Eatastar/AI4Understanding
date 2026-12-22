@@ -1,5 +1,13 @@
+/* Keep changing divider positions out of both panes' descendant styles.
+   Older engines still inherit the ratio as an ordinary custom property. */
+@property --split-ratio {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0.5;
+}
 @media (min-width: 681px) {
   .workspace-content.with-reader > :is(.conversation-pane, .project-overview-pane) {
+    --split-ratio: inherit;
     flex: 0 0 calc((100% - var(--split-divider-width)) * var(--split-ratio));
   }
 }
@@ -7,6 +15,7 @@
   position: relative;
   flex: 0 0 var(--split-divider-width);
   cursor: col-resize;
+  user-select: none;
   touch-action: none;
 }
 .workspace-split-divider::before {
@@ -31,12 +40,12 @@
   border-radius: 4px;
   background: var(--ls-focus);
 }
-.workspace-content[data-resizing], .workspace-content[data-resizing] * { user-select: none !important; }
 .workspace-content[data-resizing]::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 135;
+  user-select: none;
   cursor: col-resize;
 }
 .workspace-content[data-resizing] > .workspace-split-divider { z-index: 136; }

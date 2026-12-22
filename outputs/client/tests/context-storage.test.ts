@@ -117,16 +117,20 @@ test('v0.1.32 compact records are checkpointed before cleanup writes and a faile
   const db = database(), previous = fixture(3, 10000);
   await new WorkspaceRecordStore(db).write(previous);
   const originalRows = await db.workspaces.toArray(), version = db.verno;
-  await assert.rejects(new WorkspaceRecordStore(db).load(undefined, async value => {
+  const store = new WorkspaceRecordStore(db);
+  await assert.rejects(store.load(undefined, async value => {
     assert.deepEqual(value, validateImport(previous));
     assert.deepEqual(await db.workspaces.toArray(), originalRows);
     throw Error('synthetic-full-disk');
   }), /升级前备份未完成/);
+  await assert.rejects(store.load(undefined, async () => { throw Error('still unavailable'); }), /升级前备份未完成/);
   assert.deepEqual(await db.workspaces.toArray(), originalRows); assert.equal(db.verno, version);
   let checkpointed = false;
-  const opened = await new WorkspaceRecordStore(db).load(undefined, async value => {
+  const pending = store.load(undefined, async value => {
     assert.deepEqual(parseWorkspace(exportWorkspace(value, { compact: true })), validateImport(previous)); checkpointed = true;
   });
+  assert.equal(store.load(), pending);
+  const opened = await pending;
   assert.equal(checkpointed, true); assert.deepEqual(opened, compactRequestCaches(validateImport(previous))); assert.equal(db.verno, 2);
 });
 
@@ -230,6 +234,32 @@ test('增量校验仍检查全局重复标识及旧批注来源，外部可变�
   assert.throws(() => validateImport(invalidSource, cache), /完整原回答/);
   const mutable = structuredClone(value); validateImport(mutable); mutable.conversations[0].messages[0].versions[0].status = 'error';
   assert.throws(() => validateImport(mutable), /用户问题必须完整/);
+});
+
+test('批量保存保留旧版回答与原文页，拒绝错配的消息、版本和对话，失败后仍可重试', async () => {
+  const db = database(), store = new WorkspaceRecordStore(db), source = fixture(1);
+  const c = source.conversations[0], answer = c.messages[1];
+  const old = c.annotations[0], page = c.documents![0].pages[0];
+  const current = { ...answer.versions[0], id: makeId(), content: '重新生成的内容' };
+  c.messages[1] = { ...answer, activeVersionId: current.id, versions: [...answer.versions, current] };
+  const note = createAnnotation(c, { messageId: page.messageId, versionId: page.versionId, quote: 'A', anchor: {}, color: '#ffe099' });
+  c.annotations.push(note);
+  await store.write(source, { trusted: true });
+  for (const invalid of [
+    { ...old, versionId: page.versionId },
+    { ...old, conversationId: makeId() },
+    { ...old, messageId: c.messages[0].id, versionId: c.messages[0].activeVersionId },
+    { ...note, messageId: answer.id },
+  ]) {
+    const bad = { ...source, conversations: [{ ...c, annotations: [invalid, { ...note, id: makeId() }] }] };
+    await assert.rejects(store.write(bad, { trusted: true }), /批注关联/);
+  }
+  const detached = { ...source, conversations: [{ ...c, documents: [] }] };
+  await assert.rejects(store.write(detached, { trusted: true }), /批注关联/);
+  await store.write({ ...source, conversations: [{ ...c }] }, { trusted: true });
+  assert.equal(store.metrics!.writtenRecords, 1);
+  assert.equal(store.metrics!.removedRecords, 0);
+  assert.deepEqual(await new WorkspaceRecordStore(db).load(), validateImport(source));
 });
 
 test('重新打开旧记录时清理成功问答的历史快照，保留原问答和文档', async () => {
