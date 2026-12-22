@@ -36,7 +36,7 @@ See [performance and architecture](PERFORMANCE.md) for resource ownership and ve
 
 当时源码：客户端 0.1.45，构建 20261111.5，2026年11月11日。此文档记录产品设计和模块职责，不包含个人聊天、论文内容或模型配置。
 
-首个公开正式版沿用 v0.1.11 和现有构建，使用 MIT 许可证。公开范围包括已核对的源码及通用 Windows 发行包；历史检查范围见 [公开发布说明](OPEN_SOURCE_RELEASE.md)，本地数据和请求边界见 [隐私说明](PRIVACY.md)。
+当前项目原创内容采用 [MITNC-1.0](../LICENSE)。首个公开正式版 v0.1.11 的授权见历史发布记录。公开范围包括已核对的源码及通用 Windows 发行包；历史检查范围见 [公开发布说明](OPEN_SOURCE_RELEASE.md)，本地数据和请求边界见 [隐私说明](PRIVACY.md)。
 
 Historical snapshot: **0.1.45 / 20261111.5**. A local PDF and ebook reader for close reading of papers and books, with optional AI questions, quick translation and personal notes. Public introductions and release notes are bilingual. Users can select one of eight interface languages in the app; interface language sets the default AI answer and translation languages without rewriting their documents, messages, notes or custom preferences.
 
@@ -44,7 +44,7 @@ PDF 显示保留有像素上限的整页底图；可视区域按屏幕密度重�
 
 PDF rendering keeps a bounded whole-page base bitmap and independently redraws visible areas at screen-aware detail density. Each detail buffer is capped at eight million pixels and retained only while visible. Scrolling reuses its margins and discards stale jobs; offscreen pages and unmounting release detail resources. The detail layer receives no pointer events, so text selection, reference navigation, annotations and temporary translations continue to use the original text layer.
 
-Original application code was implemented entirely by GPT through Codex; the human initiator proposed ideas, defined requirements and selected features/trade-offs. Everyone may download and adapt it with AI agents or vibe coding. Please link to the upstream repository when publishing a derivative; MIT and third-party notices remain applicable. See [Attribution](ATTRIBUTION.md).
+Original application code was implemented entirely by GPT through Codex; the human initiator proposed ideas, defined requirements and selected features/trade-offs. You may adapt the project under [MITNC-1.0](../LICENSE). Please link to the upstream project when publishing a derivative. Third-party notices remain applicable. See [Attribution](ATTRIBUTION.md).
 
 ## 产品目标 / Product goal
 

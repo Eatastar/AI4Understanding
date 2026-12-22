@@ -929,7 +929,7 @@ export const english: Record<string, string> = {
   "关于本项目": "About this project",
   "AI 嵌入式论文 PDF 阅读器": "AI-Embedded Paper PDF Reader",
   "本项目的原创应用代码全部由 GPT 通过 Codex 实现；发起者负责提出想法、确定需求及功能取舍。第三方组件保留各自作者署名与许可证。": "All original application code was implemented by GPT through Codex. The human initiator proposed ideas, defined requirements and chose features and trade-offs. Third-party components retain their own authorship and licenses.",
-  "欢迎下载、使用 AI agent 或 vibe coding 修改成适合自己的版本。发布衍生版本时，请在说明中链接本项目。": "Everyone is welcome to download this project and adapt it with AI agents or vibe coding. Please link to this project when publishing a derivative version.",
+  "本项目采用 MITNC-1.0 许可证。欢迎按许可条款修改和分享，发布衍生版本时请附上项目链接。": "This project uses MITNC-1.0. You may adapt and share it under the license terms. Please link back to the project when publishing a derivative.",
   "项目源码与说明": "Project source and documentation",
   "切换只影响界面，不会改写论文、对话或回答偏好。": "Switching changes the interface only. Papers, conversations and answer preferences stay as they are.",
   "{0}\n诊断编号：{1}": "{0}\nDiagnostic ID: {1}",

@@ -10,7 +10,7 @@
 - 产品的 AI4U 图标与启动品牌资源。
 - 首页经过审阅的客户端截图与动图仅限 `docs/images/` 白名单中的 PNG 和 GIF。录制使用独立演示环境、虚构 PDF 或明确注明出处的公版文学短摘。问答、听写和手柄均可用模拟输入演示，需如实标注。逐图审阅并记录 SHA-256。个人资料、实际会话、模型配置和原始书籍文件不得公开。
 - 项目总纲、待办、使用说明及发布说明。
-- 项目许可证、第三方组件说明、隐私说明与公开检查范围。
+- 项目原创内容的 [MITNC-1.0 许可证](../LICENSE)、第三方组件说明、隐私说明与公开检查范围。保留第三方原有版权和许可声明。
 - 密钥字段为空的 `.env.example` 模板。
 
 ## 保留在本机
@@ -39,6 +39,6 @@
 
 ## English summary
 
-Publish only reviewed source, tests, manifests, generic branding and documentation. Exclude personal conversations, API keys/configuration, runtime databases, logs, backups, PDFs and personal reading screenshots. Use the explicit source-audit manifest and review changes before publication. Never package an existing personal profile. The collaboration repository is [Eatastar/AI4Understanding](https://github.com/Eatastar/AI4Understanding). Preserve MIT and third-party notices, document GPT implementation credits accurately, and request upstream links from derivatives without adding license restrictions.
+Publish only reviewed source, tests, manifests, generic branding and documentation. Exclude personal conversations, API keys/configuration, runtime databases, logs, backups, PDFs and personal reading screenshots. Use the explicit source-audit manifest and review changes before publication. Never package an existing personal profile. The collaboration repository is [Eatastar/AI4Understanding](https://github.com/Eatastar/AI4Understanding). Preserve the [MITNC-1.0 license](../LICENSE) and third-party notices, document GPT implementation credits accurately, and request upstream links from derivatives without adding license restrictions.
 
 Only individually reviewed PNG screenshots and GIF recordings in the `docs/images/` allowlist may be published. Use an isolated profile with fictional documents or a short, credited public-domain excerpt. Disclose simulated replies, speech or controller input. Review every frame and pin the SHA-256 of each approved image. Repeat for any changes. The audit verifies the format, dimensions, permitted blocks and hash. GIFs may contain only image and playback data. Keep source documents, profiles, unused captures and logs in local `work/`. Never include personal material or model credentials.

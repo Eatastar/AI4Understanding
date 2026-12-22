@@ -5,7 +5,7 @@
   "version": "0.2.22",
   "buildId": "20261222.1",
   "private": true,
-  "license": "MIT",
+  "license": "SEE LICENSE IN ../../LICENSE",
   "type": "module",
   "scripts": {
     "dev": "node scripts/copy-pdfjs-assets.mjs && node scripts/dev.mjs",

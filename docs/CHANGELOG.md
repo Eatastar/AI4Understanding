@@ -1,5 +1,11 @@
 # 版本记录 / Changelog
 
+## 许可变更 / License change · 2026-12-22
+
+从本次变更起，项目原创内容采用 [MITNC-1.0](../LICENSE)。已发布版本的授权以相应版本随附的许可证为准。第三方组件的许可不变。
+
+The project now uses [MITNC-1.0](../LICENSE) for original work. Earlier releases retain the terms supplied with those versions. Third-party licenses are unchanged.
+
 ## 0.1.45 · 20261111.5 · 2026-11-11
 
 首页默认显示最近打开的 5 份文件，点击「查看全部」可展开。用「整理」批量移出或恢复阅读记录，保留原文件、批注与阅读进度。重新打开文件后，它会回到列表顶部。

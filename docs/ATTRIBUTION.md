@@ -30,13 +30,13 @@ The format follows [Codex's public implementation](https://github.com/openai/cod
 
 ## 下载与改造 / Download and adapt
 
-任何人都可以依照 [MIT 许可证](../LICENSE)下载、使用、修改、复制与发布。欢迎 fork，或用 AI agent / vibe coding 改造成适合自己研究、学习和阅读习惯的版本。使用自己的 API 配置，不要发布个人聊天、密钥、论文或备份。
+请按 [MITNC-1.0](../LICENSE) 的条款使用、修改和分发本项目。第 2 条列明的主体不获授权。欢迎 fork，或用 AI agent / vibe coding 改造成适合自己研究、学习和阅读习惯的版本。使用自己的 API 配置，不要发布个人聊天、密钥、论文或备份。
 
-Anyone may download, use, modify, copy and publish this project under the [MIT license](../LICENSE). Fork it or use an AI agent and vibe coding to adapt it to your research, study and reading habits. Use your own API settings and keep personal conversations, keys, papers and backups out of releases.
+The [MITNC-1.0 license](../LICENSE) grants permission to use, modify and distribute the project subject to its terms. It excludes the parties defined in Section 2. Fork it or use an AI agent and vibe coding to adapt it to your research, study and reading habits. Use your own API settings and keep personal conversations, keys, papers and backups out of releases.
 
-发布衍生版时，请在 README 或发布说明附上项目名称和上游链接。此为友好的来源标注请求，不增加 MIT 许可证之外的限制；MIT 的原版权和许可声明保留要求继续适用。
+发布衍生版时，请在 README 或发布说明附上项目名称和上游链接。上游链接是自愿的。再分发时须按许可证第 1 条保留版权声明、许可声明和第 2 条，并使第 2 条的限制继续适用于衍生作品。
 
-When publishing a derivative, please include this project's name and upstream link in your README or release notes. This is a courtesy request, with no extra MIT restrictions. The MIT copyright and license notice requirements continue to apply.
+When publishing a derivative, please include this project's name and upstream link in your README or release notes. The upstream link is optional. As required by Section 1, retain the copyright and permission notices and Section 2 when redistributing the work. Derivative works must remain subject to Section 2.
 
 可直接使用 / Suggested credit:
 

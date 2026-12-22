@@ -148,9 +148,9 @@ This is a preview, and some interactions still need polish. We recorded the anno
 
 ## 为什么做这款软件 / Why this project exists
 
-AI4Understanding 是基于「AI 嵌入式论文 PDF 阅读器」开发的开源项目，希望把个人精读和知识整理的体验做到商用水准。
+AI4Understanding 是基于「AI 嵌入式论文 PDF 阅读器」开发的源码公开项目，希望把个人精读和知识整理的体验做到商用水准。
 
-AI4Understanding is an open-source project built on AI-Embedded Paper PDF Reader. Our goal is a tool for close reading and personal knowledge management that meets commercial standards.
+AI4Understanding is a source-available project built on AI-Embedded Paper PDF Reader. Our goal is a tool for close reading and personal knowledge management that meets commercial standards.
 
 如今ai的发展让我们的文献阅读越来越便捷，但是有时候，我们总还是想要慢下来，为了我们的好奇心和求知欲，为了我们的品味与审美，来认真阅读、学习一些东西。我想个人对知识的理解是我们作为人类而言最宝贵的体验与财富，我们总是会被自然本质的魅力所吸引，而不住地想去理解它，这款产品就是以此为目标诞生的。
 
@@ -164,9 +164,15 @@ I’ve struggled to find software that really helps me learn and make sense of t
 
 By the way, GPT-6.3 is a joy to use.
 
+## 许可证 / License
+
+本项目的原创内容采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。Anthropic, PBC 及许可证第 2 条列明的其他主体不获授权。其他使用者可按条款修改、分发和商用。再分发时须保留版权声明、许可声明和第 2 条的限制。第三方组件沿用各自的许可证。
+
+Original work in this repository is available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). The license excludes Anthropic, PBC and the other parties defined in Section 2. Other users may modify, redistribute and use the work commercially under its terms. Redistributors must preserve the copyright and permission notices and the restrictions in Section 2. Third-party components retain their own licenses.
+
 ---
 
-[更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MIT License](LICENSE)
+[更新与数据保留 / Updates and your data](docs/UPDATING.md) · [隐私说明 / Privacy](docs/PRIVACY.md) · [发布记录 / Releases](https://github.com/Eatastar/AI4Understanding/releases) · [MITNC-1.0](LICENSE)
 
 [rust-release]: https://github.com/Eatastar/AI4Understanding/releases/tag/v0.2.22
 [rust-windows-zip]: https://github.com/Eatastar/AI4Understanding/releases/download/v0.2.22/AI4Understanding-0.2.22-Windows-x64.zip

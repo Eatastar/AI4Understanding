@@ -1,6 +1,6 @@
 # 第三方组件 / Third-party components
 
-项目自身代码按根目录 MIT 许可证开放。第三方代码、字体、图标和运行时仍遵循各自许可证；项目的 MIT 许可不替代它们的版权与许可声明。
+项目原创内容采用 [MITNC-1.0](../LICENSE)。第三方代码、字体、图标和运行时保留各自的版权声明和许可证。
 
 Rust 版在 Ubuntu 上通过系统提供的 [SDL2](https://www.libsdl.org/) 读取手柄输入。`libsdl2-2.0-0` 由系统包管理器安装，DEB 不包含 SDL 动态库副本。
 
@@ -32,7 +32,7 @@ v0.1.33 removes the unused `@annotorious/react` and `@recogito/react-text-annota
 
 `pnpm-lock.yaml` 固定了直接及间接依赖。构建脚本从已安装的包复制许可证、NOTICE 和 COPYING 文本到第三方声明中；修改依赖后，应重新生成并核对声明。
 
-Original project code uses the root MIT license. Third-party code, fonts, icons and runtimes retain their own copyrights and licenses; the project license does not replace them. The table above lists pinned direct runtime dependencies and their package license identifiers. Windows uses WebView2 and ships its loader with license files under `runtime/licenses/`. macOS uses WKWebView and Ubuntu uses WebKitGTK. PDF.js assets include their license. The builder copies installed LICENSE, NOTICE and COPYING texts; review and regenerate notices when dependencies change. The GPT implementation credit applies only to original application code.
+Original work is licensed under [MITNC-1.0](../LICENSE). Third-party code, fonts, icons and runtimes retain their own copyrights and licenses. The table above lists pinned direct runtime dependencies and their package license identifiers. Windows uses WebView2 and ships its loader with license files under `runtime/licenses/`. macOS uses WKWebView and Ubuntu uses WebKitGTK. PDF.js assets include their license. The builder copies installed LICENSE, NOTICE and COPYING texts; review and regenerate notices when dependencies change. The GPT implementation credit applies only to original application code.
 
 ## 电子书解析 / Ebook parsers
 

@@ -1,4 +1,5 @@
 export const settings = String.raw`
+本项目采用 MITNC-1.0 许可证。欢迎按许可条款修改和分享，发布衍生版本时请附上项目链接。|El proyecto usa la licencia MITNC-1.0. Puedes modificarlo y compartirlo según sus términos. Si publicas una versión derivada, incluye un enlace al proyecto.|本プロジェクトのライセンスは MITNC-1.0 です。条件に従って変更や共有ができます。派生版の公開時には、元のプロジェクトへのリンクを添えてください。|Für dieses Projekt gilt die Lizenz MITNC-1.0. Du kannst es nach ihren Bedingungen ändern und weitergeben. Bitte verlinke das Projekt, wenn du eine abgeleitete Version veröffentlichst.|يخضع هذا المشروع لترخيص MITNC-1.0. يمكنك تعديله ومشاركته وفق شروط الترخيص. يُرجى إرفاق رابط المشروع عند نشر نسخة مشتقة.|Ce projet est sous licence MITNC-1.0. Vous pouvez le modifier et le partager selon ses conditions. Si vous publiez une version dérivée, merci d’ajouter un lien vers le projet.
 删除这份备份|Eliminar esta copia|このバックアップを削除|Dieses Backup löschen|حذف هذه النسخة|Supprimer cette sauvegarde
 删除 {0} 的备份|Eliminar la copia de {0}|{0} のバックアップを削除|Backup vom {0} löschen|حذف نسخة {0}|Supprimer la sauvegarde du {0}
 删除这份备份？|¿Eliminar esta copia?|このバックアップを削除しますか？|Dieses Backup löschen?|هل تريد حذف هذه النسخة؟|Supprimer cette sauvegarde ?
